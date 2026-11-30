@@ -1,0 +1,48 @@
+# Premamulu Live (separate app, IQ Option candles)
+
+This is a separate app from Premamulu. It has its own server, page, name, icon (with a green "LIVE" badge), settings and trade log. Premamulu itself is unchanged and still uses Twelve Data.
+
+Premamulu Live gets **5-minute forex candles straight from IQ Option** (your practice account), so the prices match what you trade. It has no daily credit limit. It gives CALL/PUT signals for **5, 10 or 15 minutes**.
+
+Pairs: EUR/USD, GBP/USD, USD/JPY, AUD/USD, USD/CAD, EUR/JPY, GBP/JPY, EUR/GBP, NZD/USD, AUD/JPY. These are real-market pairs, so they are closed at weekends.
+
+## Analysis
+It uses everything Premamulu has, plus **14 more strategies** (24 in total):
+* **Trend:** Supertrend (10,3) flip, Ichimoku cross outside the cloud, Parabolic SAR flip with the trend, Heikin-Ashi strong trend, EMA ribbon (8-55) pullback.
+* **Oscillators:** Williams %R, Stochastic RSI, Money Flow Index (with IQ Option tick volume), Bollinger/Keltner squeeze breakout.
+* **Price levels:** daily pivot S1/R1 rejection, Fibonacci 38.2-61.8% pullback, previous-day high/low rejection and breakout.
+* **Multi-timeframe:** a 5m trigger confirmed by the 15m and 1h trend.
+
+Every strategy and candle pattern must **prove itself on the pair's own recent history**, at the chosen expiry, before it can give a signal. The proof is stricter than in Premamulu, because more strategies are being tested.
+
+Even a proven setup is skipped unless **two conditions** hold:
+* the rest of the analysis backs it (at least 58% confidence), and
+* the **15m and 1h trend agree** with it. This "Multi-timeframe confirm" setting is on by default.
+
+The big top card shows **validated signals only**.
+
+**No strategy can win every trade.** The goal is a measured edge above break-even, and skipping trading when none exists.
+
+## Setup in Termux (one time)
+1. Install **Termux from F-Droid**.
+2. In Termux, run one line at a time:
+   ```
+   pkg update -y && pkg install -y python git
+   pip install websocket-client requests
+   git clone https://github.com/premkumarsmart5-hub/PAP99.git
+   ```
+3. In Android settings, set **Termux → Battery → Unrestricted**.
+
+## Every time
+```
+cd ~/PAP99/live && bash start.sh
+```
+Enter your **practice account** email and password. The password is hidden while you type and is not saved. Then open **http://localhost:8080** in Chrome. The first time, use **⋮ → Install app**. To stop, press **CTRL + c** in Termux.
+
+To try it without logging in (fake candles): `bash start.sh --demo-data`
+To update: `cd ~/PAP99 && git pull`
+
+## Safety and risks
+* **Read-only:** the server has no code that can place trades. Your password goes only to IQ Option, over verified HTTPS, and only this phone can open the app.
+* **Automated access:** IQ Option does not officially allow automated access, so use the **practice account only**.
+* **2-step verification:** turn it off for that login, or the server cannot log in.

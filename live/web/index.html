@@ -153,7 +153,7 @@ summary{cursor:pointer;font-weight:700;padding:8px 0}
   <div class="grid"><button id="stop" style="background:#27324a">Back to start</button><button id="wipe" style="background:#4b1d1d">Forget all data</button></div>
 </div>
 
-<p class="note">How it works: for each pair the app downloads about 5000 five-minute candles and reads 49 values (RSI, MACD, Stochastic, ADX, CCI, Aroon, Bollinger squeeze, EMAs, RSI divergence, 32 candle patterns scored by location plus patterns on the 15-minute candle, support and resistance, 15-minute and 1-hour trend, time of day). Two AI models trained in the background (gradient-boosted trees + logistic regression) must agree on the direction for the chosen expiry (5, 10 or 15 min), and 24 strategies (10 classic + 14 trend, oscillator, price-level and multi-timeframe setups) plus every candle pattern are tested on this pair's own history. Only what beats break-even on unseen history is VALIDATED (quality A+ = AI and a strategy agree, A = AI, B = strategy). A dashed yellow setup is the AI's best guess but is not proven: use the demo account for it. Analysis of a new candle takes a few milliseconds; the wait is the free data feed. Nothing can guarantee wins.</p>
+<p class="note">How it works: for each pair the app downloads about 5000 five-minute candles and reads 49 values (RSI, MACD, Stochastic, ADX, CCI, Aroon, Bollinger squeeze, EMAs, RSI divergence, 32 candle patterns scored by location plus patterns on the 15-minute candle, support and resistance, 15-minute and 1-hour trend, time of day). Two AI models trained in the background (gradient-boosted trees + logistic regression) must agree on the direction for the chosen expiry (5, 10 or 15 min), and 40 strategies (10 classic, 14 trend / oscillator / price-level / multi-timeframe setups, 16 popular binary-option rules) plus every candle pattern are tested on this pair's own history. Only what beats break-even on unseen history is VALIDATED (quality A+ = AI and a strategy agree, A = AI, B = strategy). A dashed yellow setup is the AI's best guess but is not proven: use the demo account for it. Analysis of a new candle takes a few milliseconds; the wait is the free data feed. Nothing can guarantee wins.</p>
 
 <script id="core">
 /* ===== CORE: indicators, candle patterns, strategy library, tree-boosting AI, validation ===== */
@@ -255,6 +255,19 @@ function buildInd(cs){
   for(let i=0;i<n;i++){const d=Math.floor(ind.t[i]/86400000);if(d!==day){if(day!==-1){PH=cH;PL=cL;PC=cC;}day=d;cH=-Infinity;cL=Infinity;}
     if(h[i]>cH)cH=h[i];if(l[i]<cL)cL=l[i];cC=c[i];pdH[i]=PH;pdL[i]=PL;pdC[i]=PC;}
   ind.pdH=pdH;ind.pdL=pdL;ind.pdC=pdC;
+  /* ===== popular binary-option indicators (IQ Option built-ins + classics) ===== */
+  ind.r2=rsiArr(c,2);
+  const md=h.map((q,i)=>(q+l[i])/2);
+  const smma=(a,k)=>{const r=new Array(n).fill(NaN);let s0=0;for(let i=0;i<n;i++){if(i<k){s0+=a[i];if(i===k-1)r[i]=s0/k;}else r[i]=(r[i-1]*(k-1)+a[i])/k;}return r;};
+  const s13=smma(md,13),s8=smma(md,8),s5=smma(md,5),sh=(a,k)=>a.map((q,i)=>i>=k?a[i-k]:NaN);
+  ind.jaw=sh(s13,8);ind.teeth=sh(s8,5);ind.lips=sh(s5,3);                           // Bill Williams Alligator
+  const m5=smaArr(md,5),m34=smaArr(md,34);ind.ao=m5.map((q,i)=>q-m34[i]);              // Awesome Oscillator
+  const dmx=h.map((q,i)=>i&&q>h[i-1]?q-h[i-1]:0),dmn=l.map((q,i)=>i&&q<l[i-1]?l[i-1]-q:0),sx=smaArr(dmx,14),sn=smaArr(dmn,14);
+  ind.dem=sx.map((q,i)=>q/(q+sn[i]+1e-12));                                            // DeMarker (14)
+  const fu2=new Array(n).fill(NaN),fd2=new Array(n).fill(NaN);let lu=NaN,ld=NaN;       // Bill Williams fractals, used only once confirmed (2 candles later)
+  for(let i=0;i<n;i++){const j=i-2;if(j>=2&&h[j]>h[j-1]&&h[j]>h[j-2]&&h[j]>h[j+1]&&h[j]>h[j+2])lu=h[j];if(j>=2&&l[j]<l[j-1]&&l[j]<l[j-2]&&l[j]<l[j+1]&&l[j]<l[j+2])ld=l[j];fu2[i]=lu;fd2[i]=ld;}
+  ind.fUp=fu2;ind.fDn=fd2;
+  ind.e9=emaArr(c,9);ind.e21b=emaArr(c,21);ind.kU=ind.e20.map((q,i)=>q+2*atr[i]);ind.kL=ind.e20.map((q,i)=>q-2*atr[i]);
   return ind;
 }
 /* higher-timeframe view built from the same candles (no extra credits, no look-ahead: only CLOSED higher candles are used) */
@@ -389,7 +402,41 @@ const RULES=[
  {id:"l_mtf",name:"Multi-timeframe confluence (5m trigger + 15m + 1h)",fn:(x,i)=>{const A=x.h15,B=x.h60,j=A.map[i],k=B.map[i];if(j<1||k<1)return 0;
    const up=A.e20[j]>A.e50[j]&&B.e20[k]>B.e50[k]&&A.r[j]>50,dn=A.e20[j]<A.e50[j]&&B.e20[k]<B.e50[k]&&A.r[j]<50;
    const tU=(x.r14[i-1]<50&&x.r14[i]>=50)||(x.hist[i-1]<=0&&x.hist[i]>0)||bullPat(x,i),tD=(x.r14[i-1]>50&&x.r14[i]<=50)||(x.hist[i-1]>=0&&x.hist[i]<0)||bearPat(x,i);
-   if(up&&tU&&x.c[i]>x.o[i])return 1;if(dn&&tD&&x.c[i]<x.o[i])return -1;return 0;}}
+   if(up&&tU&&x.c[i]>x.o[i])return 1;if(dn&&tD&&x.c[i]<x.o[i])return -1;return 0;}},
+ /* ===== popular short-expiry binary option rules (each still has to prove itself here) ===== */
+ {id:"b_rsi2",name:"Connors RSI(2) pullback with EMA 200 trend",fn:(x,i)=>{if(x.r2[i]<10&&x.c[i]>x.e200[i])return 1;if(x.r2[i]>90&&x.c[i]<x.e200[i])return -1;return 0;}},
+ {id:"b_bbre",name:"Bollinger re-entry (close outside, next close back inside)",fn:(x,i)=>{
+   if(x.c[i-1]<x.lo[i-1]&&x.c[i]>x.lo[i]&&x.c[i]>x.o[i])return 1;if(x.c[i-1]>x.hi[i-1]&&x.c[i]<x.hi[i]&&x.c[i]<x.o[i])return -1;return 0;}},
+ {id:"b_cci",name:"CCI +/-200 extreme snap-back",fn:(x,i)=>{if(x.cci[i-1]<-200&&x.cci[i]>=-200)return 1;if(x.cci[i-1]>200&&x.cci[i]<=200)return -1;return 0;}},
+ {id:"b_dem",name:"DeMarker 0.3 / 0.7 cross",fn:(x,i)=>{if(x.dem[i-1]<0.3&&x.dem[i]>=0.3)return 1;if(x.dem[i-1]>0.7&&x.dem[i]<=0.7)return -1;return 0;}},
+ {id:"b_aoz",name:"Awesome Oscillator zero cross with EMA 50 trend",fn:(x,i)=>{
+   if(x.ao[i-1]<=0&&x.ao[i]>0&&x.c[i]>x.e50[i])return 1;if(x.ao[i-1]>=0&&x.ao[i]<0&&x.c[i]<x.e50[i])return -1;return 0;}},
+ {id:"b_aos",name:"Awesome Oscillator saucer",fn:(x,i)=>{const a=x.ao;
+   if(a[i]>0&&a[i-2]>0&&a[i-2]<a[i-3]&&a[i-1]<a[i-2]&&a[i]>a[i-1])return 1;if(a[i]<0&&a[i-2]<0&&a[i-2]>a[i-3]&&a[i-1]>a[i-2]&&a[i]<a[i-1])return -1;return 0;}},
+ {id:"b_alli",name:"Alligator awakening (lips > teeth > jaw just formed)",fn:(x,i)=>{
+   const u=k=>x.lips[k]>x.teeth[k]&&x.teeth[k]>x.jaw[k],d=k=>x.lips[k]<x.teeth[k]&&x.teeth[k]<x.jaw[k];
+   if(u(i)&&!u(i-1)&&x.c[i]>x.lips[i])return 1;if(d(i)&&!d(i-1)&&x.c[i]<x.lips[i])return -1;return 0;}},
+ {id:"b_frac",name:"Fractal breakout with Alligator open",fn:(x,i)=>{
+   if(x.c[i]>x.fUp[i]&&x.c[i-1]<=x.fUp[i-1]&&x.lips[i]>x.teeth[i]&&x.teeth[i]>x.jaw[i])return 1;
+   if(x.c[i]<x.fDn[i]&&x.c[i-1]>=x.fDn[i-1]&&x.lips[i]<x.teeth[i]&&x.teeth[i]<x.jaw[i])return -1;return 0;}},
+ {id:"b_pin",name:"Pin bar bounce off EMA 50 in trend",fn:(x,i)=>{const R=x.h[i]-x.l[i]+1e-12,uw=x.h[i]-Math.max(x.o[i],x.c[i]),lw=Math.min(x.o[i],x.c[i])-x.l[i];
+   if(x.e50[i]>x.e200[i]&&x.l[i]<=x.e50[i]&&x.c[i]>x.e50[i]&&lw/R>=0.6)return 1;if(x.e50[i]<x.e200[i]&&x.h[i]>=x.e50[i]&&x.c[i]<x.e50[i]&&uw/R>=0.6)return -1;return 0;}},
+ {id:"b_ib",name:"Inside bar breakout",fn:(x,i)=>{if(!(x.h[i-1]<=x.h[i-2]&&x.l[i-1]>=x.l[i-2]))return 0;
+   if(x.c[i]>x.h[i-2])return 1;if(x.c[i]<x.l[i-2])return -1;return 0;}},
+ {id:"b_fake",name:"False breakout of the 20-candle high / low (turtle soup)",fn:(x,i)=>{
+   if(x.l[i]<x.ll20[i]&&x.c[i]>x.ll20[i]&&x.c[i]>x.o[i])return 1;if(x.h[i]>x.hh20[i]&&x.c[i]<x.hh20[i]&&x.c[i]<x.o[i])return -1;return 0;}},
+ {id:"b_rng",name:"Tight range breakout with momentum candle",fn:(x,i)=>{let a=-Infinity,b=Infinity;for(let j=i-6;j<i;j++){if(x.h[j]>a)a=x.h[j];if(x.l[j]<b)b=x.l[j];}
+   if(a-b>1.5*x.atr[i]||Math.abs(x.c[i]-x.o[i])<0.8*x.atr[i])return 0;if(x.c[i]>a)return 1;if(x.c[i]<b)return -1;return 0;}},
+ {id:"b_kc",name:"Keltner channel (EMA 20 +/- 2 ATR) touch reversal",fn:(x,i)=>{
+   if(x.l[i]<=x.kL[i]&&x.c[i]>x.kL[i]&&x.c[i]>x.o[i])return 1;if(x.h[i]>=x.kU[i]&&x.c[i]<x.kU[i]&&x.c[i]<x.o[i])return -1;return 0;}},
+ {id:"b_dmi",name:"DMI cross (+DI / -DI) with ADX above 25",fn:(x,i)=>{if(x.adx[i]<25)return 0;
+   if(x.pdi[i]>x.mdi[i]&&x.pdi[i-1]<=x.mdi[i-1])return 1;if(x.pdi[i]<x.mdi[i]&&x.pdi[i-1]>=x.mdi[i-1])return -1;return 0;}},
+ {id:"b_tri",name:"Triple confirmation (EMA 9/21 + RSI 50 + Stochastic)",fn:(x,i)=>{
+   if(x.e9[i]>x.e21b[i]&&x.r14[i]>50&&x.r14[i-1]<=50&&x.K[i]>x.D[i]&&x.K[i]<80)return 1;
+   if(x.e9[i]<x.e21b[i]&&x.r14[i]<50&&x.r14[i-1]>=50&&x.K[i]<x.D[i]&&x.K[i]>20)return -1;return 0;}},
+ {id:"b_engbb",name:"Engulfing candle at a Bollinger band",fn:(x,i)=>{
+   const be=x.c[i-1]<x.o[i-1]&&x.c[i]>x.o[i]&&x.o[i]<=x.c[i-1]&&x.c[i]>=x.o[i-1],se=x.c[i-1]>x.o[i-1]&&x.c[i]<x.o[i]&&x.o[i]>=x.c[i-1]&&x.c[i]<=x.o[i-1];
+   if(be&&Math.min(x.l[i],x.l[i-1])<=x.lo[i])return 1;if(se&&Math.max(x.h[i],x.h[i-1])>=x.hi[i])return -1;return 0;}}
 ];
 
 function featRow(ind,i){
@@ -510,7 +557,8 @@ function validateAndTrain(cs,k,payout,strict,tf){
       const d=R.fn(ind,i);if(!d)return;const win=(d===1&&y[i]===1)||(d===-1&&y[i]===0)?1:0;
       n++;w+=win;if(j<half){nA++;wA+=win;}else{nB++;wB+=win;}
     });
-    const wr=n?w/n:0,low=wilsonLow(w,n,1.96),wrA=nA?wA/nA:0,wrB=nB?wB/nB:0;
+    const wr=n?w/n:0,low=wilsonLow(w,n,2.58),   // 99.5%: 40 strategies are tested, so guard against lucky passes
+    wrA=nA?wA/nA:0,wrB=nB?wB/nB:0;
     rules.push({id:R.id,name:R.name,n,wr,low,wrA,wrB,nA,nB,pass:n>=100&&low>be&&nA>=40&&nB>=40&&wrA>be&&wrB>be});
   }
   /* how each candle pattern actually performed on THIS pair at THIS expiry */
@@ -520,7 +568,7 @@ function validateAndTrain(cs,k,payout,strict,tf){
     for(const p of pl){if(!p[1])continue;addP(p[0],p[1],(p[1]===1&&y[i]===1)||(p[1]===-1&&y[i]===0)?1:0,older);}
     const cd=clusterDir(patStrength(ind,i,pl));if(cd)addP(PCLUSTER[cd===1?0:1],cd,(cd===1&&y[i]===1)||(cd===-1&&y[i]===0)?1:0,older);
   });
-  const pats=Object.values(PS).map(q=>{const wr=q.w/q.n,low=wilsonLow(q.w,q.n,1.96),wrA=q.nA?q.wA/q.nA:0,wrB=q.nB?q.wB/q.nB:0;
+  const pats=Object.values(PS).map(q=>{const wr=q.w/q.n,low=wilsonLow(q.w,q.n,2.58),wrA=q.nA?q.wA/q.nA:0,wrB=q.nB?q.wB/q.nB:0;
     return Object.assign(q,{wr,low,wrA,wrB,pass:q.n>=100&&low>be&&q.nA>=40&&q.nB>=40&&wrA>be&&wrB>be});}).sort((p,q)=>q.n-p.n);
   const cut=Math.floor(rows.length*0.7),trainIdx=rows.slice(0,cut),lastTrain=trainIdx[trainIdx.length-1];
   const testIdx=rows.slice(cut).filter(i=>i>lastTrain+k);

@@ -46,3 +46,17 @@ To update: `cd ~/PAP99 && git pull`
 * **Read-only:** the server has no code that can place trades. Your password goes only to IQ Option, over verified HTTPS, and only this phone can open the app.
 * **Automated access:** IQ Option does not officially allow automated access, so use the **practice account only**.
 * **2-step verification:** turn it off for that login, or the server cannot log in.
+
+## AI agents
+Premamulu Live runs three cooperating agents on every candle. Their status and a full **Agent log** are shown under "AI agents".
+1. **Scanner agent:** checks each pair's data for missing candles and stale prices, and classifies the market regime: trending, ranging, mixed, very quiet, or a volatility spike (ATR more than 2.2x normal). It blocks signals when data is bad, during spikes, or when the market is too quiet to move before expiry.
+2. **Analyst agent (prediction and learning):** runs all the analysis. Every approved signal is recorded automatically, and its result is checked at expiry from the real candles, whether or not you traded it. Each source's live results update its backtest win rate, using a Bayesian estimate where the backtest counts as 20 trades. After at least 5 live signals, a source that falls below break-even is **suspended** for that pair and expiry. If a pair wins 1 or fewer of its last 6 signals, its model is **retrained** on the newest data.
+3. **Orchestrator agent:** runs the cycle (scan → analyse → decide) and makes the final call. A signal must pass all of these:
+   * the Scanner's checks
+   * at least 58% confidence
+   * multi-timeframe confirmation
+   * no open signal already on that pair
+   * no cooldown (the pair pauses for 3 candles after 2 losses in a row, or 6 candles on drift)
+   * no suspended sources
+
+   Every approval or rejection is explained in the Agent log.

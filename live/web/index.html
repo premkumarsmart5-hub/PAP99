@@ -45,6 +45,9 @@ button{background:var(--acc);color:#fff;font-weight:700}button:disabled{opacity:
 .res{font-weight:800;padding:4px 8px;border-radius:6px}.res.W{background:var(--up)}.res.L{background:var(--dn)}
 .bt{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}.bt td,.bt th{padding:6px 4px;text-align:center;border-bottom:1px solid #27324a}
 .bt th{color:var(--mut);font-weight:600}.bt td:first-child,.bt th:first-child{text-align:left}.bt .g{color:#6fdc8c;font-weight:700}.bt .win{background:#14452a;border-radius:6px}
+.ag{display:grid;grid-template-columns:auto 1fr;gap:8px 10px;align-items:start;background:var(--card);border-radius:12px;padding:10px 12px;margin:6px 0}
+.ag .ic{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;font-size:17px;font-weight:900}
+.ag b{font-size:14px}.ag small{margin-top:2px}.agl{font-size:11px;color:var(--mut);margin:3px 0;line-height:1.35}.agl b{color:var(--tx);font-size:11px}
 .callt{color:#6fdc8c}.putt{color:#ff8a8a}
 iframe{width:100%;height:340px;border:0;border-radius:10px;background:#000}
 :root{--up2:#22c55e;--dn2:#ef4444;--trk:#0e1422}
@@ -145,6 +148,8 @@ summary{cursor:pointer;font-weight:700;padding:8px 0}
     <p class="note">IQ Option has no embeddable chart, so this is a live forex chart for reference. Prices can differ slightly. <a style="color:#7db4ff" href="https://iqoption.com/traderoom" target="_blank" rel="noopener">Open IQ Option</a></p>
   </details>
 
+  <h2>AI agents</h2>
+  <div id="agents"></div>
   <h2>My trades (UAE time)</h2>
   <p class="note" id="stats"></p>
   <div id="log"></div>
@@ -716,6 +721,85 @@ function trainAsync(cs,k,payout,strict,tf){
   });
 }
 
+/* =====================================================================
+   AI AGENTS
+   1. ScannerAgent   - data quality + market regime for every pair, blocks bad conditions
+   2. AnalystAgent   - analysis + prediction (the engine above) + LEARNING from real outcomes
+   3. Orchestrator   - runs the cycle, applies risk rules, makes and explains the final decision
+   ===================================================================== */
+const AGLOG=[];
+const fpx=(pair,v)=>(+v).toFixed(pair.includes("JPY")?3:5);
+function alog(agent,msg){AGLOG.unshift({t:Date.now(),agent,msg});AGLOG.length=Math.min(AGLOG.length,60);renderAgents();}
+const lsGet=(k,d)=>{try{const v=JSON.parse(localStorage.getItem(k)||"null");return v==null?d:v;}catch(e){return d;}};
+const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}};
+
+const ScannerAgent={
+  last:{},
+  inspect(pair,cs,tf){
+    const n=cs.length,w=cs.slice(-120),issues=[];
+    let gaps=0;for(let i=Math.max(1,n-30);i<n;i++){const dt=cs[i].t-cs[i-1].t;if(dt>tf&&dt<2*86400000)gaps++;}
+    if(gaps>=2)issues.push(gaps+" missing candles in the last 30");
+    const age=Date.now()-(cs[n-1].t+tf);if(age>3*tf)issues.push("data is "+Math.round(age/60000)+" min old");
+    const rg=w.map(c=>c.h-c.l),atrNow=rg.slice(-14).reduce((a,b)=>a+b,0)/14,atrAvg=rg.reduce((a,b)=>a+b,0)/rg.length,ratio=atrNow/(atrAvg+1e-12);
+    const cl=w.map(c=>c.c),path=cl.slice(-21).reduce((a,v,i,arr)=>i?a+Math.abs(v-arr[i-1]):0,0),er=Math.abs(cl[cl.length-1]-cl[cl.length-21])/(path+1e-12);
+    const regime=ratio>2.2?"volatile spike":ratio<0.45?"very quiet":er>0.35?"trending":er<0.15?"ranging":"mixed";
+    const block=issues.length?issues.join(", "):regime==="volatile spike"?"volatility spike (ATR "+ratio.toFixed(1)+"x normal)":regime==="very quiet"?"market too quiet to move before expiry":null;
+    const r={pair,regime,ratio,er,issues,block,at:Date.now()};
+    const prev=this.last[pair];if(!prev||prev.regime!==regime||(!!prev.block)!==(!!block))alog("Scanner",`${pair}: ${regime}${block?" - BLOCKED: "+block:""}`);
+    this.last[pair]=r;return r;
+  }
+};
+
+const AnalystAgent={
+  paper:lsGet("live_paper",[]),     // every validated signal the agents gave, resolved automatically at expiry
+  learn:lsGet("live_learn",{}),     // live win/loss per pair | expiry | source
+  save(){lsSet("live_paper",this.paper.slice(-300));lsSet("live_learn",this.learn);},
+  be(){return 1/(1+S.payout/100);},
+  key(pair,exp,src){return pair+"|"+exp+"|"+src;},
+  // Bayesian check: backtest win rate is the prior (worth 20 trades), live results update it
+  posterior(pair,exp,src,prior){const L=this.learn[this.key(pair,exp,src)]||{n:0,w:0},a=prior*20;return {n:L.n,w:L.w,p:(a+L.w)/(20+L.n)};},
+  suspended(pair,exp,src,prior){const q=this.posterior(pair,exp,src,prior);return q.n>=5&&q.p<this.be();},
+  open(pair,side,closeT,entry,stats){
+    if(this.paper.some(x=>x.pair===pair&&x.closeT===closeT&&x.exp===S.exp))return;
+    this.paper.push({pair,side,exp:S.exp,closeT,expiryAt:closeT+S.exp*60000,entry,srcs:stats.map(q=>({src:q.src,wr:q.wr})),res:null});this.save();
+    alog("Analyst",`${pair} ${side} recorded at ${fpx(pair,entry)} - result checked automatically at ${uM(closeT+S.exp*60000)}`);
+  },
+  resolve(pair,cs,tf){
+    let changed=false;
+    for(const x of this.paper){if(x.res||x.pair!==pair)continue;
+      const c=cs.find(q=>q.t+tf===x.expiryAt);if(!c){if(Date.now()>x.expiryAt+6*3600e3){x.res="X";changed=true;}continue;}
+      x.exit=c.c;x.res=c.c===x.entry?"D":((x.side==="CALL")===(c.c>x.entry)?"W":"L");changed=true;
+      if(x.res!=="D")for(const q of x.srcs){const k=this.key(x.pair,x.exp,q.src),L=this.learn[k]||(this.learn[k]={n:0,w:0});L.n++;if(x.res==="W")L.w++;
+        if(this.suspended(x.pair,x.exp,q.src,q.wr))alog("Analyst",`LEARNED: "${q.src}" suspended on ${x.pair} ${x.exp}m (live ${L.w}/${L.n} wins is below break-even)`);}
+      alog("Analyst",`${x.pair} ${x.side} ${uM(x.closeT)} -> ${x.res==="W"?"WIN":x.res==="L"?"LOSS":"DRAW"} (entry ${fpx(x.pair,x.entry)}, expiry ${fpx(x.pair,x.exit)})`);
+      const rec=this.paper.filter(q=>q.pair===x.pair&&q.exp===x.exp&&(q.res==="W"||q.res==="L")).slice(-6);
+      if(rec.length===6&&rec.filter(q=>q.res==="W").length<=1){Orchestrator.cooldown(x.pair,6,"1 win in the last 6 live signals");
+        for(const k in models)if(k.includes(x.pair+"|"))delete models[k];alog("Analyst",`DRIFT on ${x.pair}: model will be retrained on the newest data`);}
+      else if(x.res==="L"){const r2=rec.slice(-2);if(r2.length===2&&r2.every(q=>q.res==="L"))Orchestrator.cooldown(x.pair,3,"2 losses in a row");}
+    }
+    if(changed){this.save();renderAgents();}
+  },
+  record(exp){const r=this.paper.filter(q=>(exp==null||q.exp===exp)&&(q.res==="W"||q.res==="L"));const w=r.filter(q=>q.res==="W").length;return {n:r.length,w};}
+};
+
+const Orchestrator={
+  cool:{},decisions:0,
+  cooldown(pair,candles,why){const until=Date.now()+candles*TF();if(this.cool[pair]&&this.cool[pair]>=until)return;this.cool[pair]=until;alog("Orchestrator",`${pair} paused until ${uM(until)} (${why})`);},
+  // final gate for a validated setup: data/regime, open position, cooldown, learned suspensions
+  review(pair,d,scan,closeT){
+    if(!d.side)return d;
+    const why=[];
+    if(scan.block)why.push("Scanner: "+scan.block);
+    if(this.cool[pair]&&Date.now()<this.cool[pair])why.push("cooling down after losses until "+uM(this.cool[pair]));
+    if(AnalystAgent.paper.some(x=>x.pair===pair&&!x.res&&x.expiryAt>closeT&&x.closeT!==closeT))why.push("a signal on this pair is still open");
+    const keep=d.stats.filter(q=>!AnalystAgent.suspended(pair,S.exp,q.src,q.wr)),dropped=d.stats.length-keep.length;
+    if(d.stats.length&&!keep.length)why.push("Analyst learned that "+(dropped>1?"these sources are":"this source is")+" losing live on this pair");
+    const out=Object.assign({},d,{stats:keep.length?keep:d.stats});
+    if(why.length){out.blocked=why.join("; ");if(!this.lastBlock||this.lastBlock!==pair+closeT){this.lastBlock=pair+closeT;alog("Orchestrator",`${pair} ${d.side} REJECTED: ${out.blocked}`);}}
+    return out;
+  }
+};
+
 async function processPair(pair){
   const tf=TF(),k=KC[S.exp],hk=pair+"|"+tfm(),expected=Math.floor(Date.now()/tf)*tf-tf;
   const mk=["v5",hk,k,S.strict?1:0,S.payout].join("|"),st=state[pair];
@@ -744,11 +828,16 @@ async function processPair(pair){
   }
   const last=cs[cs.length-1],val=m.val;
   if(!m.model){state[pair]={mk,t:last.t,price:last.c,val,err:val.note};return;}
-  const d=analyseLast(cs,m.model,val,S.strict,tf,false);
   const stale=Date.now()-last.t>Math.max(20*60000,4*tf),fresh=last.t>=expected,closeT=last.t+tf;
-  state[pair]={mk,t:last.t,price:last.c,val,d,stale,fresh,closeT,at:Date.now()};
-  if(d.side&&fresh&&!stale&&!logged[pair+closeT]&&Date.now()<=closeT+WIN[S.exp]*1000){
-    logged[pair+closeT]=1;addLog(pair,d.side,d.tier,d.srcs,d.p,closeT,true);beep();
+  const scan=ScannerAgent.inspect(pair,cs,tf);                          // agent 1: scan
+  AnalystAgent.resolve(pair,cs,tf);                                     // agent 2: learn from finished signals
+  const d=Orchestrator.review(pair,analyseLast(cs,m.model,val,S.strict,tf,false),scan,closeT);   // agent 2 analyses, agent 3 reviews
+  state[pair]={mk,t:last.t,price:last.c,val,d,scan,stale,fresh,closeT,at:Date.now()};
+  const v=verdict(pair);                                                // agent 3: final decision (confidence, multi-timeframe, risk rules)
+  if(v.kind==="signal"&&!logged[pair+closeT]){
+    logged[pair+closeT]=1;Orchestrator.decisions++;addLog(pair,d.side,d.tier,d.srcs,d.p,closeT,true);beep();
+    AnalystAgent.open(pair,d.side,closeT,last.c,d.stats);
+    alog("Orchestrator",`SIGNAL ${pair} ${d.side} ${S.exp}m - confidence ${v.conf}%, win analytics ${v.win?pct(v.win):"-"}`);
   }
 }
 function addLog(pair,side,tier,srcs,p,closeT,validated){
@@ -856,7 +945,7 @@ function verdict(p){
   else{const b=bestOf(v);if(b){win=b.wr;winSrc="pair best: "+b.src+", "+b.n+" trades";}}
   let kind="wait";
   const trendP=parts.find(q=>q.k==="15m + 1h trend"),mtfBad=S.mtf&&(!trendP||trendP.v*dir<=0);
-  let skipWhy="";if(d.side&&open){if(conf<MIN_CONF)skipWhy=`the rest of the analysis does not back it (confidence ${conf}% &lt; ${MIN_CONF}%)`;else if(mtfBad)skipWhy="the 15m and 1h trend do not agree with it (multi-timeframe confirm)";}
+  let skipWhy="";if(d.side&&open){if(d.blocked)skipWhy=d.blocked;else if(conf<MIN_CONF)skipWhy=`the rest of the analysis does not back it (confidence ${conf}% &lt; ${MIN_CONF}%)`;else if(mtfBad)skipWhy="the 15m and 1h trend do not agree with it (multi-timeframe confirm)";}
   if(s.stale)kind="closed";else if(skipWhy)kind="weak";else if(d.side&&open)kind="signal";else if(d.off)kind="off";else if(d.conflict)kind="conflict";
   else if(open&&conf>=56&&parts.filter(q=>Math.sign(q.v)===dir&&Math.abs(q.v)>0.2).length>=3)kind="lean";
   const g={signal:3,lean:2,weak:1,wait:1,conflict:1,off:0,closed:0}[kind];
@@ -1049,6 +1138,24 @@ function bannerHtml(){
   const t=b.querySelector("[data-left]");if(t)t.textContent=mmss(left);
   const fg=b.querySelector(".fg");if(fg)fg.setAttribute("stroke-dashoffset",(194.8*(1-left/tot)).toFixed(1));
 }
+function renderAgents(){
+  const el=$("agents");if(!el)return;
+  const sc=Object.values(ScannerAgent.last),blocked=sc.filter(q=>q.block).length,reg={};sc.forEach(q=>reg[q.regime]=(reg[q.regime]||0)+1);
+  const rAll=AnalystAgent.record(null),rExp=AnalystAgent.record(S.exp),be=AnalystAgent.be();
+  const susp=Object.entries(AnalystAgent.learn).filter(([k,L])=>{const [p,e,src]=k.split("|");const x=AnalystAgent.paper.find(q=>q.pair===p&&q.srcs.some(z=>z.src===src));return x&&AnalystAgent.suspended(p,+e,src,x.srcs.find(z=>z.src===src).wr);}).length;
+  const cool=Object.entries(Orchestrator.cool).filter(([p,u])=>u>Date.now()).map(([p,u])=>p+" until "+uM(u));
+  const openN=AnalystAgent.paper.filter(q=>!q.res).length;
+  const wr=r=>r.n?`${r.w}/${r.n} wins (${(100*r.w/r.n).toFixed(0)}%)`:"no finished signals yet";
+  el.innerHTML=`<div class="ag"><div class="ic" style="background:#1e3a5f;color:#7dd3fc">S</div><div><b>Scanner agent</b>
+     <small>${sc.length} pairs scanned · ${Object.entries(reg).map(([k,v])=>v+" "+k).join(", ")||"waiting"}${blocked?` · <span style="color:#fcd38d">${blocked} blocked</span>`:""}</small></div></div>
+   <div class="ag"><div class="ic" style="background:#3b2a5f;color:#c4b5fd">A</div><div><b>Analyst agent (prediction + learning)</b>
+     <small>Live record ${S.exp} min: <b>${wr(rExp)}</b> · all expiries: ${wr(rAll)} · break-even ${pct(be)}</small>
+     <small>${openN} signal(s) waiting for expiry · ${susp} source(s) suspended by learning</small></div></div>
+   <div class="ag"><div class="ic" style="background:#14452a;color:#86efac">O</div><div><b>Orchestrator agent</b>
+     <small>${Orchestrator.decisions} signal(s) approved this session · ${cool.length?"paused: "+cool.join(", "):"no pairs paused"}</small></div></div>
+   <details class="card" style="padding:4px 12px"><summary>Agent log (${AGLOG.length})</summary>
+     ${AGLOG.slice(0,40).map(x=>`<div class="agl">${uS(x.t)} <b>${x.agent}</b> ${esc(x.msg)}</div>`).join("")||'<div class="agl">No events yet.</div>'}</details>`;
+}
 function logHtml(){
   const rows=[...LOG].reverse().slice(0,25),W=LOG.filter(x=>x.res==="W").length,L=LOG.filter(x=>x.res==="L").length,n=W+L,be=100/(1+S.payout/100);
   $("stats").textContent=n?`Your results: ${W} wins, ${L} losses | win rate ${(W/n*100).toFixed(1)}% (break-even ${be.toFixed(1)}%)`:"Mark each trade Win or Loss to see your real win rate.";
@@ -1059,7 +1166,7 @@ function render(){
   renderPairs();
   $("credit").textContent="Candles from IQ Option (Termux server). No daily limits.";
   document.querySelectorAll("#seg button").forEach(b=>b.classList.toggle("on",+b.dataset.e===S.exp));
-  bannerHtml();logHtml();
+  bannerHtml();logHtml();renderAgents();
 }
 function tick(){
   const tf=TF(),now=Date.now(),nxt=Math.ceil(now/tf)*tf,left=Math.ceil((nxt-now)/1000);
@@ -1093,7 +1200,7 @@ try{$("payout").value=String(S.payout);}catch(e){}
 fetch("api/status",{cache:"no-store"}).then(r=>r.json()).then(j=>{$("srv").textContent="Termux server: "+(j.status==="connected"?"connected to IQ Option (practice)":j.status);$("srv").style.color="#6fdc8c";})
   .catch(()=>{$("srv").textContent="Termux server not found. Open Termux and run: bash start.sh";$("srv").style.color="#e9a36a";});
 $("wipe").onclick=()=>{if(!confirm("Remove the trade log and all saved Premamulu Live data?"))return;
-  try{localStorage.clear();sessionStorage.clear();}catch(e){}LOG=[];stop();
+  try{localStorage.clear();sessionStorage.clear();}catch(e){}LOG=[];AnalystAgent.paper=[];AnalystAgent.learn={};stop();
   try{caches.keys().then(k=>k.forEach(n=>caches.delete(n)));}catch(e){}alert("All saved data removed from this phone.");};
 $("start").onclick=start;$("bestBtn").onclick=findBest;$("stop").onclick=stop;$("refresh").onclick=refreshNow;
 document.querySelectorAll("#seg button").forEach(b=>b.onclick=()=>{S.exp=+b.dataset.e;save();resetAll();setChart();render();refreshNow();});

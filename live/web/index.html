@@ -646,6 +646,21 @@ function patKnn(F,i,libEnd,k){
   if(best.length<PAT_K)return 0;let up=0,dn=0;for(const b of best){if(b[1]>0)up++;else if(b[1]<0)dn++;}
   const f=up/(up+dn||1);return f>=0.64?1:f<=0.36?-1:0;
 }
+/* 50-candle context: ten 5-candle blocks (the whole 50-candle shape) + the last 5 candles in detail */
+const PAT_CTX=50;
+function patVec50(F,i){
+  if(!F.v50)F.v50=new Array(F.n);if(F.v50[i])return F.v50[i];if(i<PAT_CTX+1)return null;
+  const v=new Float64Array(15);for(let b=0;b<10;b++){let a=0;for(let j=i-5*b-4;j<=i-5*b;j++)a+=F.z[j];v[b]=a/2.236;}
+  for(let a=0;a<5;a++)v[10+a]=F.z[i-a];F.v50[i]=v;return v;
+}
+function patKnn50(F,i,libEnd,k){
+  const q=patVec50(F,i);if(!q)return 0;const best=[];
+  for(let j=PAT_CTX+1;j+k<=libEnd;j+=2){const v=patVec50(F,j);let d=0;for(let a=0;a<15;a++){const e=v[a]-q[a];d+=e*e;if(best.length===PAT_K&&d>=best[PAT_K-1][0])break;}
+    if(best.length===PAT_K&&d>=best[PAT_K-1][0])continue;const o=F.c[j+k]>F.c[j]?1:F.c[j+k]<F.c[j]?-1:0;
+    let at=best.length;while(at>0&&best[at-1][0]>d)at--;best.splice(at,0,[d,o]);if(best.length>PAT_K)best.pop();}
+  if(best.length<PAT_K)return 0;let up=0,dn=0;for(const b of best){if(b[1]>0)up++;else if(b[1]<0)dn++;}
+  const f=up/(up+dn||1);return f>=0.64?1:f<=0.36?-1:0;
+}
 function patRaw(rule,F,i,FA,tf){
   const pr=rule.param;
   switch(rule.type){
@@ -656,6 +671,11 @@ function patRaw(rule,F,i,FA,tf){
     case "minute":{const mn=new Date(F.t[i]).getUTCMinutes();return rule.table[mn]||0;}
     case "lead":{const B=FA[rule.other];if(!B)return 0;const j=B.map.get(F.t[i]);if(j==null)return 0;return Math.abs(B.z[j])>pr?Math.sign(B.r[j]):0;}
     case "knn":return patKnn(F,i,rule.libEnd!=null?rule.libEnd:i,rule.k);
+    case "knn50":return patKnn50(F,i,rule.libEnd!=null?rule.libEnd:i,rule.k);
+    case "range50":{if(i<PAT_CTX)return 0;let hi=-Infinity,lo=Infinity;for(let j=i-PAT_CTX+1;j<=i;j++){if(F.c[j]>hi)hi=F.c[j];if(F.c[j]<lo)lo=F.c[j];}
+      const pos=(F.c[i]-lo)/(hi-lo+1e-12);return pos>=pr?1:pos<=1-pr?-1:0;}
+    case "trend50":{if(i<PAT_CTX)return 0;let a=0;for(let j=i-PAT_CTX+1;j<=i;j++)a+=Math.abs(F.r[j]);const m=(F.c[i]-F.c[i-PAT_CTX+1])/((a/PAT_CTX)*Math.sqrt(PAT_CTX)+1e-12);
+      return Math.abs(m)>pr?Math.sign(m):0;}
   }
   return 0;
 }
@@ -664,7 +684,8 @@ function discoverPatterns(series,k,payout,tf){
   P.forEach(p=>FA[p]=patFeat(series[p]));
   for(const A of P){
     const F=FA[A],n=F.n,s=Math.floor(n*0.7),y=i=>i+k<n?(F.c[i+k]>F.c[i]?1:F.c[i+k]<F.c[i]?0:-1):-1;
-    const score=(rule,from,to,sg)=>{let m=0,w=0;for(let i=Math.max(from,60);i<to;i++){const d=patRaw(rule,F,i,FA,tf)*sg;if(!d)continue;const o=y(i);if(o<0)continue;m++;if((d>0)===(o===1))w++;}return {n:m,w};};
+    // outcomes of overlapping expiries are not independent, so only count signals whose expiry windows do not overlap
+    const score=(rule,from,to,sg)=>{let m=0,w=0,next=0;for(let i=Math.max(from,PAT_CTX+10);i<to;i++){if(i<next)continue;const d=patRaw(rule,F,i,FA,tf)*sg;if(!d)continue;const o=y(i);if(o<0)continue;m++;next=i+k;if((d>0)===(o===1))w++;}return {n:m,w};};
     const cands=[];
     [0,1,1.5,2].forEach(q=>cands.push({type:"mom",param:q,desc:q?`after a big candle (>${q}x normal)`:"after every candle",base:"continues"}));
     [2,3,5,10].forEach(L=>cands.push({type:"sum",param:L,desc:`after a ${L}-candle drift`,base:"continues"}));
@@ -675,13 +696,17 @@ function discoverPatterns(series,k,payout,tf){
       const table={};let best=null;for(let mn=0;mn<60;mn++){if(tot[mn]<25)continue;const f=up[mn]/tot[mn];if(f>=0.57)table[mn]=1;else if(f<=0.43)table[mn]=-1;if(!best||Math.abs(f-0.5)>Math.abs(best.f-0.5))best={mn,f,n:tot[mn]};}
       finger[A]={minute:best};if(Object.keys(table).length)cands.push({type:"minute",param:0,table,desc:"minute-of-hour bias",base:"as measured",fixed:true});}
     cands.push({type:"knn",param:0,k,libEnd:s,desc:"repeating 6-candle shape",base:"as matched",fixed:true});
+    cands.push({type:"knn50",param:0,k,libEnd:s,desc:"repeating 50-candle shape",base:"as matched",fixed:true});
+    [0.9,0.95].forEach(q=>cands.push({type:"range50",param:q,desc:`price at the ${q===0.95?"very ":""}top/bottom of its 50-candle range`,base:"breaks out"}));
+    [1,1.5,2].forEach(q=>cands.push({type:"trend50",param:q,desc:`after a strong 50-candle trend (>${q}x)`,base:"continues"}));
     for(const cd of cands){
       const rule=Object.assign({pair:A},cd);let sg=1,tr=null;
-      if(cd.type!=="knn"){tr=score(rule,0,s-k,1);if(tr.n<40)continue;const wr=tr.w/tr.n;if(!cd.fixed&&wr<0.5){sg=-1;tr={n:tr.n,w:tr.n-tr.w};}if(tr.w/tr.n<=be)continue;}
-      const te=score(rule,s,n,sg),wr=te.n?te.w/te.n:0,low=wilsonLow(te.w,te.n,2.58);
-      const way=cd.type==="knn"||cd.type==="minute"?"":sg>0?(cd.type==="lead"?" (same way)":" -> continues"):(cd.type==="lead"?" (opposite way)":" -> reverses");
+      if(cd.type==="knn"||cd.type==="knn50"){const h=Math.floor(n*0.5);tr=score(Object.assign({},rule,{libEnd:h}),h,s-k,1);if(tr.n<30||tr.w/tr.n<=be)continue;}
+      else{tr=score(rule,0,s-k,1);if(tr.n<40)continue;const wr=tr.w/tr.n;if(!cd.fixed&&wr<0.5){sg=-1;tr={n:tr.n,w:tr.n-tr.w};}if(tr.w/tr.n<=be)continue;}
+      const te=score(rule,s,n,sg),wr=te.n?te.w/te.n:0,low=wilsonLow(te.w,te.n,2.58);   // newest 30%, never used for choosing
+      const way=cd.type==="knn"||cd.type==="knn50"||cd.type==="minute"?"":cd.type==="range50"?(sg>0?" -> breaks out":" -> bounces back"):sg>0?(cd.type==="lead"?" (same way)":" -> continues"):(cd.type==="lead"?" (opposite way)":" -> reverses");
       const item={id:[cd.type,A,cd.param,cd.other||""].join(":"),pair:A,type:cd.type,param:cd.param,other:cd.other,table:cd.table,k,sign:sg,
-        name:`OTC pattern: ${cd.desc}${way}`,wr,n:te.n,low,trainWr:tr?tr.w/tr.n:null,pass:te.n>=60&&low>be};
+        name:`OTC pattern: ${cd.desc}${way}`,wr,n:te.n,low,trainWr:tr?tr.w/tr.n:null,pass:te.n>=40&&low>be};
       tested.push({name:item.name,pair:A,wr,n:te.n,pass:item.pass});if(item.pass)rules.push(item);
     }
     // fingerprint: autocorrelation, streak length vs random, best cross-correlation
@@ -696,7 +721,7 @@ function discoverPatterns(series,k,payout,tf){
   }
   return {rules,tested,finger,k,at:Date.now(),assets:P};
 }
-function patternLive(rule,FA,tf){const F=FA[rule.pair];if(!F)return 0;const i=F.n-1;const r=Object.assign({},rule,{libEnd:F.n-1});return patRaw(r,F,i,FA,tf)*rule.sign;}
+function patternLive(rule,FA,tf){const F=FA[rule.pair];if(!F||F.n<PAT_CTX+1)return 0;const i=F.n-1;const r=Object.assign({},rule,{libEnd:F.n-1});return patRaw(r,F,i,FA,tf)*rule.sign;}
 
 /* ---------- live analysis of the last closed candle ---------- */
 function readout(x,i){

@@ -135,11 +135,21 @@ class IQClient:
             self.reply_evt.set()
 
     def _on_close(self, ws, *a):
+        if ws is not self.ws:  # a late notice from an old, replaced connection: ignore it
+            return
+        if self.status == "connected":
+            log("Connection to IQ Option dropped - reconnecting automatically...")
         self.status = "disconnected"
         self.ready.clear()
 
     def _on_error(self, ws, err):
-        log("Connection error:", str(err)[:160])
+        if ws is not self.ws:
+            return
+        msg = str(err)[:160]
+        if "ping/pong" in msg or "timed out" in msg:
+            log("Network paused (" + msg + ") - will reconnect.")
+        else:
+            log("Connection error:", msg)
 
     def connect(self):
         import websocket
@@ -150,7 +160,8 @@ class IQClient:
         self.ws = websocket.WebSocketApp(WS_URL, header=["User-Agent: " + UA, "Origin: https://iqoption.com"],
                                          on_open=self._on_open, on_message=self._on_message,
                                          on_close=self._on_close, on_error=self._on_error)
-        threading.Thread(target=self.ws.run_forever, kwargs={"ping_interval": 30, "ping_timeout": 10},
+        # mobile networks pause often: ping every 25 s and allow 20 s for the answer
+        threading.Thread(target=self.ws.run_forever, kwargs={"ping_interval": 25, "ping_timeout": 20},
                          daemon=True).start()
         if not self.ready.wait(25):
             raise RuntimeError("IQ Option did not answer. Check your internet connection.")
@@ -166,6 +177,27 @@ class IQClient:
             self.ws and self.ws.close()
         except Exception:
             pass
+
+    def watchdog(self):
+        """Reconnect in the background as soon as the link drops, so the next analysis is not delayed."""
+        wait = 5
+        while True:
+            time.sleep(wait)
+            if self.status == "connected":
+                wait = 5
+                continue
+            if not self.lock.acquire(timeout=1):  # a candle request is already reconnecting
+                continue
+            try:
+                self.close()
+                self.connect()
+                log("Reconnected to IQ Option.")
+                wait = 5
+            except Exception as e:  # noqa: BLE001
+                log("Reconnect failed (" + str(e)[:80] + "), retrying...")
+                wait = min(60, wait * 2)
+            finally:
+                self.lock.release()
 
     def get_candles(self, active_id, count, to_ts, sec=CANDLE_SECONDS):
         with self.lock:
@@ -279,8 +311,11 @@ def make_handler(store):
                              "frame-src https://s.tradingview.com https://www.tradingview.com; "
                              "object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
             self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            try:
+                self.end_headers()
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # Chrome stopped waiting (page refreshed or closed): nothing to send it
 
         def _json(self, obj, code=200):
             self._send(code, json.dumps(obj).encode(), "application/json")
@@ -318,6 +353,17 @@ def make_handler(store):
     return H
 
 
+class QuietServer(ThreadingHTTPServer):
+    """Does not print a long error when the browser closes a connection early."""
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        err = sys.exc_info()[1]
+        if isinstance(err, (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)):
+            return
+        log("Request error:", str(err)[:160])
+
+
 def main():
     cfg = load_config()
     port = int(cfg.get("PORT", "8080"))
@@ -339,7 +385,9 @@ def main():
         except Exception as e:  # noqa: BLE001
             print("Could not connect:", e)
             sys.exit(1)
-    srv = ThreadingHTTPServer(("127.0.0.1", port), make_handler(Store(client)))
+    if isinstance(client, IQClient):
+        threading.Thread(target=client.watchdog, daemon=True).start()
+    srv = QuietServer(("127.0.0.1", port), make_handler(Store(client)))
     log(f"Premamulu Live is running. Open  http://localhost:{port}  in Chrome on this phone.")
     log("Keep Termux open. Press Ctrl+C to stop.")
     try:

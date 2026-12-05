@@ -81,10 +81,18 @@ In OTC mode, a fourth agent analyses the price patterns of all OTC assets togeth
 * **Clock bias:** do some minutes of the hour lean up or down?
 * **Cross-asset links:** does one OTC asset's candle predict another's next move (lead-lag)?
 * **Repeating shapes:** the 25 most similar past 6-candle shapes, and what came after them.
+* **50-candle context:**
+  * Shape match of the whole last 50 candles (ten 5-candle blocks plus the last 5 candles).
+  * Price at the top or bottom of its 50-candle range: does it break out or bounce back?
+  * After a strong 50-candle trend: does it continue or reverse?
+
+  Every live prediction needs at least 50 closed candles, plus the newly closed one.
 
 **Fingerprint:** for each asset it shows the lag-1 autocorrelation (marked as trending, mean-reverting or random-like), the average run length compared with randomness (about 2.0), the strongest minute bias, and the asset it most follows.
 
 **How a pattern is proven:** each candidate is chosen on the older 70% of the history and **must beat break-even on the newest 30%**, at 99.5% confidence.
+* **Independent outcomes:** only signals whose expiry windows do not overlap are counted. Overlapping trades share the same price path, and counting them would make a pattern look stronger than it is.
+* **Shape patterns:** these must also pass a check on the older data first.
 * **Testing:** in tests it found planted rules (mean reversion, one asset leading another), while giving 0 false patterns in 18 runs on random data.
 
 **How it predicts:** proven patterns vote, with one vote per pattern type, weighted by their proven edge. A direction needs at least 70% agreement.

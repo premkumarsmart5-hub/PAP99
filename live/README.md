@@ -108,7 +108,15 @@ When the server starts, it also starts a **background watcher**. The watcher run
 * **🟢 CALL / 🔴 PUT notifications** for every approved signal. Each shows the pair, the expiry, the IQ Option action ("tap HIGHER, expiry 14:35"), the "enter before" time, the confidence, the win analytics and the entry price. It vibrates and plays a sound.
 * **✅ WIN / ❌ LOSS notifications** at expiry. The result is checked from the real candle close, and the notification shows the entry and expiry prices and the updated live record.
 
+* **📊 Hourly status** (silent), so you know it is working even when it is quiet. It shows:
+  * candles checked, signals sent, and wins and losses in the last hour;
+  * how many strategies, candle patterns and fingerprint patterns are proven right now, and on which pairs;
+  * the live record and the connection state;
+  * if there were no signals, why (market closed, nothing beats break-even, or proven sources exist but nothing passed every check).
+
 It follows the settings you choose in the app: market, pairs, expiry, payout and filters. Tap a notification to open the app.
+
+**Set the payout to what IQ Option really pays** on your pairs (75-95%). The break-even win rate depends on it: 54.1% at 85% payout, 52.1% at 92%.
 
 ### One-time setup
 1. Install the **Termux:API** app from F-Droid. Open it once and allow notifications.

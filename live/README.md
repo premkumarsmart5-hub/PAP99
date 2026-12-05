@@ -73,3 +73,24 @@ Premamulu Live runs three cooperating agents on every candle. Their status and a
 * **Losing strategies are removed.** After at least 5 live tests, a strategy whose learned win rate falls below break-even is **REMOVED** for that pair and expiry. The learned win rate is the backtest blended with live results, with the backtest counted as 20 trades. The strategy is **RESTORED** automatically if its live results recover. Forex and OTC are learned separately for each pair and expiry.
 * **Winning strategies count for more.** Win analytics and ranking use the learned win rates, not the backtest alone.
 * **Where to see it:** "What the agents learned" lists each strategy's live record and its status (ACTIVE or REMOVED). The per-pair test list shows "REMOVED by learning".
+
+## OTC pattern agent (algorithm fingerprint)
+In OTC mode, a fourth agent analyses the price patterns of all OTC assets together. IQ Option's real OTC generator code is not visible to anyone, so the agent looks for the **statistical fingerprints** a generator leaves behind:
+* **Momentum or mean reversion:** does an asset continue or reverse after a candle? After a big candle? After a 2-10 candle drift?
+* **Streaks:** after 3-6 candles of the same colour, does the price continue or flip?
+* **Clock bias:** do some minutes of the hour lean up or down?
+* **Cross-asset links:** does one OTC asset's candle predict another's next move (lead-lag)?
+* **Repeating shapes:** the 25 most similar past 6-candle shapes, and what came after them.
+
+**Fingerprint:** for each asset it shows the lag-1 autocorrelation (marked as trending, mean-reverting or random-like), the average run length compared with randomness (about 2.0), the strongest minute bias, and the asset it most follows.
+
+**How a pattern is proven:** each candidate is chosen on the older 70% of the history and **must beat break-even on the newest 30%**, at 99.5% confidence.
+* **Testing:** in tests it found planted rules (mean reversion, one asset leading another), while giving 0 false patterns in 18 runs on random data.
+
+**How it predicts:** proven patterns vote, with one vote per pattern type, weighted by their proven edge. A direction needs at least 70% agreement.
+* **Combining with the other analysis:** the result joins the normal analysis. On its own it gives a signal with quality "P". When it agrees with a validated signal, the quality is "A+". When it disagrees, the result is a conflict and no trade.
+* **Learning:** pattern signals go through the same live learning, so they are shadow-tested and removed if they stop working.
+
+**Refresh:** it re-runs every 30 minutes, and on an expiry change.
+
+**If it finds no proven pattern**, OTC is behaving like a fair random process at that moment, and it gives no pattern signals.

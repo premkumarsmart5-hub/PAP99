@@ -108,7 +108,15 @@ When the server starts, it also starts a **background watcher**. The watcher run
 * **🟢 CALL / 🔴 PUT notifications** for every approved signal. Each shows the pair, the expiry, the IQ Option action ("tap HIGHER, expiry 14:35"), the "enter before" time, the confidence, the win analytics and the entry price. It vibrates and plays a sound.
 * **✅ WIN / ❌ LOSS notifications** at expiry. The result is checked from the real candle close, and the notification shows the entry and expiry prices and the updated live record.
 
+* **📊 Hourly status** (silent), so you know it is working even when it is quiet. It shows:
+  * candles checked, signals sent, and wins and losses in the last hour;
+  * how many strategies, candle patterns and fingerprint patterns are proven right now, and on which pairs;
+  * the live record and the connection state;
+  * if there were no signals, why (market closed, nothing beats break-even, or proven sources exist but nothing passed every check).
+
 It follows the settings you choose in the app: market, pairs, expiry, payout and filters. Tap a notification to open the app.
+
+**Set the payout to what IQ Option really pays** on your pairs (75-95%). The break-even win rate depends on it: 54.1% at 85% payout, 52.1% at 92%.
 
 ### One-time setup
 1. Install the **Termux:API** app from F-Droid. Open it once and allow notifications.
@@ -128,3 +136,16 @@ You should see "Background watcher started" and a "Premamulu Live is watching" n
 Keep Termux running in the background: you can close Chrome and lock the phone. To stop, press **CTRL + c**, or run `pkill -f server.py`. The watcher stops with the server.
 
 To run without background alerts, use `bash start.sh --no-watch`.
+
+## History length (why 20,000 candles)
+To prove a small but real edge, for example 57% wins against a 54% break-even, at 99.5% confidence, the app needs roughly 2,000 or more independent test trades. With only 5,000 candles of history, real edges stayed "unproven". In backtests on data with weak but real edges, the combined analysis won 55-59%, but none of it could be proven.
+
+Premamulu Live therefore downloads **20,000 candles per pair** from IQ Option:
+* about 70 days of 5-minute forex;
+* about 14 days of 1-minute OTC.
+
+**Backtest results with 20,000 candles:**
+* The AI proved real edges that it could not prove with 5,000 candles: 59% wins at about 38 signals a day, and 60% at about 49 a day.
+* Pure random data still produced **0 false signals** in 15 runs.
+
+The first download takes about 20 requests per pair, so give it a minute or two. Training runs in the background, at roughly 15 seconds per pair on a phone.

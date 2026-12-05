@@ -84,14 +84,14 @@ els.core = makeEl("core"); els.core.textContent = scripts[0];
 for (const [i, s] of scripts.entries()) vm.runInThisContext(s, { filename: `index.html#script${i}` });
 
 /* ---------- hooks: notifications for signals and results, settings from the app ---------- */
-g.__notify = notify; g.__log = log;
+g.__notify = notify; g.__log = log; g.__hour = { candles: 0, signals: 0, wins: 0, losses: 0 };
 vm.runInThisContext(`
   (function(){
     const fmtP=(p,v)=>(+v).toFixed(dp(v));
     // 1) every approved signal -> alert notification
     const open0=AnalystAgent.open.bind(AnalystAgent);
     AnalystAgent.open=function(pair,side,closeT,entry,stats){
-      const had=this.paper.length;open0(pair,side,closeT,entry,stats);if(this.paper.length===had)return;
+      const had=this.paper.length;open0(pair,side,closeT,entry,stats);if(this.paper.length===had)return;__hour.signals++;
       const v=verdict(pair),exp=closeT+S.exp*60000,until=closeT+WIN[S.exp]*1000,call=side==="CALL";
       __notify((call?"🟢 CALL ▲ ":"🔴 PUT ▼ ")+pair+" · "+S.exp+" min",
         "Enter now on IQ Option: tap "+(call?"HIGHER":"LOWER")+", expiry "+uM(exp)+" UAE (enter before "+uS(until)+")\\n"+
@@ -103,12 +103,22 @@ vm.runInThisContext(`
     const res0=AnalystAgent.resolve.bind(AnalystAgent);
     AnalystAgent.resolve=function(pair,cs,tf){
       const open=this.paper.filter(x=>!x.res);res0(pair,cs,tf);
-      for(const x of open){if(!x.res||x.res==="X")continue;
+      for(const x of open){if(!x.res||x.res==="X")continue;if(x.res==="W")__hour.wins++;else if(x.res==="L")__hour.losses++;
         const r=this.record(x.exp),win=x.res==="W";
         __notify((win?"✅ WIN ":x.res==="L"?"❌ LOSS ":"➖ DRAW ")+x.pair+" "+x.side+" · "+x.exp+" min",
           "Entry "+fmtP(x.pair,x.entry)+" at "+uM(x.closeT)+" → expiry "+fmtP(x.pair,x.exit)+" at "+uM(x.expiryAt)+" UAE\\n"+
           "Live record "+x.exp+" min: "+(r.n?r.w+"/"+r.n+" wins ("+Math.round(100*r.w/r.n)+"%)":"-"),
           {alert:false,id:8000+(x.closeT/60000)%1000});}
+    };
+    // 3b) count every newly analysed candle for the hourly status
+    const pp0=processPair,lastT={};globalThis.processPair=async function(p){const r=await pp0(p);const s=state[p];if(s&&s.t&&s.t!==lastT[p]){lastT[p]=s.t;__hour.candles++;}return r;};
+    globalThis.__status=function(){
+      let strat=0,pats=0,ai=0;const tops=[];
+      for(const p of S.pairs){const s=state[p];if(!s||!s.val)continue;const v=s.val;
+        const sp=(v.rules||[]).filter(r=>r.pass&&!AnalystAgent.suspended(p,S.exp,r.name,r.wr)).length,pp=(v.pats||[]).filter(q=>q.pass&&!AnalystAgent.suspended(p,S.exp,q.name,q.wr)).length;
+        strat+=sp;pats+=pp;if(v.edge)ai++;if(sp||pp||v.edge)tops.push(p+": "+(sp+pp+(v.edge?1:0)));}
+      const fp=PatternAgent.res&&PatternAgent.res.k===KC[S.exp]?PatternAgent.res.rules.length:null,r=AnalystAgent.record(S.exp);
+      return {mkt:MKTS[S.mkt].name,exp:S.exp,pairs:S.pairs.length,strat,pats,ai,fp,tops,rec:r,closed:marketClosed()};
     };
     // 3) agent log to the Termux screen
     const alog0=alog;globalThis.alog=function(a,m){alog0(a,m);__log(a+": "+m);};
@@ -142,6 +152,20 @@ async function syncSettings(first) {
   vm.runInThisContext("S.auto=true;getWorker();refreshNow();");
   notify("Premamulu Live is watching", "Background analysis is running. You will get a notification for every approved signal and its WIN/LOSS result.", { id: 99 });
   setInterval(async () => { if (await syncSettings(false)) vm.runInThisContext("refreshNow();"); }, 30000);
+  // hourly status notification so you know it is working even when there are no signals
+  setInterval(async () => {
+    try {
+      const st = vm.runInThisContext("__status()"); let conn = "?";
+      try { conn = (await (await realFetch(BASE + "api/status")).json()).status; } catch (e) { conn = "server not answering"; }
+      const h = g.__hour, res = h.wins + h.losses ? `${h.wins} win / ${h.losses} loss` : "no results";
+      const why = st.closed ? "market closed (weekend)" : h.signals ? "" : (st.strat + st.pats + st.ai + (st.fp || 0)) ? "proven sources exist, but no setup passed every check" : "nothing beats break-even right now, so it is staying out";
+      notify(`📊 Premamulu hourly status · ${h.signals} signal${h.signals === 1 ? "" : "s"}`,
+        `${st.mkt} · ${st.pairs} pairs · ${st.exp} min · last hour: ${h.candles} candles checked, ${h.signals} signals, ${res}\n` +
+        `Proven now: ${st.strat} strategies, ${st.pats} candle patterns, AI on ${st.ai} pair(s), fingerprint ${st.fp == null ? "scanning" : st.fp + " pattern(s)"}${st.tops.length ? " (" + st.tops.join(", ") + ")" : ""}\n` +
+        `Live record ${st.exp} min: ${st.rec.n ? st.rec.w + "/" + st.rec.n + " wins" : "-"} · connection: ${conn}${why ? "\n" + why : ""}`, { id: 98 });
+      g.__hour = { candles: 0, signals: 0, wins: 0, losses: 0 };
+    } catch (e) { log("status error:", e.message); }
+  }, (+process.env.STATUS_MINUTES || 60) * 60000);
   // a short status line every 15 minutes so you can see it is alive
   setInterval(() => {
     try { const r = vm.runInThisContext("AnalystAgent.record(S.exp)"); log(`alive · ${vm.runInThisContext("S.pairs.length")} pairs · live record ${r.n ? r.w + "/" + r.n : "-"}`); } catch (e) {}

@@ -161,7 +161,7 @@ summary{cursor:pointer;font-weight:700;padding:8px 0}
   <div class="grid"><button id="stop" style="background:#27324a">Back to start</button><button id="wipe" style="background:#4b1d1d">Forget all data</button></div>
 </div>
 
-<p class="note">How it works: for each pair the app downloads about 5000 five-minute candles and reads 49 values (RSI, MACD, Stochastic, ADX, CCI, Aroon, Bollinger squeeze, EMAs, RSI divergence, 32 candle patterns scored by location plus patterns on the 15-minute candle, support and resistance, 15-minute and 1-hour trend, time of day). Two AI models trained in the background (gradient-boosted trees + logistic regression) must agree on the direction for the chosen expiry (5, 10 or 15 min), and 52 strategies (10 classic, 14 trend / oscillator / price-level / multi-timeframe setups, 16 popular binary-option rules, 12 OTC setups) plus every candle pattern are tested on this pair's own history. Only what beats break-even on unseen history is VALIDATED (quality A+ = AI and a strategy agree, A = AI, B = strategy). A dashed yellow setup is the AI's best guess but is not proven: use the demo account for it. Analysis of a new candle takes a few milliseconds; the wait is the free data feed. Nothing can guarantee wins.</p>
+<p class="note">How it works: for each pair the app downloads about 20,000 candles and reads 49 values (RSI, MACD, Stochastic, ADX, CCI, Aroon, Bollinger squeeze, EMAs, RSI divergence, 32 candle patterns scored by location plus patterns on the 15-minute candle, support and resistance, 15-minute and 1-hour trend, time of day). Two AI models trained in the background (gradient-boosted trees + logistic regression) must agree on the direction for the chosen expiry (5, 10 or 15 min), and 52 strategies (10 classic, 14 trend / oscillator / price-level / multi-timeframe setups, 16 popular binary-option rules, 12 OTC setups) plus every candle pattern are tested on this pair's own history. Only what beats break-even on unseen history is VALIDATED (quality A+ = AI and a strategy agree, A = AI, B = strategy). A dashed yellow setup is the AI's best guess but is not proven: use the demo account for it. Analysis of a new candle takes a few milliseconds; the wait is the free data feed. Nothing can guarantee wins.</p>
 
 <script id="core">
 /* ===== CORE: indicators, candle patterns, strategy library, tree-boosting AI, validation ===== */
@@ -843,7 +843,8 @@ async function fetchSeries(pair,size){
     if([c.t,c.o,c.h,c.l,c.c].every(Number.isFinite)&&c.h>=c.l&&c.o>0)out.push(c);}
   return out.reverse();
 }
-const mergeC=(a,b)=>{const m=new Map(a.map(x=>[x.t,x]));b.forEach(x=>m.set(x.t,x));return [...m.values()].sort((p,q)=>p.t-q.t).slice(-6000);};
+const HIST=20000;   // candles of history per pair: enough independent trades to prove small but real edges
+const mergeC=(a,b)=>{const m=new Map(a.map(x=>[x.t,x]));b.forEach(x=>m.set(x.t,x));return [...m.values()].sort((p,q)=>p.t-q.t).slice(-25000);};
 function closedOf(arr,tf){const now=Date.now();let n=arr.length;while(n>0&&arr[n-1].t+tf>now)n--;return arr.slice(0,n);}
 
 /* ---- AI training runs in a background thread so the screen never freezes ---- */
@@ -955,7 +956,7 @@ const AnalystAgent={
 /* 4. OTC Pattern agent: hunts for the OTC generator's statistical fingerprints across all OTC assets */
 const PatternAgent={
   res:null,busy:false,
-  series(){const tf=TF(),o={};for(const p of OTCP){const h=hist[p+"|"+tfm()];if(h){const c=closedOf(h,tf);if(c.length>=1500)o[p]=c.map(x=>({t:x.t,c:x.c}));}}return o;},
+  series(){const tf=TF(),o={};for(const p of OTCP){const h=hist[p+"|"+tfm()];if(h){const c=closedOf(h,tf);if(c.length>=1500)o[p]=c.slice(-8000).map(x=>({t:x.t,c:x.c}));}}return o;},
   async refresh(force){
     if(S.mkt!=="otc"||this.busy)return;const k=KC[S.exp];
     if(!force&&this.res&&this.res.k===k&&this.res.payout===S.payout&&Date.now()-this.res.at<30*60000)return;
@@ -970,7 +971,7 @@ const PatternAgent={
     const none={dir:0,reps:[],split:false};
     if(S.mkt!=="otc"||!this.res||this.res.k!==KC[S.exp])return none;
     const rs=this.res.rules.filter(q=>q.pair===pair);if(!rs.length)return none;
-    const FA={},tf=TF();for(const p of OTCP){const h=hist[p+"|"+tfm()];if(h)FA[p]=patFeat(closedOf(h,tf));}
+    const FA={},tf=TF();for(const p of OTCP){const h=hist[p+"|"+tfm()];if(h)FA[p]=patFeat(closedOf(h,tf).slice(-8000));}
     const fired=rs.filter(q=>q.pair===pair).map(q=>({src:q.name,wr:q.wr,n:q.n,low:q.low,type:q.type,dir:patternLive(q,FA,tf)})).filter(q=>q.dir);
     // one vote per pattern type (the strongest proven variant), weighted by its proven edge over break-even
     const best={};for(const q of fired)if(!best[q.type]||q.low>best[q.type].low)best[q.type]=q;
@@ -1010,9 +1011,9 @@ async function processPair(pair){
       if(used()>=CAP)throw new Error("CAP");
       state[pair]=Object.assign({},st,{busy:hist[hk]?"Fetching newest candle...":"Downloading history..."});render();
       try{
-        if(!hist[hk])hist[hk]=await fetchSeries(pair,5000);
+        if(!hist[hk])hist[hk]=await fetchSeries(pair,HIST);
         else{const nw=await fetchSeries(pair,60),last=hist[hk][hist[hk].length-1].t;
-          hist[hk]=(nw.length&&last<nw[0].t-tf*1.5)?await fetchSeries(pair,5000):mergeC(hist[hk],nw);}
+          hist[hk]=(nw.length&&last<nw[0].t-tf*1.5)?await fetchSeries(pair,HIST):mergeC(hist[hk],nw);}
         cs=closedOf(hist[hk],tf);
         if(!cs.length||cs[cs.length-1].t>=expected||marketClosed())break;
         await sleep(6000);                                              // newest candle not published yet: one retry
@@ -1109,7 +1110,7 @@ async function findBest(){
         if(marketClosed()){res.pairs[pair].err="market closed, no data";continue;}
         if(used()>=CAP){res.pairs[pair].err="daily credit cap reached";continue;}
         out.innerHTML=`<div class="card"><small>${pair}: downloading history...</small></div>`;
-        try{hist[hk]=await fetchSeries(pair,5000);}catch(e){res.pairs[pair].err=String(e.message).slice(0,80);continue;}
+        try{hist[hk]=await fetchSeries(pair,HIST);}catch(e){res.pairs[pair].err=String(e.message).slice(0,80);continue;}
       }
       const cs=closedOf(hist[hk],tf);if(cs.length<1500){res.pairs[pair].err="not enough history";continue;}
       for(const e of EX){

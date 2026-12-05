@@ -275,7 +275,7 @@ class Store:
                         added += 1
                 if not added:
                     break
-            for k in sorted(have)[:-6000]:
+            for k in sorted(have)[:-25000]:
                 del have[k]
             keys = sorted(have)[-size:]
             rows = []
@@ -359,7 +359,7 @@ def make_handler(store):
                 q = parse_qs(u.query)
                 sym = (q.get("symbol") or [""])[0]
                 try:
-                    size = max(10, min(5000, int((q.get("outputsize") or ["100"])[0])))
+                    size = max(10, min(20000, int((q.get("outputsize") or ["100"])[0])))
                 except ValueError:
                     size = 100
                 sec = INTERVALS.get((q.get("interval") or ["5min"])[0], CANDLE_SECONDS)

@@ -425,31 +425,31 @@ function validateAndTrain(cs,k,payout,strict,tf){
   const days=r=>Math.max(1,(ind.t[r[r.length-1]]-ind.t[r[0]])/86400000*5/7);
   const half=Math.floor(rows.length/2),rules=[];
   for(const R of RULES){
-    let n=0,w=0,nA=0,wA=0,nB=0,wB=0;
+    let n=0,w=0,nA=0,wA=0,nB=0,wB=0,nx=0;
     rows.forEach((i,j)=>{
-      if(filterReason(ind,X,i,strict,tf))return;
-      const d=R.fn(ind,i);if(!d)return;const win=(d===1&&y[i]===1)||(d===-1&&y[i]===0)?1:0;
+      if(i<nx||filterReason(ind,X,i,strict,tf))return;   // only trades whose expiry windows do not overlap are independent
+      const d=R.fn(ind,i);if(!d)return;nx=i+k;const win=(d===1&&y[i]===1)||(d===-1&&y[i]===0)?1:0;
       n++;w+=win;if(j<half){nA++;wA+=win;}else{nB++;wB+=win;}
     });
-    const wr=n?w/n:0,low=wilsonLow(w,n,1.96),wrA=nA?wA/nA:0,wrB=nB?wB/nB:0;
-    rules.push({id:R.id,name:R.name,n,wr,low,wrA,wrB,nA,nB,pass:n>=80&&low>be&&nA>=30&&nB>=30&&wrA>be&&wrB>be});
+    const wr=n?w/n:0,low=wilsonLow(w,n,2.58),wrA=nA?wA/nA:0,wrB=nB?wB/nB:0;   // 99.5%: ~40 strategies and patterns are tested
+    rules.push({id:R.id,name:R.name,n,wr,low,wrA,wrB,nA,nB,pass:n>=100&&low>be&&nA>=40&&nB>=40&&wrA>be&&wrB>be});
   }
   /* how each candle pattern actually performed on THIS pair at THIS expiry */
-  const PS={},addP=(name,dir,win,older)=>{const q=PS[name]||(PS[name]={name,dir,n:0,w:0,nA:0,wA:0,nB:0,wB:0});q.n++;q.w+=win;if(older){q.nA++;q.wA+=win;}else{q.nB++;q.wB+=win;}};
+  const PS={},addP=(name,dir,win,older,i)=>{const q=PS[name]||(PS[name]={name,dir,n:0,w:0,nA:0,wA:0,nB:0,wB:0,nx:0});if(i<q.nx)return;q.nx=i+k;q.n++;q.w+=win;if(older){q.nA++;q.wA+=win;}else{q.nB++;q.wB+=win;}};
   rows.forEach((i,j)=>{
     if(filterReason(ind,X,i,strict,tf))return;const pl=patList(ind,i),older=j<half;
-    for(const p of pl){if(!p[1])continue;addP(p[0],p[1],(p[1]===1&&y[i]===1)||(p[1]===-1&&y[i]===0)?1:0,older);}
-    const cd=clusterDir(patStrength(ind,i,pl));if(cd)addP(PCLUSTER[cd===1?0:1],cd,(cd===1&&y[i]===1)||(cd===-1&&y[i]===0)?1:0,older);
+    for(const p of pl){if(!p[1])continue;addP(p[0],p[1],(p[1]===1&&y[i]===1)||(p[1]===-1&&y[i]===0)?1:0,older,i);}
+    const cd=clusterDir(patStrength(ind,i,pl));if(cd)addP(PCLUSTER[cd===1?0:1],cd,(cd===1&&y[i]===1)||(cd===-1&&y[i]===0)?1:0,older,i);
   });
-  const pats=Object.values(PS).map(q=>{const wr=q.w/q.n,low=wilsonLow(q.w,q.n,1.64),wrA=q.nA?q.wA/q.nA:0,wrB=q.nB?q.wB/q.nB:0;
-    return Object.assign(q,{wr,low,wrA,wrB,pass:q.n>=50&&low>be&&q.nA>=15&&q.nB>=15&&wrA>be&&wrB>be});}).sort((p,q)=>q.n-p.n);
+  const pats=Object.values(PS).map(q=>{const wr=q.w/q.n,low=wilsonLow(q.w,q.n,2.58),wrA=q.nA?q.wA/q.nA:0,wrB=q.nB?q.wB/q.nB:0;
+    return Object.assign(q,{wr,low,wrA,wrB,pass:q.n>=100&&low>be&&q.nA>=40&&q.nB>=40&&wrA>be&&wrB>be});}).sort((p,q)=>q.n-p.n);
   const cut=Math.floor(rows.length*0.7),trainIdx=rows.slice(0,cut),lastTrain=trainIdx[trainIdx.length-1];
   const testIdx=rows.slice(cut).filter(i=>i>lastTrain+k);
   const mv=trainModel(X,y,trainIdx),ps=testIdx.map(i=>[predictG(mv.gb,X[i]),predictL(mv.lr,X[i])]);
   let best=null,bestRaw=null;
   for(const thr of THR){
-    let n=0,w=0;
-    testIdx.forEach((i,j)=>{if(filterReason(ind,X,i,strict,tf))return;const v=aiVote(ps[j][0],ps[j][1],thr);
+    let n=0,w=0,nx=0;
+    testIdx.forEach((i,j)=>{if(i<nx||filterReason(ind,X,i,strict,tf))return;const v=aiVote(ps[j][0],ps[j][1],thr);if(v)nx=i+k;
       if(v===1){n++;if(y[i]===1)w++;}else if(v===-1){n++;if(y[i]===0)w++;}});
     if(n>=100){const wr=w/n,low=wilsonLow(w,n,2.33);
       if(!bestRaw||wr>bestRaw.wr)bestRaw={wr,n,thr};

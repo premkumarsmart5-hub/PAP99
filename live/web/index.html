@@ -663,10 +663,10 @@ function decide(ind,X,i,model,val,strict,tf,force){
   out.lean={side:out.p>=0.5?"CALL":"PUT",conf:Math.max(out.p,1-out.p)};
   out.mix=mixParts(ind,i,out);out.stats=[];
   const dirs=[],thr=val.edge?val.thr:0.58;let aiDir=0,ruleDir=0;
-  if(val.edge||force){const v=aiVote(out.pg,out.pl,thr);if(v){dirs.push(v);aiDir=v;out.srcs.push("AI ensemble");if(val.edge)out.stats.push({src:"AI ensemble",wr:val.wr,n:val.n});}}
-  for(const r of val.rules){if(!r.pass)continue;const d=RULES.find(q=>q.id===r.id).fn(ind,i);if(d){dirs.push(d);ruleDir=d;out.srcs.push(r.name);out.stats.push({src:r.name,wr:r.wr,n:r.n});}}
+  if(val.edge||force){const v=aiVote(out.pg,out.pl,thr);if(v){dirs.push(v);aiDir=v;out.srcs.push("AI ensemble");if(val.edge)out.stats.push({src:"AI ensemble",wr:val.wr,n:val.n,dir:v});}}
+  for(const r of val.rules){if(!r.pass)continue;const d=RULES.find(q=>q.id===r.id).fn(ind,i);if(d){dirs.push(d);ruleDir=d;out.srcs.push(r.name);out.stats.push({src:r.name,wr:r.wr,n:r.n,dir:d});}}
   const here=out.ro.pats.map(p=>p[0]),cd=clusterDir(out.ro.str);if(cd)here.push(PCLUSTER[cd===1?0:1]);
-  for(const q of (val.pats||[])){if(q.pass&&here.includes(q.name)){dirs.push(q.dir);ruleDir=q.dir;out.srcs.push(q.name+" ("+(q.wr*100).toFixed(0)+"% past)");out.stats.push({src:q.name,wr:q.wr,n:q.n});}}
+  for(const q of (val.pats||[])){if(q.pass&&here.includes(q.name)){dirs.push(q.dir);ruleDir=q.dir;out.srcs.push(q.name+" ("+(q.wr*100).toFixed(0)+"% past)");out.stats.push({src:q.name,wr:q.wr,n:q.n,dir:q.dir});}}
   if(!dirs.length||out.off)return out;
   if(dirs.some(d=>d!==dirs[0])){out.conflict=true;out.srcs=[];return out;}
   out.side=dirs[0]===1?"CALL":"PUT";out.tier=aiDir&&ruleDir?"A+":(aiDir?"A":"B");
@@ -705,7 +705,7 @@ applyMarket();
 const save=()=>{try{localStorage.setItem("live_set",JSON.stringify(Object.assign({},S,{key:""})));}catch(e){}};
 let LOG=[];try{LOG=JSON.parse(localStorage.getItem("live_log")||"[]");}catch(e){}
 if(!Array.isArray(LOG))LOG=[];
-LOG=LOG.filter(x=>x&&FXP.concat(CMDP,OTCP).includes(x.pair)&&(x.side==="CALL"||x.side==="PUT")&&Number.isFinite(x.closeT)&&Number.isFinite(x.expiryAt)&&(x.res===null||x.res==="W"||x.res==="L"));
+LOG=LOG.filter(x=>x&&FXP.concat(CMDP,OTCP).includes(x.pair)&&(x.side==="CALL"||x.side==="PUT")&&Number.isFinite(x.closeT)&&Number.isFinite(x.expiryAt)&&(x.res===null||x.res==="W"||x.res==="L"||x.res==="D"));
 const saveLog=()=>{try{localStorage.setItem("live_log",JSON.stringify(LOG.slice(-150)));}catch(e){}};
 const hist={},models={},state={},logged={};
 let busy=false,timer=null,pend=null,ticker=null,audioCtx=null,wake=null;
@@ -793,8 +793,15 @@ const ScannerAgent={
 
 const AnalystAgent={
   paper:lsGet("live_paper",[]),     // every validated signal the agents gave, resolved automatically at expiry
+  shadow:lsGet("live_shadow",[]),   // every proven source that fired on any candle (approved or not), so learning is fast and suspended sources can recover
   learn:lsGet("live_learn",{}),     // live win/loss per pair | expiry | source
-  save(){lsSet("live_paper",this.paper.slice(-300));lsSet("live_learn",this.learn);},
+  save(){lsSet("live_paper",this.paper.slice(-300));lsSet("live_learn",this.learn);lsSet("live_shadow",this.shadow.filter(x=>!x.res).slice(-600));},
+  watch(pair,closeT,entry,stats){                 // one shadow test per source per candle
+    for(const q of stats){if(!q.dir)continue;if(this.shadow.some(x=>x.pair===pair&&x.closeT===closeT&&x.exp===S.exp&&x.src===q.src))continue;
+      this.shadow.push({pair,exp:S.exp,closeT,expiryAt:closeT+S.exp*60000,entry,side:q.dir>0?"CALL":"PUT",src:q.src,wr:q.wr,res:null});}
+    this.save();
+  },
+  learned(pair,exp,src,prior){const q=this.posterior(pair,exp,src,prior);return {p:q.p,n:q.n,w:q.w,susp:q.n>=5&&q.p<this.be()};},
   be(){return 1/(1+S.payout/100);},
   key(pair,exp,src){return pair+"|"+exp+"|"+src;},
   // Bayesian check: backtest win rate is the prior (worth 20 trades), live results update it
@@ -805,13 +812,26 @@ const AnalystAgent={
     this.paper.push({pair,side,exp:S.exp,closeT,expiryAt:closeT+S.exp*60000,entry,srcs:stats.map(q=>({src:q.src,wr:q.wr})),res:null});this.save();
     alog("Analyst",`${pair} ${side} recorded at ${fpx(pair,entry)} - result checked automatically at ${uM(closeT+S.exp*60000)}`);
   },
+  outcome(cs,tf,expiryAt,entry,side){const c=cs.find(q=>q.t+tf===expiryAt);if(!c)return null;return {exit:c.c,res:c.c===entry?"D":((side==="CALL")===(c.c>entry)?"W":"L")};},
   resolve(pair,cs,tf){
     let changed=false;
+    /* 1) shadow tests: every proven source is graded at expiry, this is what the learning uses */
+    for(const x of this.shadow){if(x.res||x.pair!==pair)continue;const o=this.outcome(cs,tf,x.expiryAt,x.entry,x.side);
+      if(!o){if(Date.now()>x.expiryAt+6*3600e3){x.res="X";changed=true;}continue;}
+      x.res=o.res;changed=true;if(o.res==="D")continue;
+      const k=this.key(x.pair,x.exp,x.src),L=this.learn[k]||(this.learn[k]={n:0,w:0});L.prior=x.wr;const was=this.suspended(x.pair,x.exp,x.src,x.wr);L.n++;if(o.res==="W")L.w++;L.last=Date.now();
+      const now=this.suspended(x.pair,x.exp,x.src,x.wr);
+      if(now&&!was)alog("Analyst",`REMOVED: "${x.src}" suspended on ${x.pair} ${x.exp}m - live ${L.w}/${L.n} wins is below break-even`);
+      if(!now&&was)alog("Analyst",`RESTORED: "${x.src}" back on ${x.pair} ${x.exp}m - live results recovered (${L.w}/${L.n})`);}
+    this.shadow=this.shadow.filter(x=>!x.res);
+    /* 2) My trades: mark WIN / LOSS automatically from the real price at expiry */
+    let logCh=false;
+    for(const l of LOG){if(l.res||l.pair!==pair||l.entry==null)continue;const o=this.outcome(cs,tf,l.expiryAt,l.entry,l.side);if(!o)continue;
+      l.res=o.res;l.exit=o.exit;l.auto=true;logCh=true;alog("Analyst",`My trades: ${l.pair} ${l.side} ${uM(l.closeT)} marked ${o.res==="W"?"WIN":o.res==="L"?"LOSS":"DRAW"} automatically`);}
+    if(logCh){saveLog();logHtml();}
     for(const x of this.paper){if(x.res||x.pair!==pair)continue;
       const c=cs.find(q=>q.t+tf===x.expiryAt);if(!c){if(Date.now()>x.expiryAt+6*3600e3){x.res="X";changed=true;}continue;}
       x.exit=c.c;x.res=c.c===x.entry?"D":((x.side==="CALL")===(c.c>x.entry)?"W":"L");changed=true;
-      if(x.res!=="D")for(const q of x.srcs){const k=this.key(x.pair,x.exp,q.src),L=this.learn[k]||(this.learn[k]={n:0,w:0});L.n++;if(x.res==="W")L.w++;
-        if(this.suspended(x.pair,x.exp,q.src,q.wr))alog("Analyst",`LEARNED: "${q.src}" suspended on ${x.pair} ${x.exp}m (live ${L.w}/${L.n} wins is below break-even)`);}
       alog("Analyst",`${x.pair} ${x.side} ${uM(x.closeT)} -> ${x.res==="W"?"WIN":x.res==="L"?"LOSS":"DRAW"} (entry ${fpx(x.pair,x.entry)}, expiry ${fpx(x.pair,x.exit)})`);
       const rec=this.paper.filter(q=>q.pair===x.pair&&q.exp===x.exp&&(q.res==="W"||q.res==="L")).slice(-6);
       if(rec.length===6&&rec.filter(q=>q.res==="W").length<=1){Orchestrator.cooldown(x.pair,6,"1 win in the last 6 live signals");
@@ -835,7 +855,8 @@ const Orchestrator={
     if(AnalystAgent.paper.some(x=>x.pair===pair&&!x.res&&x.expiryAt>closeT&&x.closeT!==closeT))why.push("a signal on this pair is still open");
     const keep=d.stats.filter(q=>!AnalystAgent.suspended(pair,S.exp,q.src,q.wr)),dropped=d.stats.length-keep.length;
     if(d.stats.length&&!keep.length)why.push("Analyst learned that "+(dropped>1?"these sources are":"this source is")+" losing live on this pair");
-    const out=Object.assign({},d,{stats:keep.length?keep:d.stats});
+    const learnt=keep.map(q=>{const L=AnalystAgent.learned(pair,S.exp,q.src,q.wr);return Object.assign({},q,{wr:L.p,live:L.n?`${L.w}/${L.n} live`:""});});
+    const out=Object.assign({},d,{stats:learnt.length?learnt:d.stats});
     if(why.length){out.blocked=why.join("; ");if(!this.lastBlock||this.lastBlock!==pair+closeT){this.lastBlock=pair+closeT;alog("Orchestrator",`${pair} ${d.side} REJECTED: ${out.blocked}`);}}
     return out;
   }
@@ -872,19 +893,21 @@ async function processPair(pair){
   const stale=Date.now()-last.t>Math.max(20*60000,4*tf),fresh=last.t>=expected,closeT=last.t+tf;
   const scan=ScannerAgent.inspect(pair,cs,tf);                          // agent 1: scan
   AnalystAgent.resolve(pair,cs,tf);                                     // agent 2: learn from finished signals
-  const d=Orchestrator.review(pair,analyseLast(cs,m.model,val,STRICT(),tf,false),scan,closeT);   // agent 2 analyses, agent 3 reviews
+  const raw=analyseLast(cs,m.model,val,STRICT(),tf,false);             // agent 2 analyses
+  if(fresh&&!stale&&raw.stats.length)AnalystAgent.watch(pair,closeT,last.c,raw.stats);   // agent 2 shadow-tests every proven source for learning
+  const d=Orchestrator.review(pair,raw,scan,closeT);                    // agent 3 reviews
   state[pair]={mk,t:last.t,price:last.c,val,d,scan,stale,fresh,closeT,at:Date.now()};
   const v=verdict(pair);                                                // agent 3: final decision (confidence, multi-timeframe, risk rules)
   if(v.kind==="signal"&&!logged[pair+closeT]){
-    logged[pair+closeT]=1;Orchestrator.decisions++;addLog(pair,d.side,d.tier,d.srcs,d.p,closeT,true);beep();
+    logged[pair+closeT]=1;Orchestrator.decisions++;addLog(pair,d.side,d.tier,d.srcs,d.p,closeT,true,last.c);beep();
     AnalystAgent.open(pair,d.side,closeT,last.c,d.stats);
     alog("Orchestrator",`SIGNAL ${pair} ${d.side} ${S.exp}m - confidence ${v.conf}%, win analytics ${v.win?pct(v.win):"-"}`);
   }
 }
-function addLog(pair,side,tier,srcs,p,closeT,validated){
+function addLog(pair,side,tier,srcs,p,closeT,validated,entry){
   const conf=p===null?null:Math.round((side==="CALL"?p:1-p)*100);
   if(LOG.some(x=>x.id===closeT+pair+S.exp))return;
-  LOG.push({id:closeT+pair+S.exp,pair,side,tier,srcs,conf,validated,exp:S.exp,closeT,expiryAt:closeT+S.exp*60000,res:null});saveLog();
+  LOG.push({id:closeT+pair+S.exp,pair,side,tier,srcs,conf,validated,exp:S.exp,closeT,expiryAt:closeT+S.exp*60000,entry:entry==null?null:+entry,res:null});saveLog();
 }
 function beep(){
   try{audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();
@@ -1012,7 +1035,7 @@ function detailsHtml(x){
     <small class="${rp.length?"ok":"bad"}">Strategies proven: ${rp.length?rp.map(r=>`${r.name} (${pct(r.wr)}, ${r.n})`).join("; "):"none right now"}</small>
     <small class="${pp.length?"ok":"bad"}">Candle patterns proven: ${pp.length?pp.map(q=>`${q.name} (${pct(q.wr)}, ${q.n})`).join("; "):"none right now"}</small></details>
    <details data-k="tests"><summary class="sm">Strategy and pattern tests (${S.exp} min)</summary>
-    ${v.rules.map(r=>`<small>${r.pass?"PASS":"fail"} | ${r.name}: ${pct(r.wr)} on ${r.n} (older ${pct(r.wrA)}, newer ${pct(r.wrB)})</small>`).join("")}
+    ${v.rules.map(r=>`<small>${r.pass?(AnalystAgent.suspended(x.p,S.exp,r.name,r.wr)?"REMOVED by learning":"PASS"):"fail"} | ${r.name}: ${pct(r.wr)} on ${r.n} (older ${pct(r.wrA)}, newer ${pct(r.wrB)})</small>`).join("")}
     ${ps.map(q=>`<small>${q.pass?"PASS":"fail"} | ${q.dir>0?"▲":"▼"} ${q.name}: ${pct(q.wr)} on ${q.n}</small>`).join("")}</details>`;
 }
 function cardHtml(x,idx){
@@ -1179,29 +1202,42 @@ function bannerHtml(){
   const t=b.querySelector("[data-left]");if(t)t.textContent=mmss(left);
   const fg=b.querySelector(".fg");if(fg)fg.setAttribute("stroke-dashoffset",(194.8*(1-left/tot)).toFixed(1));
 }
+function learnRows(){
+  const rows=[];for(const [k,L] of Object.entries(AnalystAgent.learn)){const [p,e,src]=k.split("|");if(+e!==S.exp||!ALL.includes(p)||!L.n)continue;
+    const q=AnalystAgent.learned(p,+e,src,L.prior==null?AnalystAgent.be():L.prior);rows.push({p,src,L,q});}
+  return rows.sort((a,b)=>b.q.p-a.q.p);
+}
+function learnHtml(){
+  const rows=learnRows();
+  if(!rows.length)return '<div class="agl">Nothing graded yet: every proven strategy that fires is checked automatically at expiry.</div>';
+  return rows.slice(0,30).map(r=>`<div class="agl"><b style="color:${r.q.susp?"#ff8a8a":"#6fdc8c"}">${r.q.susp?"REMOVED":"ACTIVE"}</b> ${esc(r.p)} · ${esc(r.src)}: live ${r.L.w}/${r.L.n} · learned ${(r.q.p*100).toFixed(0)}%</div>`).join("");
+}
 function renderAgents(){
+  const openL=document.querySelector('#agents details[data-k="learn"]')?.open;
   const el=$("agents");if(!el)return;
   const sc=Object.values(ScannerAgent.last),blocked=sc.filter(q=>q.block).length,reg={};sc.forEach(q=>reg[q.regime]=(reg[q.regime]||0)+1);
   const rAll=AnalystAgent.record(null),rExp=AnalystAgent.record(S.exp),be=AnalystAgent.be();
-  const susp=Object.entries(AnalystAgent.learn).filter(([k,L])=>{const [p,e,src]=k.split("|");const x=AnalystAgent.paper.find(q=>q.pair===p&&q.srcs.some(z=>z.src===src));return x&&AnalystAgent.suspended(p,+e,src,x.srcs.find(z=>z.src===src).wr);}).length;
+  const susp=learnRows().filter(r=>r.q.susp).length;
   const cool=Object.entries(Orchestrator.cool).filter(([p,u])=>u>Date.now()).map(([p,u])=>p+" until "+uM(u));
   const openN=AnalystAgent.paper.filter(q=>!q.res).length;
   const wr=r=>r.n?`${r.w}/${r.n} wins (${(100*r.w/r.n).toFixed(0)}%)`:"no finished signals yet";
   el.innerHTML=`<div class="ag"><div class="ic" style="background:#1e3a5f;color:#7dd3fc">S</div><div><b>Scanner agent</b>
      <small>${sc.length} pairs scanned · ${Object.entries(reg).map(([k,v])=>v+" "+k).join(", ")||"waiting"}${blocked?` · <span style="color:#fcd38d">${blocked} blocked</span>`:""}</small></div></div>
    <div class="ag"><div class="ic" style="background:#3b2a5f;color:#c4b5fd">A</div><div><b>Analyst agent (prediction + learning)</b>
-     <small>${MKTS[S.mkt].name} live record ${S.exp} min: <b>${wr(rExp)}</b> · all expiries: ${wr(rAll)} · break-even ${pct(be)}</small>
+     <small>${AnalystAgent.shadow.length} strategy test(s) waiting for expiry · ${MKTS[S.mkt].name} live record ${S.exp} min: <b>${wr(rExp)}</b> · all expiries: ${wr(rAll)} · break-even ${pct(be)}</small>
      <small>${openN} signal(s) waiting for expiry · ${susp} source(s) suspended by learning</small></div></div>
    <div class="ag"><div class="ic" style="background:#14452a;color:#86efac">O</div><div><b>Orchestrator agent</b>
      <small>${Orchestrator.decisions} signal(s) approved this session · ${cool.length?"paused: "+cool.join(", "):"no pairs paused"}</small></div></div>
+   <details class="card" style="padding:4px 12px" data-k="learn"><summary>What the agents learned (${MKTS[S.mkt].name}, ${S.exp} min)</summary>${learnHtml()}</details>
    <details class="card" style="padding:4px 12px"><summary>Agent log (${AGLOG.length})</summary>
      ${AGLOG.slice(0,40).map(x=>`<div class="agl">${uS(x.t)} <b>${x.agent}</b> ${esc(x.msg)}</div>`).join("")||'<div class="agl">No events yet.</div>'}</details>`;
+  if(openL){const q=el.querySelector('details[data-k="learn"]');if(q)q.open=true;}
 }
 function logHtml(){
   const rows=[...LOG].reverse().slice(0,25),W=LOG.filter(x=>x.res==="W").length,L=LOG.filter(x=>x.res==="L").length,n=W+L,be=100/(1+S.payout/100);
-  $("stats").textContent=n?`Your results: ${W} wins, ${L} losses | win rate ${(W/n*100).toFixed(1)}% (break-even ${be.toFixed(1)}%)`:"Mark each trade Win or Loss to see your real win rate.";
+  $("stats").textContent=n?`Results: ${W} wins, ${L} losses | win rate ${(W/n*100).toFixed(1)}% (break-even ${be.toFixed(1)}%). Marked automatically at expiry from the candle close; tap a result to correct it.`:"Signals are marked WIN or LOSS automatically at expiry.";
   $("log").innerHTML=rows.length?rows.map(x=>`<div class="lg"><div>${uM(x.closeT)} | ${x.pair} <b class="${x.side.toLowerCase()}t">${x.side}</b> | ${x.exp}m | ${x.validated?"validated "+(x.tier||""):"demo"} | exp ${uM(x.expiryAt)}</div>
-   <div>${x.res?`<span class="res ${x.res}">${x.res==="W"?"WIN":"LOSS"}</span>`:`<button data-id="${x.id}" data-r="W" class="mini w">Win</button><button data-id="${x.id}" data-r="L" class="mini l">Loss</button>`}</div></div>`).join(""):"No trades logged yet.";
+   <div>${x.res?`<span class="res ${x.res==="D"?"":x.res}" data-flip="${x.id}" title="tap to correct">${x.res==="W"?"WIN":x.res==="L"?"LOSS":"DRAW"}${x.auto?" · auto":""}</span>`:x.entry!=null&&Date.now()<x.expiryAt+3*TF()?`<span class="res" style="background:#27324a">waiting · ${uM(x.expiryAt)}</span>`:`<button data-id="${x.id}" data-r="W" class="mini w">Win</button><button data-id="${x.id}" data-r="L" class="mini l">Loss</button>`}</div></div>`).join(""):"No trades logged yet.";
 }
 function render(){
   renderPairs();
@@ -1259,9 +1295,10 @@ $("payout2").onchange=e=>{S.payout=+e.target.value;save();resetAll();bestRes=nul
 $("auto").onchange=e=>{S.auto=e.target.checked;save();schedule();};
 $("chartPair").onchange=setChart;
 $("clear").onclick=()=>{if(confirm("Clear your trade log?")){LOG=[];saveLog();render();}};
-$("log").onclick=e=>{const b=e.target.closest("button[data-id]");if(!b)return;const x=LOG.find(l=>l.id===b.dataset.id);if(x){x.res=b.dataset.r;saveLog();render();}};
+$("log").onclick=e=>{const f=e.target.closest("[data-flip]");if(f){const x=LOG.find(l=>l.id===f.dataset.flip);if(x){x.res=x.res==="W"?"L":"W";x.auto=false;saveLog();render();}return;}
+  const b=e.target.closest("button[data-id]");if(!b)return;const x=LOG.find(l=>l.id===b.dataset.id);if(x){x.res=b.dataset.r;saveLog();render();}};
 $("banner").onclick=e=>{const b=e.target.closest("button[data-act]");if(!b)return;const x=verdict(b.dataset.pair);
-  if(x.d){addLog(x.p,x.side,null,[],x.d.p,x.s.closeT,false);b.textContent="Logged ✓";b.disabled=true;logHtml();}};
+  if(x.d){addLog(x.p,x.side,null,[],x.d.p,x.s.closeT,false,x.s.price);b.textContent="Logged ✓";b.disabled=true;logHtml();}};
 document.addEventListener("visibilitychange",async()=>{if(document.visibilityState==="visible"&&$("main").style.display==="block"){try{wake=await navigator.wakeLock.request("screen");}catch(e){}refreshNow();}});
 if("serviceWorker" in navigator&&location.protocol==="https:"){navigator.serviceWorker.register("sw.js").catch(()=>{});}
 

@@ -66,3 +66,10 @@ Premamulu Live runs three cooperating agents on every candle. Their status and a
    * no suspended sources
 
    Every approval or rejection is explained in the Agent log.
+
+## Automatic results and learning
+* **My trades are marked automatically.** At expiry the app reads the real closing price and marks each signal WIN, LOSS or DRAW, with "· auto" shown next to it. This includes demo trades you log. The result is calculated from the candle close prices, so it can occasionally differ from IQ Option by a few points. Tap a result to correct it.
+* **Every proven strategy is tested live.** On every candle, each proven strategy that fires is shadow-tested and graded at expiry, whether or not its signal was approved. This includes strategies that are suspended, so they can earn their way back.
+* **Losing strategies are removed.** After at least 5 live tests, a strategy whose learned win rate falls below break-even is **REMOVED** for that pair and expiry. The learned win rate is the backtest blended with live results, with the backtest counted as 20 trades. The strategy is **RESTORED** automatically if its live results recover. Forex and OTC are learned separately for each pair and expiry.
+* **Winning strategies count for more.** Win analytics and ranking use the learned win rates, not the backtest alone.
+* **Where to see it:** "What the agents learned" lists each strategy's live record and its status (ACTIVE or REMOVED). The per-pair test list shows "REMOVED by learning".

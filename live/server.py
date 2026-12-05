@@ -29,11 +29,19 @@ WEB = os.path.join(HERE, "web")
 UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
 AUTH_URL = "https://auth.iqoption.com/api/v2/login"
 WS_URL = "wss://iqoption.com/echo/websocket"
-CANDLE_SECONDS = 300  # 5-minute candles: expiries 5, 10 and 15 minutes
+CANDLE_SECONDS = 300  # default 5-minute candles (forex/commodities); OTC mode asks for 60-second candles
 
-# IQ Option asset ids for normal forex pairs (from the iqoptionapi constants table)
-ASSETS = {"EURUSD": 1, "EURGBP": 2, "GBPJPY": 3, "EURJPY": 4, "GBPUSD": 5, "USDJPY": 6, "NZDUSD": 8,
-          "AUDUSD": 99, "USDCAD": 100, "AUDJPY": 101}
+# IQ Option asset ids (from the iqoptionapi constants table)
+ASSETS = {
+    # forex
+    "EURUSD": 1, "EURGBP": 2, "GBPJPY": 3, "EURJPY": 4, "GBPUSD": 5, "USDJPY": 6, "NZDUSD": 8,
+    "AUDUSD": 99, "USDCAD": 100, "AUDJPY": 101,
+    # commodities: gold, silver, Brent oil, WTI oil, platinum
+    "XAUUSD": 74, "XAGUSD": 75, "UKOUSD": 969, "USOUSD": 971, "XPTUSD": 970,
+    # OTC (IQ Option's own weekend/night prices)
+    "EURUSD-OTC": 76, "EURJPY-OTC": 79, "GBPUSD-OTC": 81, "USDJPY-OTC": 85,
+}
+INTERVALS = {"1min": 60, "5min": 300}
 
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"), "/index.html": ("index.html", "text/html; charset=utf-8"),
           "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
@@ -159,7 +167,7 @@ class IQClient:
         except Exception:
             pass
 
-    def get_candles(self, active_id, count, to_ts):
+    def get_candles(self, active_id, count, to_ts, sec=CANDLE_SECONDS):
         with self.lock:
             for attempt in range(2):
                 if self.status != "connected":
@@ -168,7 +176,7 @@ class IQClient:
                 self.ws.send(json.dumps({"name": "sendMessage", "request_id": str(int(time.time() * 1000)),
                                          "msg": {"name": "get-candles", "version": "2.0",
                                                  "body": {"active_id": active_id, "split_normalization": True,
-                                                          "size": CANDLE_SECONDS, "to": int(to_ts),
+                                                          "size": int(sec), "to": int(to_ts),
                                                           "count": int(count), "": active_id}}}))
                 if self.reply_evt.wait(20) and isinstance(self.reply, list):
                     return self.reply
@@ -186,8 +194,8 @@ class DemoClient:
     def __init__(self):
         self.series = {}
 
-    def _upto(self, aid, idx):
-        s = self.series.setdefault(aid, [])
+    def _upto(self, aid, idx, sec=CANDLE_SECONDS):
+        s = self.series.setdefault((aid, sec), [])
         p = s[-1][1] if s else 1.0 + aid / 100
         while len(s) <= idx:
             i = len(s)
@@ -197,14 +205,14 @@ class DemoClient:
             s.append((o, p, max(o, p) + rnd.random() * 0.0002, min(o, p) - rnd.random() * 0.0002))
         return s
 
-    def get_candles(self, active_id, count, to_ts):
-        end = (int(to_ts) - self.T0) // CANDLE_SECONDS
-        s = self._upto(active_id, end)
+    def get_candles(self, active_id, count, to_ts, sec=CANDLE_SECONDS):
+        end = (int(to_ts) - self.T0) // sec
+        s = self._upto(active_id, end, sec)
         out = []
         for i in range(max(0, end - int(count) + 1), end + 1):
             o, c, hi, lo = s[i]
-            t = self.T0 + i * CANDLE_SECONDS
-            out.append({"from": t, "to": t + CANDLE_SECONDS, "open": o, "close": c, "max": hi, "min": lo,
+            t = self.T0 + i * sec
+            out.append({"from": t, "to": t + sec, "open": o, "close": c, "max": hi, "min": lo,
                         "volume": 50 + (i * 7919) % 200})
         return out
 
@@ -217,17 +225,17 @@ class Store:
         self.data = {}
         self.lock = threading.Lock()
 
-    def candles(self, symbol, size):
+    def candles(self, symbol, size, sec=CANDLE_SECONDS):
         aid = ASSETS[symbol]
         now = time.time()
         with self.lock:
-            have = self.data.setdefault(symbol, {})
-            fresh = self.client.get_candles(aid, 100 if len(have) >= size else 1000, now)
+            have = self.data.setdefault((symbol, sec), {})
+            fresh = self.client.get_candles(aid, 100 if len(have) >= size else 1000, now, sec)
             for c in fresh:
                 have[int(c["from"])] = c
             while len(have) < size:
                 oldest = min(have) if have else int(now)
-                chunk = self.client.get_candles(aid, 1000, oldest - 1)
+                chunk = self.client.get_candles(aid, 1000, oldest - 1, sec)
                 added = 0
                 for c in chunk:
                     if int(c["from"]) not in have:
@@ -289,10 +297,11 @@ def make_handler(store):
                     size = max(10, min(5000, int((q.get("outputsize") or ["100"])[0])))
                 except ValueError:
                     size = 100
+                sec = INTERVALS.get((q.get("interval") or ["5min"])[0], CANDLE_SECONDS)
                 if sym not in ASSETS:
                     return self._json({"status": "error", "message": "Unknown pair"})
                 try:
-                    return self._json({"status": "ok", "values": store.candles(sym, size)})
+                    return self._json({"status": "ok", "values": store.candles(sym, size, sec)})
                 except Exception as e:  # noqa: BLE001
                     log("Candle error:", str(e)[:160])
                     return self._json({"status": "error", "message": str(e)[:160]})

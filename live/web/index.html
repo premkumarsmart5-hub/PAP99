@@ -1003,7 +1003,13 @@ async function processPair(pair){
   const scan=ScannerAgent.inspect(pair,cs,tf);                          // agent 1: scan
   AnalystAgent.resolve(pair,cs,tf);                                     // agent 2: learn from finished signals
   const raw=analyseLast(cs,m.model,val,STRICT(),tf,false);             // agent 2 analyses
+  if(raw.mix){const names=new Set(RULES.map(r=>r.name));let net=0,cnt=0;for(const q of raw.stats)if(names.has(q.src)&&q.dir){net+=q.dir;cnt++;}
+    raw.mix=raw.mix.concat([{k:"Proven strategies",v:Math.max(-1,Math.min(1,net/2)),w:1,note:cnt?`${cnt} firing`:"none firing"}]);}
   const pv=PatternAgent.signals(pair);                                 // agent 4: weighted vote of proven OTC generator patterns
+  if(raw.mix&&S.mkt==="otc"){let W=0,T=0;const be=1/(1+S.payout/100);for(const q of pv.reps){const w=Math.max(0.001,q.low-be);W+=w*q.dir;T+=w;}
+    const strength=T?Math.abs(W)/T:0;
+    raw.fp={dir:pv.dir,strength,reps:pv.reps,split:pv.split,ready:!!PatternAgent.res};
+    raw.mix=raw.mix.concat([{k:"Fingerprint agent",v:pv.dir?pv.dir*strength:0,w:2,note:!PatternAgent.res?"scanning":pv.dir?`${pv.reps.length} pattern${pv.reps.length>1?"s":""}`:pv.split?"split vote":"no pattern"}]);}
   if(pv.reps.length&&raw.mix){raw.stats=raw.stats.concat(pv.reps.map(q=>({src:q.src,wr:q.wr,n:q.n,dir:q.dir})));
     if(pv.dir){const dir=pv.dir,pats=pv.reps;
       if(raw.side&&(raw.side==="CALL"?1:-1)!==dir){raw.side=null;raw.conflict=true;raw.srcs=[];}
@@ -1153,6 +1159,13 @@ function detailsHtml(x){
     ${v.rules.map(r=>`<small>${r.pass?(AnalystAgent.suspended(x.p,S.exp,r.name,r.wr)?"REMOVED by learning":"PASS"):"fail"} | ${r.name}: ${pct(r.wr)} on ${r.n} (older ${pct(r.wrA)}, newer ${pct(r.wrB)})</small>`).join("")}
     ${ps.map(q=>`<small>${q.pass?"PASS":"fail"} | ${q.dir>0?"▲":"▼"} ${q.name}: ${pct(q.wr)} on ${q.n}</small>`).join("")}</details>`;
 }
+function fpLine(x){
+  const f=x.d&&x.d.fp;if(!f)return "";
+  const head=!f.ready?"Fingerprint agent: scanning OTC price algorithms...":f.dir?`Fingerprint agent says <b style="color:${f.dir>0?"#6fdc8c":"#ff8a8a"}">${f.dir>0?"▲ UP / CALL":"▼ DOWN / PUT"}</b> (${Math.round(f.strength*100)}% of the pattern vote)`
+    :f.split?"Fingerprint agent: its proven patterns disagree on this candle, no vote":"Fingerprint agent: no proven pattern fired on this candle";
+  const list=f.reps.length?`<br>${f.reps.map(q=>`${q.dir>0?"▲":"▼"} ${esc(q.src.replace("OTC pattern: ",""))} (${pct(q.wr)} unseen)`).join("<br>")}`:"";
+  return `<div class="st" style="margin-top:8px;background:#2a1d12;color:#fdba74">${head}${list}</div>`;
+}
 function cardHtml(x,idx){
   const rk=`<div class="rk ${["g","s","b"][idx]||""}">${idx+1}</div>`;
   if(x.kind==="init"||(x.kind==="busy"))return `<div class="r1">${rk}<div><div class="pn">${x.p}</div><div class="pp">${x.s&&x.s.busy?esc(x.s.busy):"Waiting..."}</div></div><span class="pill wait">…</span></div><div class="sk scan"></div><div class="sk scan" style="width:70%"></div>`;
@@ -1169,12 +1182,12 @@ function cardHtml(x,idx){
     :x.kind==="weak"?`<div class="st off">A proven ${x.side} setup fired, but ${x.skipWhy}: skipped</div>`:x.s.skip===Math.floor(Date.now()/TF())?`<div class="st off">Not refreshed this candle: the free data plan covers about 6 pairs per minute, so the top 5 pairs get priority. This pair takes its turn on a later candle.</div>`
     :!x.open?`<div class="st">Entry window for this candle has passed: next check at the next candle close</div>`
     :`<div class="st">No clear setup on this candle (leaning ${x.side})</div>`;
-  const bars=x.parts.map(q=>{const c=q.v>0.05?"up":q.v<-0.05?"dn":"";return `<span>${q.k}</span><div class="dv"><i class="${q.v>=0?"up":"dn"}" data-s="${q.v.toFixed(3)}"></i></div><span class="vv ${c}">${q.v>0.05?"▲":q.v<-0.05?"▼":"–"}${Math.round(Math.abs(q.v)*100)}</span>`;}).join("");
+  const bars=x.parts.map(q=>{const c=q.v>0.05?"up":q.v<-0.05?"dn":"";return `<span>${q.k}${q.note?`<br><i style="font-style:normal;font-size:10px;opacity:.75">${q.note}</i>`:""}</span><div class="dv"><i class="${q.v>=0?"up":"dn"}" data-s="${q.v.toFixed(3)}"></i></div><span class="vv ${c}">${q.v>0.05?"▲":q.v<-0.05?"▼":"–"}${Math.round(Math.abs(q.v)*100)}</span>`;}).join("");
   return `<div class="r1">${rk}<div><div class="pn">${x.p}${x.s.busy?'<span class="upd">updating</span>':""}</div><div class="pp">${(+x.s.price).toFixed(dp(x.s.price))} · candle ${uM(x.s.t)}–${uM(x.s.closeT)} closed · checked ${uS(x.s.at||x.s.closeT)}</div></div>${pill}</div>
    <div class="mt"><div><div class="lb">Confidence <b>${x.conf}%</b></div><div class="bar"><i data-s="${(x.conf/100).toFixed(3)}"></i></div></div>
      <div><div class="lb">Win analytics <b>${x.win?pct(x.win):"–"}</b></div><div class="bar w"><i data-s="${x.win?Math.max(0,(x.win-0.4)/0.35).toFixed(3):0}"></i></div></div></div>
    <div class="pp" style="margin-top:3px">${x.win?x.winSrc:"not proven on this pair yet"}</div>
-   <div class="bd">${bars}</div>${st}${detailsHtml(x)}`;
+   <div class="bd">${bars}</div>${fpLine(x)}${st}${detailsHtml(x)}`;
 }
 const cards={},lastSide={};
 const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;

@@ -622,6 +622,82 @@ function validateAndTrain(cs,k,payout,strict,tf){
   return {model,val};
 }
 
+
+/* ===================== OTC PATTERN AGENT: algorithm-fingerprint discovery =====================
+   Looks for regularities a price generator can leave behind, across all OTC assets:
+   momentum / mean reversion, multi-candle drift, streak behaviour, minute-of-hour bias,
+   cross-asset lead-lag and repeating shapes (nearest-neighbour pattern matching).
+   Each candidate is chosen on the older 70% and must beat break-even on the newest 30%
+   (99.5% worst-case bound). Only proven patterns are used for predictions. */
+function patFeat(arr){
+  const n=arr.length,c=arr.map(x=>x.c),t=arr.map(x=>x.t),r=new Array(n).fill(0),z=new Array(n).fill(0),sk=new Array(n).fill(0),map=new Map();
+  for(let i=0;i<n;i++){map.set(t[i],i);if(i)r[i]=c[i]-c[i-1];}
+  let sa=0;for(let i=1;i<n;i++){sa+=Math.abs(r[i]);if(i>50)sa-=Math.abs(r[i-50]);const m=sa/Math.min(i,50)+1e-12;z[i]=r[i]/m;
+    const d=Math.sign(r[i]);sk[i]=d===0?0:(Math.sign(sk[i-1])===d?sk[i-1]+d:d);}
+  return {n,c,t,r,z,sk,map};
+}
+const PAT_W=6,PAT_K=25;
+function patKnn(F,i,libEnd,k){
+  if(i<PAT_W+1)return 0;const q=[];for(let a=0;a<PAT_W;a++)q.push(F.z[i-a]);
+  const best=[];                                    // [dist, outcome]
+  for(let j=PAT_W+1;j+k<=libEnd;j+=2){let d=0;for(let a=0;a<PAT_W;a++){const e=F.z[j-a]-q[a];d+=e*e;if(best.length===PAT_K&&d>=best[PAT_K-1][0])break;}
+    if(best.length===PAT_K&&d>=best[PAT_K-1][0])continue;const o=F.c[j+k]>F.c[j]?1:F.c[j+k]<F.c[j]?-1:0;
+    let at=best.length;while(at>0&&best[at-1][0]>d)at--;best.splice(at,0,[d,o]);if(best.length>PAT_K)best.pop();}
+  if(best.length<PAT_K)return 0;let up=0,dn=0;for(const b of best){if(b[1]>0)up++;else if(b[1]<0)dn++;}
+  const f=up/(up+dn||1);return f>=0.64?1:f<=0.36?-1:0;
+}
+function patRaw(rule,F,i,FA,tf){
+  const pr=rule.param;
+  switch(rule.type){
+    case "mom":return Math.abs(F.z[i])>pr?Math.sign(F.r[i]):0;
+    case "sum":{if(i<pr)return 0;let a=0;for(let j=i-pr+1;j<=i;j++)a+=Math.abs(F.z[j]);const s=F.c[i]-F.c[i-pr];const m=Math.abs(F.r[i]/(F.z[i]||1e-12))||0;
+      return m&&Math.abs(s)/(m*Math.sqrt(pr))>0.7?Math.sign(s):0;}
+    case "streak":return Math.abs(F.sk[i])>=pr?Math.sign(F.sk[i]):0;
+    case "minute":{const mn=new Date(F.t[i]).getUTCMinutes();return rule.table[mn]||0;}
+    case "lead":{const B=FA[rule.other];if(!B)return 0;const j=B.map.get(F.t[i]);if(j==null)return 0;return Math.abs(B.z[j])>pr?Math.sign(B.r[j]):0;}
+    case "knn":return patKnn(F,i,rule.libEnd!=null?rule.libEnd:i,rule.k);
+  }
+  return 0;
+}
+function discoverPatterns(series,k,payout,tf){
+  const be=1/(1+payout),FA={},P=Object.keys(series).filter(p=>series[p].length>=1500),rules=[],tested=[],finger={};
+  P.forEach(p=>FA[p]=patFeat(series[p]));
+  for(const A of P){
+    const F=FA[A],n=F.n,s=Math.floor(n*0.7),y=i=>i+k<n?(F.c[i+k]>F.c[i]?1:F.c[i+k]<F.c[i]?0:-1):-1;
+    const score=(rule,from,to,sg)=>{let m=0,w=0;for(let i=Math.max(from,60);i<to;i++){const d=patRaw(rule,F,i,FA,tf)*sg;if(!d)continue;const o=y(i);if(o<0)continue;m++;if((d>0)===(o===1))w++;}return {n:m,w};};
+    const cands=[];
+    [0,1,1.5,2].forEach(q=>cands.push({type:"mom",param:q,desc:q?`after a big candle (>${q}x normal)`:"after every candle",base:"continues"}));
+    [2,3,5,10].forEach(L=>cands.push({type:"sum",param:L,desc:`after a ${L}-candle drift`,base:"continues"}));
+    [3,4,5,6].forEach(q=>cands.push({type:"streak",param:q,desc:`after ${q}+ same-colour candles`,base:"continues"}));
+    P.filter(B=>B!==A).forEach(B=>[0,1.5].forEach(q=>cands.push({type:"lead",param:q,other:B,desc:`${B} ${q?"big ":""}candle leads ${A}`,base:"same way"})));
+    // minute-of-hour table from the training part only
+    {const up=new Array(60).fill(0),tot=new Array(60).fill(0);for(let i=60;i<s-k;i++){const o=y(i);if(o<0)continue;const mn=new Date(F.t[i]).getUTCMinutes();tot[mn]++;if(o===1)up[mn]++;}
+      const table={};let best=null;for(let mn=0;mn<60;mn++){if(tot[mn]<25)continue;const f=up[mn]/tot[mn];if(f>=0.57)table[mn]=1;else if(f<=0.43)table[mn]=-1;if(!best||Math.abs(f-0.5)>Math.abs(best.f-0.5))best={mn,f,n:tot[mn]};}
+      finger[A]={minute:best};if(Object.keys(table).length)cands.push({type:"minute",param:0,table,desc:"minute-of-hour bias",base:"as measured",fixed:true});}
+    cands.push({type:"knn",param:0,k,libEnd:s,desc:"repeating 6-candle shape",base:"as matched",fixed:true});
+    for(const cd of cands){
+      const rule=Object.assign({pair:A},cd);let sg=1,tr=null;
+      if(cd.type!=="knn"){tr=score(rule,0,s-k,1);if(tr.n<40)continue;const wr=tr.w/tr.n;if(!cd.fixed&&wr<0.5){sg=-1;tr={n:tr.n,w:tr.n-tr.w};}if(tr.w/tr.n<=be)continue;}
+      const te=score(rule,s,n,sg),wr=te.n?te.w/te.n:0,low=wilsonLow(te.w,te.n,2.58);
+      const way=cd.type==="knn"||cd.type==="minute"?"":sg>0?(cd.type==="lead"?" (same way)":" -> continues"):(cd.type==="lead"?" (opposite way)":" -> reverses");
+      const item={id:[cd.type,A,cd.param,cd.other||""].join(":"),pair:A,type:cd.type,param:cd.param,other:cd.other,table:cd.table,k,sign:sg,
+        name:`OTC pattern: ${cd.desc}${way}`,wr,n:te.n,low,trainWr:tr?tr.w/tr.n:null,pass:te.n>=60&&low>be};
+      tested.push({name:item.name,pair:A,wr,n:te.n,pass:item.pass});if(item.pass)rules.push(item);
+    }
+    // fingerprint: autocorrelation, streak length vs random, best cross-correlation
+    const ac=[];const rr=F.r.slice(1),mu=rr.reduce((a,b)=>a+b,0)/rr.length;let v0=0;rr.forEach(x=>v0+=(x-mu)**2);
+    for(let L=1;L<=3;L++){let cv=0;for(let i=L;i<rr.length;i++)cv+=(rr[i]-mu)*(rr[i-L]-mu);ac.push(cv/(v0+1e-12));}
+    let runs=0,rl=0,tot=0;for(let i=2;i<n;i++){if(Math.sign(F.r[i])!==Math.sign(F.r[i-1])){runs++;tot+=rl;rl=1;}else rl++;}
+    finger[A].ac=ac;finger[A].sig=2/Math.sqrt(rr.length);finger[A].avgRun=runs?tot/runs:0;finger[A].n=n;
+    let bx=null;for(const B of P){if(B===A)continue;const G=FA[B];let sxy=0,sx=0,sy=0,sxx=0,syy=0,m=0;
+      for(let i=1;i<n;i++){const j=G.map.get(F.t[i]-tf);if(j==null)continue;const xv=G.r[j],yv=F.r[i];sx+=xv;sy+=yv;sxx+=xv*xv;syy+=yv*yv;sxy+=xv*yv;m++;}
+      if(m>200){const cr=(sxy-sx*sy/m)/Math.sqrt((sxx-sx*sx/m)*(syy-sy*sy/m)+1e-18);if(!bx||Math.abs(cr)>Math.abs(bx.cr))bx={B,cr,m};}}
+    finger[A].lead=bx;
+  }
+  return {rules,tested,finger,k,at:Date.now(),assets:P};
+}
+function patternLive(rule,FA,tf){const F=FA[rule.pair];if(!F)return 0;const i=F.n-1;const r=Object.assign({},rule,{libEnd:F.n-1});return patRaw(r,F,i,FA,tf)*rule.sign;}
+
 /* ---------- live analysis of the last closed candle ---------- */
 function readout(x,i){
   const items=[],add=(k,txt,dir)=>items.push({k,txt,dir});
@@ -747,10 +823,10 @@ let worker=null,wid=0;const wpend={};
 function getWorker(){
   if(worker!==null)return worker;
   try{
-    const src=$("core").textContent+"\nonmessage=function(e){var d=e.data;postMessage({id:d.id,r:validateAndTrain(d.cs,d.k,d.payout,d.strict,d.tf)});};";
+    const src=$("core").textContent+"\nonmessage=function(e){var d=e.data;postMessage({id:d.id,r:d.type==='pattern'?discoverPatterns(d.series,d.k,d.payout,d.tf):validateAndTrain(d.cs,d.k,d.payout,d.strict,d.tf)});};";
     worker=new Worker(URL.createObjectURL(new Blob([src],{type:"text/javascript"})));
     worker.onmessage=e=>{const p=wpend[e.data.id];if(p){delete wpend[e.data.id];p.res(e.data.r);}};
-    worker.onerror=()=>{worker=false;for(const id in wpend){const p=wpend[id];delete wpend[id];p.res(validateAndTrain(...p.args));}};
+    worker.onerror=()=>{worker=false;for(const id in wpend){const p=wpend[id];delete wpend[id];p.res(p.fn?p.fn():validateAndTrain(...p.args));}};
   }catch(e){worker=false;}
   return worker;
 }
@@ -760,6 +836,11 @@ function trainAsync(cs,k,payout,strict,tf){
     if(!w){setTimeout(()=>res(validateAndTrain(...args)),30);return;}
     const id=++wid;wpend[id]={res,args};w.postMessage({id,cs,k,payout,strict,tf});
   });
+}
+
+function patternAsync(series,k,payout,tf){
+  return new Promise(res=>{const w=getWorker(),fn=()=>discoverPatterns(series,k,payout,tf);
+    if(!w){setTimeout(()=>res(fn()),30);return;}const id=++wid;wpend[id]={res,fn};w.postMessage({id,type:"pattern",series,k,payout,tf});});
 }
 
 /* =====================================================================
@@ -843,6 +924,34 @@ const AnalystAgent={
   record(exp){const r=this.paper.filter(q=>(exp==null||q.exp===exp)&&ALL.includes(q.pair)&&(q.res==="W"||q.res==="L"));const w=r.filter(q=>q.res==="W").length;return {n:r.length,w};}
 };
 
+/* 4. OTC Pattern agent: hunts for the OTC generator's statistical fingerprints across all OTC assets */
+const PatternAgent={
+  res:null,busy:false,
+  series(){const tf=TF(),o={};for(const p of OTCP){const h=hist[p+"|"+tfm()];if(h){const c=closedOf(h,tf);if(c.length>=1500)o[p]=c.map(x=>({t:x.t,c:x.c}));}}return o;},
+  async refresh(force){
+    if(S.mkt!=="otc"||this.busy)return;const k=KC[S.exp];
+    if(!force&&this.res&&this.res.k===k&&this.res.payout===S.payout&&Date.now()-this.res.at<30*60000)return;
+    const ser=this.series();if(Object.keys(ser).length<1)return;
+    this.busy=true;renderAgents();
+    try{const r=await patternAsync(ser,k,S.payout/100,TF());r.payout=S.payout;this.res=r;
+      alog("Pattern",`Scanned ${r.assets.length} OTC assets at ${S.exp} min: ${r.tested.length} candidate patterns, ${r.rules.length} proven on unseen data`);
+      r.rules.forEach(q=>alog("Pattern",`PROVEN ${q.pair}: ${q.name.replace("OTC pattern: ","")} - ${pct(q.wr)} on ${q.n} unseen candles`));}
+    finally{this.busy=false;renderAgents();}
+  },
+  signals(pair){
+    const none={dir:0,reps:[],split:false};
+    if(S.mkt!=="otc"||!this.res||this.res.k!==KC[S.exp])return none;
+    const rs=this.res.rules.filter(q=>q.pair===pair);if(!rs.length)return none;
+    const FA={},tf=TF();for(const p of OTCP){const h=hist[p+"|"+tfm()];if(h)FA[p]=patFeat(closedOf(h,tf));}
+    const fired=rs.filter(q=>q.pair===pair).map(q=>({src:q.name,wr:q.wr,n:q.n,low:q.low,type:q.type,dir:patternLive(q,FA,tf)})).filter(q=>q.dir);
+    // one vote per pattern type (the strongest proven variant), weighted by its proven edge over break-even
+    const best={};for(const q of fired)if(!best[q.type]||q.low>best[q.type].low)best[q.type]=q;
+    const reps=Object.values(best),be=1/(1+S.payout/100);let W=0,T=0;for(const q of reps){const w=Math.max(0.001,q.low-be);W+=w*q.dir;T+=w;}
+    if(!T||Math.abs(W)/T<0.7)return {dir:0,reps,split:reps.length>1};
+    const dir=Math.sign(W);return {dir,reps:reps.filter(q=>q.dir===dir),split:false};
+  }
+};
+
 const Orchestrator={
   cool:{},decisions:0,
   cooldown(pair,candles,why){const until=Date.now()+candles*TF();if(this.cool[pair]&&this.cool[pair]>=until)return;this.cool[pair]=until;alog("Orchestrator",`${pair} paused until ${uM(until)} (${why})`);},
@@ -894,6 +1003,11 @@ async function processPair(pair){
   const scan=ScannerAgent.inspect(pair,cs,tf);                          // agent 1: scan
   AnalystAgent.resolve(pair,cs,tf);                                     // agent 2: learn from finished signals
   const raw=analyseLast(cs,m.model,val,STRICT(),tf,false);             // agent 2 analyses
+  const pv=PatternAgent.signals(pair);                                 // agent 4: weighted vote of proven OTC generator patterns
+  if(pv.reps.length&&raw.mix){raw.stats=raw.stats.concat(pv.reps.map(q=>({src:q.src,wr:q.wr,n:q.n,dir:q.dir})));
+    if(pv.dir){const dir=pv.dir,pats=pv.reps;
+      if(raw.side&&(raw.side==="CALL"?1:-1)!==dir){raw.side=null;raw.conflict=true;raw.srcs=[];}
+      else if(!raw.conflict&&!raw.off){const was=raw.side;raw.side=dir>0?"CALL":"PUT";raw.srcs=(raw.srcs||[]).concat(pats.map(q=>q.src));raw.tier=was?"A+":"P";}}}
   if(fresh&&!stale&&raw.stats.length)AnalystAgent.watch(pair,closeT,last.c,raw.stats);   // agent 2 shadow-tests every proven source for learning
   const d=Orchestrator.review(pair,raw,scan,closeT);                    // agent 3 reviews
   state[pair]={mk,t:last.t,price:last.c,val,d,scan,stale,fresh,closeT,at:Date.now()};
@@ -937,6 +1051,7 @@ async function runAll(){
   }
   $("status").textContent=`Updated ${uS(Date.now())} UAE | data: IQ Option (practice) via Termux`;
   busy=false;$("refresh").disabled=false;$("refresh").textContent="Analyse now";render();
+  PatternAgent.refresh().catch(()=>{});
 }
 function schedule(){clearTimeout(timer);if(!S.auto)return;const tf=TF(),now=Date.now(),next=Math.ceil(now/tf)*tf+3000;   // IQ Option feed: closed candle is ready within seconds
   timer=setTimeout(async()=>{await runAll();schedule();},next-now);}
@@ -1202,6 +1317,16 @@ function bannerHtml(){
   const t=b.querySelector("[data-left]");if(t)t.textContent=mmss(left);
   const fg=b.querySelector(".fg");if(fg)fg.setAttribute("stroke-dashoffset",(194.8*(1-left/tot)).toFixed(1));
 }
+function patternCard(){
+  const R=PatternAgent.res,st=PatternAgent.busy?"analysing OTC price algorithms...":!R?"waiting for 1,500+ candles per OTC asset":`${R.assets.length} assets · ${R.tested.length} patterns tested · <b>${R.rules.length} proven</b> at ${S.exp} min`;
+  let det="";if(R){
+    det=Object.entries(R.finger).map(([p,f])=>{const a=f.ac[0],sig=Math.abs(a)>f.sig;
+      return `<div class="agl"><b>${esc(p)}</b>: lag-1 autocorrelation ${a.toFixed(3)} ${sig?(a<0?"<b style='color:#fcd38d'>mean-reverting</b>":"<b style='color:#fcd38d'>trending</b>"):"(random-like)"} · avg run ${f.avgRun.toFixed(2)} (random ≈ 2.0)${f.minute?` · strongest minute :${String(f.minute.mn).padStart(2,"0")} ${(f.minute.f*100).toFixed(0)}% up`:""}${f.lead&&Math.abs(f.lead.cr)>0.1?` · <b style='color:#fcd38d'>follows ${esc(f.lead.B)} (${f.lead.cr.toFixed(2)})</b>`:""}</div>`;}).join("")
+      +(R.rules.length?R.rules.slice().sort((a,b)=>b.low-a.low).slice(0,16).map(q=>`<div class="agl"><b style="color:#6fdc8c">PROVEN</b> ${esc(q.pair)}: ${esc(q.name.replace("OTC pattern: ",""))} · ${pct(q.wr)} on ${q.n} unseen</div>`).join("")
+        :`<div class="agl">No generator pattern beats break-even on unseen data right now. That means OTC behaves like a fair random process at the moment, so no pattern signals are given.</div>`);}
+  return `<div class="ag"><div class="ic" style="background:#5f3b1e;color:#fdba74">P</div><div><b>OTC pattern agent (algorithm fingerprint)</b><small>${st}</small>
+    ${R?`<details data-k="pat"><summary class="sm">Fingerprints and proven patterns</summary>${det}</details>`:""}</div></div>`;
+}
 function learnRows(){
   const rows=[];for(const [k,L] of Object.entries(AnalystAgent.learn)){const [p,e,src]=k.split("|");if(+e!==S.exp||!ALL.includes(p)||!L.n)continue;
     const q=AnalystAgent.learned(p,+e,src,L.prior==null?AnalystAgent.be():L.prior);rows.push({p,src,L,q});}
@@ -1213,7 +1338,7 @@ function learnHtml(){
   return rows.slice(0,30).map(r=>`<div class="agl"><b style="color:${r.q.susp?"#ff8a8a":"#6fdc8c"}">${r.q.susp?"REMOVED":"ACTIVE"}</b> ${esc(r.p)} · ${esc(r.src)}: live ${r.L.w}/${r.L.n} · learned ${(r.q.p*100).toFixed(0)}%</div>`).join("");
 }
 function renderAgents(){
-  const openL=document.querySelector('#agents details[data-k="learn"]')?.open;
+  const openL=document.querySelector('#agents details[data-k="learn"]')?.open,openP=document.querySelector('#agents details[data-k="pat"]')?.open;
   const el=$("agents");if(!el)return;
   const sc=Object.values(ScannerAgent.last),blocked=sc.filter(q=>q.block).length,reg={};sc.forEach(q=>reg[q.regime]=(reg[q.regime]||0)+1);
   const rAll=AnalystAgent.record(null),rExp=AnalystAgent.record(S.exp),be=AnalystAgent.be();
@@ -1226,12 +1351,14 @@ function renderAgents(){
    <div class="ag"><div class="ic" style="background:#3b2a5f;color:#c4b5fd">A</div><div><b>Analyst agent (prediction + learning)</b>
      <small>${AnalystAgent.shadow.length} strategy test(s) waiting for expiry · ${MKTS[S.mkt].name} live record ${S.exp} min: <b>${wr(rExp)}</b> · all expiries: ${wr(rAll)} · break-even ${pct(be)}</small>
      <small>${openN} signal(s) waiting for expiry · ${susp} source(s) suspended by learning</small></div></div>
+   ${S.mkt==="otc"?patternCard():""}
    <div class="ag"><div class="ic" style="background:#14452a;color:#86efac">O</div><div><b>Orchestrator agent</b>
      <small>${Orchestrator.decisions} signal(s) approved this session · ${cool.length?"paused: "+cool.join(", "):"no pairs paused"}</small></div></div>
    <details class="card" style="padding:4px 12px" data-k="learn"><summary>What the agents learned (${MKTS[S.mkt].name}, ${S.exp} min)</summary>${learnHtml()}</details>
    <details class="card" style="padding:4px 12px"><summary>Agent log (${AGLOG.length})</summary>
      ${AGLOG.slice(0,40).map(x=>`<div class="agl">${uS(x.t)} <b>${x.agent}</b> ${esc(x.msg)}</div>`).join("")||'<div class="agl">No events yet.</div>'}</details>`;
   if(openL){const q=el.querySelector('details[data-k="learn"]');if(q)q.open=true;}
+  if(openP){const q=el.querySelector('details[data-k="pat"]');if(q)q.open=true;}
 }
 function logHtml(){
   const rows=[...LOG].reverse().slice(0,25),W=LOG.filter(x=>x.res==="W").length,L=LOG.filter(x=>x.res==="L").length,n=W+L,be=100/(1+S.payout/100);
@@ -1281,7 +1408,7 @@ $("wipe").onclick=()=>{if(!confirm("Remove the trade log and all saved Premamulu
   try{caches.keys().then(k=>k.forEach(n=>caches.delete(n)));}catch(e){}alert("All saved data removed from this phone.");};
 $("start").onclick=start;$("bestBtn").onclick=findBest;$("stop").onclick=stop;$("refresh").onclick=refreshNow;
 function drawSeg(){$("seg").innerHTML=EXS.map(e=>`<button data-e="${e}">${e} min</button>`).join("");
-  document.querySelectorAll("#seg button").forEach(b=>b.onclick=()=>{S.exp=+b.dataset.e;save();resetAll();setChart();render();refreshNow();});
+  document.querySelectorAll("#seg button").forEach(b=>b.onclick=()=>{S.exp=+b.dataset.e;save();resetAll();setChart();render();refreshNow();PatternAgent.res=null;});
   document.querySelectorAll("#mkt button").forEach(b=>b.classList.toggle("on",b.dataset.m===S.mkt));
   $("bestBtn").textContent=`Find best expiry (tests ${EXS.join(", ")} min on all pairs)`;}
 document.querySelectorAll("#mkt button").forEach(b=>b.onclick=()=>{if(b.dataset.m===S.mkt)return;

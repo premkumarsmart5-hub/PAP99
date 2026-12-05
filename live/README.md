@@ -4,14 +4,20 @@ This is a separate app from Premamulu. It has its own server, page, name, icon (
 
 Premamulu Live gets **5-minute forex candles straight from IQ Option** (your practice account), so the prices match what you trade. It has no daily credit limit. It gives CALL/PUT signals for **5, 10 or 15 minutes**.
 
-Pairs: EUR/USD, GBP/USD, USD/JPY, AUD/USD, USD/CAD, EUR/JPY, GBP/JPY, EUR/GBP, NZD/USD, AUD/JPY. These are real-market pairs, so they are closed at weekends.
+Use the switch at the top to choose a market:
+* **Forex & commodities** (5-minute candles, **5 / 10 / 15 min** expiries, closed at weekends): EUR/USD, GBP/USD, USD/JPY, AUD/USD, USD/CAD, EUR/JPY, GBP/JPY, EUR/GBP, NZD/USD, AUD/JPY, plus **Gold (XAU/USD), Silver (XAG/USD), Brent oil (UKO/USD), WTI oil (USO/USD) and Platinum (XPT/USD)**.
+* **OTC** (1-minute candles, **2 / 3 / 5 min** expiries, runs 24/7 including weekends): EUR/USD-OTC, GBP/USD-OTC, USD/JPY-OTC, EUR/JPY-OTC. IQ Option generates OTC prices itself, so expect few validated signals. The trading-hours filter does not apply to OTC.
+
+Each market remembers its own pairs and expiry. The agents keep a separate live record for each market.
 
 ## Analysis
-It uses everything Premamulu has, plus **14 more strategies** (24 in total):
+It uses everything Premamulu has, plus more strategies (52 in total):
 * **Trend:** Supertrend (10,3) flip, Ichimoku cross outside the cloud, Parabolic SAR flip with the trend, Heikin-Ashi strong trend, EMA ribbon (8-55) pullback.
 * **Oscillators:** Williams %R, Stochastic RSI, Money Flow Index (with IQ Option tick volume), Bollinger/Keltner squeeze breakout.
 * **Price levels:** daily pivot S1/R1 rejection, Fibonacci 38.2-61.8% pullback, previous-day high/low rejection and breakout.
 * **Multi-timeframe:** a 5m trigger confirmed by the 15m and 1h trend.
+* **16 popular binary-option rules:** for example Connors RSI(2), Bollinger re-entry, Alligator, fractals and Awesome Oscillator.
+* **12 OTC setups:** streak exhaustion/momentum, wick rejection, RSI(7), round numbers, spikes, fast Stochastic, EMA 5/13, double top/bottom, doji and engulfing after a run.
 
 Every strategy and candle pattern must **prove itself on the pair's own recent history**, at the chosen expiry, before it can give a signal. The proof is stricter than in Premamulu, because more strategies are being tested.
 

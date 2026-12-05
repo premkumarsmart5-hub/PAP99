@@ -102,3 +102,29 @@ In OTC mode, a fourth agent analyses the price patterns of all OTC assets togeth
 **Refresh:** it re-runs every 30 minutes, and on an expiry change.
 
 **If it finds no proven pattern**, OTC is behaving like a fair random process at that moment, and it gives no pattern signals.
+
+## Background alerts 24/7 (push notifications)
+When the server starts, it also starts a **background watcher**. The watcher runs the same app code, with all strategies, agents and learning, inside Termux with no screen. It analyses every candle close 24/7, even with Chrome closed and the phone locked, and sends:
+* **🟢 CALL / 🔴 PUT notifications** for every approved signal. Each shows the pair, the expiry, the IQ Option action ("tap HIGHER, expiry 14:35"), the "enter before" time, the confidence, the win analytics and the entry price. It vibrates and plays a sound.
+* **✅ WIN / ❌ LOSS notifications** at expiry. The result is checked from the real candle close, and the notification shows the entry and expiry prices and the updated live record.
+
+It follows the settings you choose in the app: market, pairs, expiry, payout and filters. Tap a notification to open the app.
+
+### One-time setup
+1. Install the **Termux:API** app from F-Droid. Open it once and allow notifications.
+2. In Termux:
+   ```
+   pkg install -y nodejs termux-api
+   ```
+3. In Android settings, set **Battery → Unrestricted** for both **Termux** and **Termux:API**.
+
+### Use
+Start as usual:
+```
+cd ~/PAP99/live && PORT=8099 bash start.sh
+```
+You should see "Background watcher started" and a "Premamulu Live is watching" notification. The app's setup screen shows "background alerts ON".
+
+Keep Termux running in the background: you can close Chrome and lock the phone. To stop, press **CTRL + c**, or run `pkill -f server.py`. The watcher stops with the server.
+
+To run without background alerts, use `bash start.sh --no-watch`.

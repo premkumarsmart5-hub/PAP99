@@ -290,6 +290,36 @@ class Store:
             return rows
 
 
+SETTINGS_FILE = os.path.join(HERE, "settings.json")
+WATCH = {"proc": None, "port": None}
+
+
+def load_settings():
+    try:
+        with open(SETTINGS_FILE, encoding="utf-8") as f:
+            v = json.load(f)
+            return v if isinstance(v, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def clean_settings(v):
+    """Only accept known keys with sane values (the background watcher reads these)."""
+    out = {}
+    if v.get("mkt") in ("fx", "otc"):
+        out["mkt"] = v["mkt"]
+    names = {k[:3] + "/" + k[3:] if "-OTC" not in k else k[:3] + "/" + k[3:] for k in ASSETS}
+    if isinstance(v.get("pairs"), list):
+        out["pairs"] = [p for p in v["pairs"] if isinstance(p, str) and p in names][:20]
+    for k, lo, hi in (("exp", 1, 15), ("payout", 50, 100)):
+        if isinstance(v.get(k), (int, float)) and lo <= v[k] <= hi:
+            out[k] = int(v[k])
+    for k in ("strict", "mtf", "auto", "notify"):
+        if isinstance(v.get(k), bool):
+            out[k] = v[k]
+    return out
+
+
 def make_handler(store):
     class H(BaseHTTPRequestHandler):
         server_version = "PremamuluLive"
@@ -341,7 +371,11 @@ def make_handler(store):
                     log("Candle error:", str(e)[:160])
                     return self._json({"status": "error", "message": str(e)[:160]})
             if u.path == "/api/status":
-                return self._json({"status": getattr(store.client, "status", "?"), "pairs": list(ASSETS)})
+                p = WATCH["proc"]
+                return self._json({"status": getattr(store.client, "status", "?"), "pairs": list(ASSETS),
+                                   "watcher": bool(p and p.poll() is None)})
+            if u.path == "/api/settings":
+                return self._json(load_settings())
             if u.path in STATIC:
                 name, ctype = STATIC[u.path]
                 p = os.path.join(WEB, name)
@@ -350,7 +384,53 @@ def make_handler(store):
                         return self._send(200, f.read(), ctype, "no-cache")
             return self._send(404, b"not found", "text/plain")
 
+        def do_POST(self):
+            u = urlparse(self.path)
+            host = (self.headers.get("Host") or "").split(":")[0]
+            origin = self.headers.get("Origin")
+            # same phone only, JSON only (a web page elsewhere cannot send this), small bodies only
+            if host not in ("localhost", "127.0.0.1") or u.path != "/api/settings":
+                return self._send(403, b"forbidden", "text/plain")
+            if origin and urlparse(origin).hostname not in ("localhost", "127.0.0.1"):
+                return self._send(403, b"forbidden", "text/plain")
+            if "application/json" not in (self.headers.get("Content-Type") or ""):
+                return self._send(415, b"json only", "text/plain")
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+                if n <= 0 or n > 4096:
+                    raise ValueError
+                v = json.loads(self.rfile.read(n).decode("utf-8"))
+                if not isinstance(v, dict):
+                    raise ValueError
+            except (ValueError, UnicodeDecodeError):
+                return self._json({"status": "error", "message": "bad settings"}, 400)
+            cur = load_settings()
+            cur.update(clean_settings(v))
+            try:
+                with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
+                    json.dump(cur, f)
+            except OSError:
+                return self._json({"status": "error", "message": "could not save"}, 500)
+            return self._json({"status": "ok", "settings": cur})
+
     return H
+
+
+def start_watcher(port):
+    """Run the analysis 24/7 in the background (Node.js) and send phone notifications."""
+    import shutil
+    import subprocess
+    if "--no-watch" in sys.argv:
+        return
+    node = shutil.which("node")
+    if not node:
+        log("Background alerts are OFF: Node.js is not installed. Run:  pkg install nodejs termux-api")
+        return
+    if not shutil.which("termux-notification"):
+        log("Note: termux-notification not found, alerts will only be printed here. Run:  pkg install termux-api")
+        log("      and install the Termux:API app from F-Droid, then allow its notifications.")
+    WATCH["proc"] = subprocess.Popen([node, os.path.join(HERE, "watcher.js"), "--port", str(port)], cwd=HERE)
+    log("Background watcher started: signals and WIN/LOSS results will be sent as notifications.")
 
 
 class QuietServer(ThreadingHTTPServer):
@@ -390,10 +470,17 @@ def main():
     srv = QuietServer(("127.0.0.1", port), make_handler(Store(client)))
     log(f"Premamulu Live is running. Open  http://localhost:{port}  in Chrome on this phone.")
     log("Keep Termux open. Press Ctrl+C to stop.")
+    import signal
+    signal.signal(signal.SIGTERM, lambda *a: (_ for _ in ()).throw(KeyboardInterrupt()))  # pkill = clean stop
+    threading.Thread(target=lambda: (time.sleep(2), start_watcher(port)), daemon=True).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
         log("Stopped.")
+    finally:
+        p = WATCH["proc"]
+        if p and p.poll() is None:
+            p.terminate()
 
 
 if __name__ == "__main__":

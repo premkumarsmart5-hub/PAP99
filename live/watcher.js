@@ -1,0 +1,154 @@
+#!/usr/bin/env node
+/* Premamulu Live - background watcher (runs inside Termux, 24/7).
+ *
+ * Runs the SAME code as the app (web/index.html): every strategy, the AI models, the four agents and
+ * the learning system, on every candle close, with no screen. It sends phone notifications for
+ * approved signals and for their WIN / LOSS result at expiry (checked from the real candle close).
+ *
+ * Started automatically by server.py. Needs: pkg install nodejs termux-api  (+ the Termux:API app).
+ * It only reads candles from the local server; it cannot place trades.
+ */
+"use strict";
+const fs = require("fs"), path = require("path"), vm = require("vm"), { execFile } = require("child_process");
+
+const HERE = __dirname;
+const PORT = +(process.argv[process.argv.indexOf("--port") + 1] || process.env.PORT || 8080);
+const BASE = `http://127.0.0.1:${PORT}/`;
+const STATE = path.join(HERE, "watch_state.json");
+const log = (...a) => console.log(new Date().toTimeString().slice(0, 8), "[watcher]", ...a);
+
+/* ---------- phone notifications (termux-notification), printed when not available ---------- */
+let notifyId = 100;
+function notify(title, content, opts = {}) {
+  log("NOTIFY:", title, "|", content.replace(/\n/g, " | "));
+  const args = ["--id", String(opts.id || ++notifyId), "--title", title, "--content", content,
+    "--priority", "high", "--group", "premamulu", "--action", `termux-open-url http://localhost:${PORT}`,
+    "--button1", "Open app", "--button1-action", `termux-open-url http://localhost:${PORT}`];
+  if (opts.alert) args.push("--vibrate", "400,200,400", "--sound", "--led-color", opts.color || "00ff00");
+  execFile("termux-notification", args, err => { if (err && err.code === "ENOENT" && !notify.warned) { notify.warned = true; log("termux-notification missing: install termux-api"); } });
+}
+
+/* ---------- minimal browser stand-ins so the app code runs headless ---------- */
+const store = (() => { try { return JSON.parse(fs.readFileSync(STATE, "utf8")); } catch (e) { return {}; } })();
+let saveTimer = null;
+const persist = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => { try { fs.writeFileSync(STATE, JSON.stringify(store)); } catch (e) {} }, 500); };
+const localStorage = {
+  getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); persist(); },
+  removeItem: k => { delete store[k]; persist(); }, clear: () => { for (const k in store) delete store[k]; persist(); },
+  get length() { return Object.keys(store).length; }
+};
+const sess = {}; const sessionStorage = { getItem: k => (k in sess ? sess[k] : null), setItem: (k, v) => { sess[k] = String(v); }, removeItem: k => { delete sess[k]; }, clear() {} };
+
+function makeEl(id) {
+  const el = {
+    id, innerHTML: "", textContent: "", value: "", checked: false, disabled: false, open: false, style: {}, dataset: {}, isConnected: false, type: "",
+    classList: { _s: new Set(), add(c) { this._s.add(c); }, remove(c) { this._s.delete(c); }, toggle(c, f) { (f === undefined ? !this._s.has(c) : f) ? this._s.add(c) : this._s.delete(c); }, contains(c) { return this._s.has(c); } },
+    querySelector: () => null, querySelectorAll: () => [], closest: () => null, appendChild: () => {}, remove: () => {},
+    setAttribute: () => {}, getAttribute: () => null, addEventListener: () => {}, getBoundingClientRect: () => ({ top: 0, left: 0, width: 0, height: 0 }),
+    animate: () => ({}), getContext: () => null, screenshot: () => {}, focus: () => {}, click: () => {}
+  };
+  return el;
+}
+const els = {};
+const document = {
+  getElementById: id => (id === "scCv" ? null : (els[id] || (els[id] = makeEl(id)))),
+  querySelector: () => null, querySelectorAll: () => [], createElement: () => makeEl(""), addEventListener: () => {},
+  visibilityState: "visible", hidden: false, body: makeEl("body")
+};
+const g = globalThis;
+const stand = {
+  window: g, self: g, document, localStorage, sessionStorage,
+  location: { protocol: "http:", origin: BASE.slice(0, -1), href: BASE },
+  navigator: { wakeLock: { request: async () => ({ release() {} }) } },
+  matchMedia: () => ({ matches: true }), requestAnimationFrame: () => 0, cancelAnimationFrame: () => {},
+  alert: m => log("alert:", m), confirm: () => false
+};
+// newer Node has some of these built in (read-only getters), so define them explicitly
+for (const [k, v] of Object.entries(stand)) {
+  try { Object.defineProperty(g, k, { value: v, writable: true, configurable: true }); } catch (e) { try { g[k] = v; } catch (e2) {} }
+}
+const realFetch = g.fetch;
+g.fetch = (u, o) => realFetch(/^https?:/.test(u) ? u : BASE + String(u).replace(/^\.?\//, ""), o);
+
+/* UAE time formatting even if this Node build has no time-zone data (UAE is UTC+4, no daylight saving) */
+try { new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Dubai" }).format(0); } catch (e) {
+  const Real = Intl.DateTimeFormat;
+  Intl.DateTimeFormat = function (loc, o = {}) { const z = Object.assign({}, o); delete z.timeZone; const f = new Real(loc, Object.assign(z, { timeZone: "UTC" })); return { format: t => f.format(+t + 4 * 3600e3) }; };
+}
+
+/* ---------- load the app ---------- */
+const html = fs.readFileSync(path.join(HERE, "web", "index.html"), "utf8");
+const scripts = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+if (scripts.length < 2) { log("could not read web/index.html"); process.exit(1); }
+els.core = makeEl("core"); els.core.textContent = scripts[0];
+for (const [i, s] of scripts.entries()) vm.runInThisContext(s, { filename: `index.html#script${i}` });
+
+/* ---------- hooks: notifications for signals and results, settings from the app ---------- */
+g.__notify = notify; g.__log = log;
+vm.runInThisContext(`
+  (function(){
+    const fmtP=(p,v)=>(+v).toFixed(dp(v));
+    // 1) every approved signal -> alert notification
+    const open0=AnalystAgent.open.bind(AnalystAgent);
+    AnalystAgent.open=function(pair,side,closeT,entry,stats){
+      const had=this.paper.length;open0(pair,side,closeT,entry,stats);if(this.paper.length===had)return;
+      const v=verdict(pair),exp=closeT+S.exp*60000,until=closeT+WIN[S.exp]*1000,call=side==="CALL";
+      __notify((call?"🟢 CALL ▲ ":"🔴 PUT ▼ ")+pair+" · "+S.exp+" min",
+        "Enter now on IQ Option: tap "+(call?"HIGHER":"LOWER")+", expiry "+uM(exp)+" UAE (enter before "+uS(until)+")\\n"+
+        "Confidence "+v.conf+"% · win analytics "+(v.win?pct(v.win):"-")+" · quality "+(v.d&&v.d.tier||"-")+"\\n"+
+        "Entry price "+fmtP(pair,entry)+" · "+(v.d&&v.d.srcs||[]).slice(0,3).join(" + "),
+        {alert:true,color:call?"00ff00":"ff0000",id:7000+(closeT/60000)%1000});
+    };
+    // 2) WIN / LOSS at expiry from the real candle close
+    const res0=AnalystAgent.resolve.bind(AnalystAgent);
+    AnalystAgent.resolve=function(pair,cs,tf){
+      const open=this.paper.filter(x=>!x.res);res0(pair,cs,tf);
+      for(const x of open){if(!x.res||x.res==="X")continue;
+        const r=this.record(x.exp),win=x.res==="W";
+        __notify((win?"✅ WIN ":x.res==="L"?"❌ LOSS ":"➖ DRAW ")+x.pair+" "+x.side+" · "+x.exp+" min",
+          "Entry "+fmtP(x.pair,x.entry)+" at "+uM(x.closeT)+" → expiry "+fmtP(x.pair,x.exit)+" at "+uM(x.expiryAt)+" UAE\\n"+
+          "Live record "+x.exp+" min: "+(r.n?r.w+"/"+r.n+" wins ("+Math.round(100*r.w/r.n)+"%)":"-"),
+          {alert:false,id:8000+(x.closeT/60000)%1000});}
+    };
+    // 3) agent log to the Termux screen
+    const alog0=alog;globalThis.alog=function(a,m){alog0(a,m);__log(a+": "+m);};
+    // 4) follow the app's settings (market, pairs, expiry, payout, filters)
+    globalThis.__applySettings=function(v){
+      if(!v||typeof v!=="object")return false;let ch=false;
+      if((v.mkt==="fx"||v.mkt==="otc")&&v.mkt!==S.mkt){S.mkt=v.mkt;S.pairs=[];ch=true;}
+      applyMarket();
+      if(Array.isArray(v.pairs)){const p=v.pairs.filter(x=>ALL.includes(x));if(p.length&&p.join()!==S.pairs.join()){S.pairs=p;ch=true;}}
+      if(v.exp&&TFMIN[v.exp]&&v.exp!==S.exp){S.exp=v.exp;ch=true;}
+      if(v.payout&&v.payout!==S.payout){S.payout=v.payout;ch=true;}
+      for(const k of ["strict","mtf"])if(typeof v[k]==="boolean"&&v[k]!==S[k]){S[k]=v[k];ch=true;}
+      if(ch){applyMarket();resetAll();PatternAgent.res=null;}
+      S.auto=true;return ch;
+    };
+  })();
+`, { filename: "watcher-hooks" });
+
+async function syncSettings(first) {
+  try {
+    const v = await (await realFetch(BASE + "api/settings")).json();
+    const ch = vm.runInThisContext("__applySettings")(v);
+    if (ch || first) log(`watching ${vm.runInThisContext("MKTS[S.mkt].name")}: ${vm.runInThisContext("S.pairs.join(', ')")} · ${vm.runInThisContext("S.exp")} min expiry`);
+    return ch;
+  } catch (e) { if (first) log("using saved settings (" + e.message + ")"); return false; }
+}
+
+(async () => {
+  log("starting background analysis...");
+  await syncSettings(true);
+  vm.runInThisContext("S.auto=true;getWorker();refreshNow();");
+  notify("Premamulu Live is watching", "Background analysis is running. You will get a notification for every approved signal and its WIN/LOSS result.", { id: 99 });
+  setInterval(async () => { if (await syncSettings(false)) vm.runInThisContext("refreshNow();"); }, 30000);
+  // a short status line every 15 minutes so you can see it is alive
+  setInterval(() => {
+    try { const r = vm.runInThisContext("AnalystAgent.record(S.exp)"); log(`alive · ${vm.runInThisContext("S.pairs.length")} pairs · live record ${r.n ? r.w + "/" + r.n : "-"}`); } catch (e) {}
+  }, 15 * 60000);
+})();
+// stop together with the server (never leave a second watcher running, which would double the alerts)
+const PARENT = process.ppid;
+setInterval(() => { let alive = true; try { process.kill(PARENT, 0); } catch (e) { alive = false; } if (!alive || process.ppid !== PARENT) { log("server stopped, watcher exiting"); process.exit(0); } }, 5000);
+process.on("unhandledRejection", e => log("error:", e && e.message || e));
+process.on("uncaughtException", e => log("error:", e && e.message || e));

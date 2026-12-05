@@ -1,2 +1,4 @@
 live/config.env
 __pycache__/
+live/settings.json
+live/watch_state.json

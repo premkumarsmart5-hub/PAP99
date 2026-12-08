@@ -306,7 +306,7 @@ def load_settings():
 def clean_settings(v):
     """Only accept known keys with sane values (the background watcher reads these)."""
     out = {}
-    if v.get("mkt") in ("fx", "otc"):
+    if v.get("mkt") in ("fx", "otc", "zz"):
         out["mkt"] = v["mkt"]
     names = {k[:3] + "/" + k[3:] if "-OTC" not in k else k[:3] + "/" + k[3:] for k in ASSETS}
     if isinstance(v.get("pairs"), list):
@@ -317,6 +317,14 @@ def clean_settings(v):
     for k in ("strict", "mtf", "auto", "notify"):
         if isinstance(v.get(k), bool):
             out[k] = v[k]
+    z = v.get("zz")
+    if isinstance(z, dict):  # ZigZag strategy settings
+        zz = {}
+        for k, lo, hi in (("dev", 0.01, 10), ("cool", 0, 120), ("maxDay", 1, 500)):
+            if isinstance(z.get(k), (int, float)) and lo <= z[k] <= hi:
+                zz[k] = z[k]
+        if zz:
+            out["zz"] = zz
     return out
 
 

@@ -50,6 +50,8 @@ button{background:var(--acc);color:#fff;font-weight:700}button:disabled{opacity:
 .ag{display:grid;grid-template-columns:auto 1fr;gap:8px 10px;align-items:start;background:var(--card);border-radius:12px;padding:10px 12px;margin:6px 0}
 .ag .ic{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;font-size:17px;font-weight:900}
 .ag b{font-size:14px}.ag small{margin-top:2px}.agl{font-size:11px;color:var(--mut);margin:3px 0;line-height:1.35}.agl b{color:var(--tx);font-size:11px}
+.bg{background:var(--card);border-radius:10px;padding:9px 11px;margin:5px 0;font-size:12px;border-left:4px solid #2a3550}
+.bg.open{border-left-color:#fbbf24;background:#2a2412}.bg b{font-size:14px}.bg .r{float:right;font-weight:800}
 .callt{color:#6fdc8c}.putt{color:#ff8a8a}
 iframe{width:100%;height:340px;border:0;border-radius:10px;background:#000}
 :root{--up2:#22c55e;--dn2:#ef4444;--trk:#0e1422}
@@ -152,6 +154,8 @@ summary{cursor:pointer;font-weight:700;padding:8px 0}
     <p class="note">IQ Option has no embeddable chart, so this is a live forex chart for reference. Prices can differ slightly. <a style="color:#7db4ff" href="https://iqoption.com/traderoom" target="_blank" rel="noopener">Open IQ Option</a></p>
   </details>
 
+  <h2>Signals sent as notifications</h2>
+  <div id="bgsig"><p class="note">The background watcher's signals appear here with their results.</p></div>
   <h2>AI agents</h2>
   <div id="agents"></div>
   <h2>My trades (UAE time)</h2>
@@ -982,6 +986,18 @@ async function zzRunBacktest(){
   }finally{ZZS.busy=false;renderZZ();render();}
 }
 function zzStatsRow(name,x,be){const n=x.wins+x.losses;return `<tr><td>${esc(name)}</td><td>${x.trades}</td><td>${x.wins}</td><td>${x.losses}</td><td class="${n&&x.winPct>be?"g":""}">${n?(x.winPct*100).toFixed(1)+"%":"-"}</td><td>${x.maxLossStreak}</td><td>${x.pl>=0?"+":""}${x.pl.toFixed(1)}</td></tr>`;}
+/* ---- signals the background watcher sent as notifications (same values as the notification) ---- */
+let BGS=[];
+async function loadBg(){try{const j=await (await fetch("api/signals",{cache:"no-store"})).json();if(j&&Array.isArray(j.signals)){BGS=j.signals;renderBg();}}catch(e){}}
+function renderBg(){
+  const el=$("bgsig");if(!el)return;const now=Date.now(),rows=BGS.slice(-10).reverse();
+  if(!rows.length){el.innerHTML='<p class="note">No background signals yet. They appear here with their results once the watcher sends a notification.</p>';return;}
+  el.innerHTML=rows.map(x=>{const open=!x.res&&now<x.until,up=x.side==="CALL";
+    const st=x.res?`<span class="r" style="color:${x.res==="W"?"#6fdc8c":x.res==="L"?"#ff8a8a":"#cbd5e1"}">${x.res==="W"?"WIN":x.res==="L"?"LOSS":"DRAW"}</span>`
+      :open?`<span class="r" style="color:#fbbf24">ENTER NOW · before ${uS(x.until)}</span>`:`<span class="r" style="color:var(--mut)">waiting · ${uM(x.expiryAt)}</span>`;
+    return `<div class="bg ${open?"open":""}">${st}<b class="${up?"callt":"putt"}">${esc(x.label||x.side)} ${up?"▲":"▼"}</b> <b>${esc(x.pair)}</b> · ${x.exp} min · ${uM(x.closeT)} → ${uM(x.expiryAt)}
+      <br>Entry ${x.entry!=null?fpx(x.pair,x.entry):"-"}${x.exit!=null?" → "+fpx(x.pair,x.exit):""}${x.conf!=null?" · confidence "+x.conf+"%":""}${x.info?"<br>"+esc(x.info):""}</div>`;}).join("");
+}
 function renderZZ(){
   const el=$("zzpanel");if(!el)return;if(S.mkt!=="zz"){el.innerHTML="";return;}
   const today=zzTrades(zzToday()),W=today.filter(q=>q.res==="W").length,L=today.filter(q=>q.res==="L").length,D=today.filter(q=>q.res==="D").length,P=today.filter(q=>!q.res).length,n=W+L,pay=S.payout/100;
@@ -1572,6 +1588,7 @@ function render(){
 function tick(){
   const tf=TF(),now=Date.now(),nxt=Math.ceil(now/tf)*tf,left=Math.ceil((nxt-now)/1000);
   $("clock").innerHTML=`UAE <b>${uS(now)}</b> | next ${tfm()}m candle opens <b>${uS(nxt)}</b> in ${mmss(left)}`;bannerHtml();
+  if(now%10000<1000)loadBg();else if(BGS.some(x=>!x.res))renderBg();
   document.querySelectorAll("[data-until]").forEach(e=>{const l=Math.max(0,Math.ceil((+e.dataset.until-now)/1000));e.textContent=mmss(l);});
   if(now%5000<1000)renderPairs();
 }
@@ -1598,7 +1615,7 @@ async function start(){
 function stop(){clearTimeout(timer);clearInterval(ticker);try{wake&&wake.release();}catch(e){}$("main").style.display="none";$("setup").style.display="block";}
 
 try{$("payout").value=String(S.payout);}catch(e){}
-fetch("api/status",{cache:"no-store"}).then(r=>r.json()).then(j=>{$("srv").textContent="Termux server: "+(j.status==="connected"?"connected to IQ Option (practice)":j.status)+" · background alerts "+(j.watcher?"ON (notifications for signals and WIN/LOSS)":"OFF (run: pkg install nodejs termux-api)");$("srv").style.color="#6fdc8c";})
+fetch("api/status",{cache:"no-store"}).then(r=>r.json()).then(j=>{$("srv").textContent="Termux server: "+(j.status==="connected"?"connected to IQ Option (practice)":j.status)+" · background alerts "+(j.watcher?"ON (notifications for signals and WIN/LOSS)":"OFF (run: pkg install nodejs termux-api)")+(Math.abs(j.clock_offset||0)>=2?` · note: phone clock is ${Math.abs(j.clock_offset)} s ${j.clock_offset>0?"ahead of":"behind"} IQ Option (candles are timed by IQ Option's clock)`:"");$("srv").style.color="#6fdc8c";})
   .catch(()=>{$("srv").textContent="Termux server not found. Open Termux and run: bash start.sh";$("srv").style.color="#e9a36a";});
 $("wipe").onclick=()=>{if(!confirm("Remove the trade log and all saved Premamulu Live data?"))return;
   try{localStorage.clear();sessionStorage.clear();}catch(e){}LOG=[];AnalystAgent.paper=[];AnalystAgent.learn={};stop();

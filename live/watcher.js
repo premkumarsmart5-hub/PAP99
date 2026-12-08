@@ -84,7 +84,9 @@ els.core = makeEl("core"); els.core.textContent = scripts[0];
 for (const [i, s] of scripts.entries()) vm.runInThisContext(s, { filename: `index.html#script${i}` });
 
 /* ---------- hooks: notifications for signals and results, settings from the app ---------- */
-g.__notify = notify; g.__log = log; g.__hour = { candles: 0, signals: 0, wins: 0, losses: 0 };
+g.__notify = notify; g.__log = log;
+// report signals and results to the server, so the app shows exactly what the notifications said
+g.__post = o => realFetch(BASE + "api/signals", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(o) }).catch(() => {}); g.__hour = { candles: 0, signals: 0, wins: 0, losses: 0 };
 vm.runInThisContext(`
   (function(){
     const fmtP=(p,v)=>(+v).toFixed(dp(v));
@@ -100,6 +102,8 @@ vm.runInThisContext(`
         "Confidence "+v.conf+"% · win analytics "+(v.win?pct(v.win):"-")+" · quality "+(v.d&&v.d.tier||"-")+"\\n")+
         "Entry price "+fmtP(pair,entry)+(zzm?"":" · "+(v.d&&v.d.srcs||[]).slice(0,3).join(" + ")),
         {alert:true,color:call?"00ff00":"ff0000",id:7000+(closeT/60000)%1000});
+      __post({id:pair+"|"+closeT+"|"+S.exp,pair,side,label:zzm?(call?"HIGHER":"LOWER"):side,mode:S.mkt,exp:S.exp,closeT,expiryAt:exp,until,entry,conf:v.conf,
+        info:zv?"5/5 · RSI "+zv.rsi.toFixed(1)+" · SMA "+fmtP(pair,zv.sma)+" · Supertrend "+(zv.st>0?"bullish":"bearish")+" · ZigZag "+(zv.zz>0?"up":"down"):(v.d&&v.d.srcs||[]).slice(0,2).join(" + ")});
     };
     // 2) WIN / LOSS at expiry from the real candle close
     const res0=AnalystAgent.resolve.bind(AnalystAgent);
@@ -111,7 +115,8 @@ vm.runInThisContext(`
         __notify((win?"✅ WIN ":x.res==="L"?"❌ LOSS ":"➖ DRAW ")+x.pair+" "+sideTxt+" · "+x.exp+" min"+(x.mode==="zz"?" · ZigZag strategy":""),
           "Entry "+fmtP(x.pair,x.entry)+" at "+uM(x.closeT)+" → expiry "+fmtP(x.pair,x.exit)+" at "+uM(x.expiryAt)+" UAE\\n"+
           "Live record "+x.exp+" min: "+(r.n?r.w+"/"+r.n+" wins ("+Math.round(100*r.w/r.n)+"%)":"-"),
-          {alert:false,id:8000+(x.closeT/60000)%1000});}
+          {alert:false,id:8000+(x.closeT/60000)%1000});
+        __post({id:x.pair+"|"+x.closeT+"|"+x.exp,res:x.res,exit:x.exit});}
     };
     // 3b) count every newly analysed candle for the hourly status
     const pp0=processPair,lastT={};globalThis.processPair=async function(p){const r=await pp0(p);const s=state[p];if(s&&s.t&&s.t!==lastT[p]){lastT[p]=s.t;__hour.candles++;}return r;};

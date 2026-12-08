@@ -85,6 +85,7 @@ class IQClient:
         self.reply = None
         self.reply_evt = threading.Event()
         self.server_ms = None
+        self.sync_at = None
         self.status = "starting"
 
     def login(self):
@@ -115,6 +116,7 @@ class IQClient:
         name = m.get("name")
         if name == "timeSync":
             self.server_ms = m.get("msg")
+            self.sync_at = time.time()
         elif name == "heartbeat":
             ws.send(json.dumps({"name": "heartbeat", "request_id": "",
                                 "msg": {"heartbeatTime": m.get("msg"), "userTime": int(time.time() * 1000)}}))
@@ -172,6 +174,12 @@ class IQClient:
             return self.connect()
         self.status = "connected"
 
+    def server_now(self):
+        """IQ Option's own clock (from its timeSync messages), so 'closed candle' means closed on IQ Option."""
+        if isinstance(self.server_ms, (int, float)) and self.sync_at and time.time() - self.sync_at < 120:
+            return self.server_ms / 1000.0 + (time.time() - self.sync_at)
+        return time.time()
+
     def close(self):
         try:
             self.ws and self.ws.close()
@@ -221,6 +229,9 @@ class IQClient:
 class DemoClient:
     """Fake candles (consistent over time) so the app can be tried without logging in."""
     status = "demo data"
+
+    def server_now(self):
+        return time.time()
     T0 = 1767225600  # 2026-01-01 UTC
 
     def __init__(self):
@@ -277,7 +288,8 @@ class Store:
                     break
             for k in sorted(have)[:-25000]:
                 del have[k]
-            keys = sorted(have)[-size:]
+            closed_until = self.client.server_now() - 0.5   # half a second to settle
+            keys = [k for k in sorted(have) if k + sec <= closed_until][-size:]
             rows = []
             for k in reversed(keys):  # newest first, like Twelve Data
                 c = have[k]
@@ -292,6 +304,7 @@ class Store:
 
 SETTINGS_FILE = os.path.join(HERE, "settings.json")
 WATCH = {"proc": None, "port": None}
+SIGNALS = []  # signals the background watcher sent as notifications (shown in the app)
 
 
 def load_settings():
@@ -381,7 +394,10 @@ def make_handler(store):
             if u.path == "/api/status":
                 p = WATCH["proc"]
                 return self._json({"status": getattr(store.client, "status", "?"), "pairs": list(ASSETS),
-                                   "watcher": bool(p and p.poll() is None)})
+                                   "watcher": bool(p and p.poll() is None),
+                                   "clock_offset": round(time.time() - store.client.server_now(), 1)})
+            if u.path == "/api/signals":
+                return self._json({"status": "ok", "signals": SIGNALS[-50:]})
             if u.path == "/api/settings":
                 return self._json(load_settings())
             if u.path in STATIC:
@@ -397,7 +413,7 @@ def make_handler(store):
             host = (self.headers.get("Host") or "").split(":")[0]
             origin = self.headers.get("Origin")
             # same phone only, JSON only (a web page elsewhere cannot send this), small bodies only
-            if host not in ("localhost", "127.0.0.1") or u.path != "/api/settings":
+            if host not in ("localhost", "127.0.0.1") or u.path not in ("/api/settings", "/api/signals"):
                 return self._send(403, b"forbidden", "text/plain")
             if origin and urlparse(origin).hostname not in ("localhost", "127.0.0.1"):
                 return self._send(403, b"forbidden", "text/plain")
@@ -412,6 +428,20 @@ def make_handler(store):
                     raise ValueError
             except (ValueError, UnicodeDecodeError):
                 return self._json({"status": "error", "message": "bad settings"}, 400)
+            if u.path == "/api/signals":   # the background watcher reports its signals and results here
+                sid = v.get("id")
+                if not isinstance(sid, str) or len(sid) > 80:
+                    return self._json({"status": "error", "message": "bad signal"}, 400)
+                keep = {k: v[k] for k in ("id", "pair", "side", "label", "mode", "exp", "closeT", "expiryAt", "until", "entry", "exit",
+                                          "res", "conf", "info") if k in v and isinstance(v[k], (str, int, float, type(None)))}
+                for x in SIGNALS:
+                    if x.get("id") == sid:
+                        x.update(keep)
+                        break
+                else:
+                    SIGNALS.append(keep)
+                del SIGNALS[:-200]
+                return self._json({"status": "ok"})
             cur = load_settings()
             cur.update(clean_settings(v))
             try:

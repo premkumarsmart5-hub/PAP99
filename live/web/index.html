@@ -20,7 +20,7 @@ h1{font-size:18px;margin:4px 0 8px}h2{font-size:15px;margin:14px 0 6px}
 #seg{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:6px 0}
 #seg button{background:var(--card);color:var(--mut);padding:14px 0;font-size:17px;margin:0;border:2px solid transparent}
 #seg button.on{background:var(--acc);color:#fff}
-#mkt{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:4px 0 2px}#mkt button{background:#141b29;color:var(--mut);padding:10px 0;font-size:14px;margin:0;border:1px solid #27324a}
+#mkt{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin:4px 0 2px}#mkt button{background:#141b29;color:var(--mut);padding:10px 0;font-size:14px;margin:0;border:1px solid #27324a}
 #mkt button.on{background:#6d28d9;color:#fff;border-color:#a78bfa}
 #banner{background:var(--card);border-radius:14px;padding:16px;text-align:center;margin-top:6px}
 #banner.call{background:var(--up);color:#fff}#banner.put{background:var(--dn);color:#fff}
@@ -126,7 +126,7 @@ summary{cursor:pointer;font-weight:700;padding:8px 0}
 </div>
 
 <div id="main" style="display:none">
-  <div id="mkt"><button data-m="fx">Forex &amp; commodities</button><button data-m="otc">OTC</button></div>
+  <div id="mkt"><button data-m="fx">Forex &amp; commodities</button><button data-m="otc">OTC</button><button data-m="zz">ZigZag strategy</button></div>
   <div id="seg"></div>
   <div id="banner"></div>
   <div id="clock"></div>
@@ -136,6 +136,7 @@ summary{cursor:pointer;font-weight:700;padding:8px 0}
   </div>
   <button id="bestBtn" style="background:#6d28d9">Find best expiry (tests 5, 10, 15 min on all pairs)</button>
   <div id="best"></div>
+  <div id="zzpanel"></div>
   <details class="card" style="padding:4px 12px"><summary>Settings and pairs</summary>
   <label class="note"><input type="checkbox" id="auto" checked> Auto analyse at every candle close</label>
   <label class="note"><input type="checkbox" id="mtfreq" checked> Multi-timeframe confirm: every signal must agree with the 15m and 1h trend</label>
@@ -723,6 +724,74 @@ function discoverPatterns(series,k,payout,tf){
 }
 function patternLive(rule,FA,tf){const F=FA[rule.pair];if(!F||F.n<PAT_CTX+1)return 0;const i=F.n-1;const r=Object.assign({},rule,{libEnd:F.n-1});return patRaw(r,F,i,FA,tf)*rule.sign;}
 
+
+/* =====================================================================
+   ZIGZAG STRATEGY (user strategy, 1-minute candles, 2-3 minute expiry)
+   ZigZag (deviation %) + SMA 14 + Supertrend (10, 3) + RSI 14 + candle colour.
+   HIGHER when all five are bullish on the CLOSED candle, LOWER when all five are bearish.
+   Every value at candle i uses only candles 0..i (no look-ahead), and the ZigZag direction
+   only changes when a swing is CONFIRMED by the deviation, never revised later (no repainting).
+   ===================================================================== */
+const ZZ_DEF={dev:5,sma:14,stAtr:10,stMult:3,rsi:14};
+function zzSupertrend(h,l,c,N,M){
+  const n=c.length,dir=new Array(n).fill(0),tr=c.map((q,i)=>i?Math.max(h[i]-l[i],Math.abs(h[i]-c[i-1]),Math.abs(l[i]-c[i-1])):h[i]-l[i]);
+  let atr=NaN,s=0,fu=NaN,fl=NaN;
+  for(let i=0;i<n;i++){
+    if(i<N){s+=tr[i];if(i===N-1)atr=s/N;else continue;}else atr=(atr*(N-1)+tr[i])/N;      // Wilder ATR
+    const m=(h[i]+l[i])/2,bu=m+M*atr,bl=m-M*atr,pu=fu,pl=fl;
+    fu=(isNaN(pu)||bu<pu||c[i-1]>pu)?bu:pu;fl=(isNaN(pl)||bl>pl||c[i-1]<pl)?bl:pl;
+    const pv=dir[i-1]||1;dir[i]=pv===-1&&c[i]>pu?1:pv===1&&c[i]<pl?-1:pv;
+  }
+  return dir;                                                                               // 1 bullish (green), -1 bearish (red)
+}
+function zzDirections(h,l,dev){                                                            // confirmed swing direction per candle
+  const n=h.length,dir=new Array(n).fill(0);let d=0,hi=h[0],lo=l[0];
+  for(let i=0;i<n;i++){
+    if(d>=0&&h[i]>hi)hi=h[i];if(d<=0&&l[i]<lo)lo=l[i];
+    if(d>=0&&l[i]<=hi*(1-dev)){d=-1;lo=l[i];}                                              // swing high confirmed -> downward leg
+    else if(d<=0&&h[i]>=lo*(1+dev)){d=1;hi=h[i];}                                          // swing low confirmed  -> upward leg
+    dir[i]=d;
+  }
+  return dir;
+}
+function zzInd(cs,P){
+  P=Object.assign({},ZZ_DEF,P||{});
+  const c=cs.map(x=>x.c),o=cs.map(x=>x.o),h=cs.map(x=>x.h),l=cs.map(x=>x.l);
+  return {n:cs.length,t:cs.map(x=>x.t),c,o,P,sma:smaArr(c,P.sma),rsi:rsiArr(c,P.rsi),st:zzSupertrend(h,l,c,P.stAtr,P.stMult),zz:zzDirections(h,l,P.dev/100)};
+}
+function zzEval(I,i){
+  const ok=i>=Math.max(I.P.sma,I.P.rsi+1,I.P.stAtr)&&!isNaN(I.sma[i])&&!isNaN(I.rsi[i])&&I.st[i]!==0&&I.zz[i]!==0;
+  const c=I.c[i],o=I.o[i];
+  const up=[I.zz[i]===1,I.st[i]===1,c>I.sma[i],I.rsi[i]>50,c>o],dn=[I.zz[i]===-1,I.st[i]===-1,c<I.sma[i],I.rsi[i]<50,c<o];
+  const upN=up.filter(Boolean).length,dnN=dn.filter(Boolean).length;
+  return {ok,up,dn,upN,dnN,side:ok&&upN===5?"CALL":ok&&dnN===5?"PUT":null,rsi:I.rsi[i],sma:I.sma[i],st:I.st[i],zz:I.zz[i],close:c,open:o};
+}
+const ZZ_SESS=[["Asia",0,7],["London",7,12],["London+NY",12,16],["New York",16,21],["Late",21,24]];
+function zzSession(t){const h=new Date(t).getUTCHours();return ZZ_SESS.find(q=>h>=q[1]&&h<q[2])[0];}
+/* Backtest on closed 1-minute candles: series={pair:[candles]}, R={k (candles to expiry), payout, coolMin, maxDay, tfMin} */
+function zzBacktest(series,P,R){
+  const be=1/(1+R.payout),trades=[];let noSwing=[];
+  for(const pair in series){const cs=series[pair];if(cs.length<200)continue;const I=zzInd(cs,P),coolC=Math.max(R.k,Math.ceil(R.coolMin/R.tfMin));let next=0;
+    if(!I.zz.some(d=>d!==0))noSwing.push(pair);
+    for(let i=50;i+R.k<cs.length;i++){if(i<next)continue;const e=zzEval(I,i);if(!e.side)continue;
+      const ex=cs[i+R.k];if(ex.t-cs[i].t!==R.k*R.tfMin*60000)continue;                       // skip trades across data gaps
+      const dir=e.side==="CALL"?1:-1,res=ex.c===cs[i].c?"D":((ex.c>cs[i].c)===(dir>0)?"W":"L");
+      trades.push({pair,t:cs[i].t,side:e.side,res,entry:cs[i].c,exit:ex.c});next=i+coolC;}}
+  trades.sort((a,b)=>a.t-b.t);
+  // daily cap (UTC day), applied in time order across pairs
+  const perDay={},kept=[];for(const x of trades){const d=Math.floor(x.t/86400000);if((perDay[d]||0)>=R.maxDay)continue;perDay[d]=(perDay[d]||0)+1;kept.push(x);}
+  const sum=a=>{const w=a.filter(x=>x.res==="W").length,lo=a.filter(x=>x.res==="L").length,d=a.filter(x=>x.res==="D").length,n=w+lo;
+    let run=0,maxL=0;for(const x of a){if(x.res==="L"){run++;if(run>maxL)maxL=run;}else if(x.res==="W")run=0;}
+    return {trades:a.length,wins:w,losses:lo,draws:d,winPct:n?w/n:0,lossPct:n?lo/n:0,maxLossStreak:maxL,pl:w*R.payout-lo,low:wilsonLow(w,n,2.58)};};
+  const all=sum(kept),t0=kept.length?kept[0].t:0,t1=kept.length?kept[kept.length-1].t:0,cut=t0+(t1-t0)*0.7;
+  const isT=kept.filter(x=>x.t<=cut),oosT=kept.filter(x=>x.t>cut),oos=sum(oosT),is=sum(isT);
+  const byPair={},bySess={};for(const x of trades){   /* breakdowns use every signal: the daily cap would hide later sessions */(byPair[x.pair]=byPair[x.pair]||[]).push(x);const s=zzSession(x.t);(bySess[s]=bySess[s]||[]).push(x);}
+  const days=Math.max(1,(t1-t0)/86400000);
+  return {be,all,is,oos,proven:oos.wins+oos.losses>=40&&oos.low>be,perDay:kept.length/days,days,
+    byPair:Object.fromEntries(Object.entries(byPair).map(([k,v])=>[k,sum(v)])),bySess:Object.fromEntries(ZZ_SESS.map(q=>[q[0],sum(bySess[q[0]]||[])])),
+    oosByPair:Object.fromEntries(Object.entries(byPair).map(([k,v])=>[k,sum(v.filter(x=>x.t>cut))])),noSwing};
+}
+
 /* ---------- live analysis of the last closed candle ---------- */
 function readout(x,i){
   const items=[],add=(k,txt,dir)=>items.push({k,txt,dir});
@@ -787,6 +856,7 @@ const CMDP=["XAU/USD","XAG/USD","UKO/USD","USO/USD","XPT/USD"],OTCP=["EUR/USD-OT
 const NICK={"XAU/USD":"Gold","XAG/USD":"Silver","UKO/USD":"Brent oil","USO/USD":"WTI oil","XPT/USD":"Platinum"};
 const TVSYM={"XAU/USD":"OANDA:XAUUSD","XAG/USD":"OANDA:XAGUSD","UKO/USD":"TVC:UKOIL","USO/USD":"TVC:USOIL","XPT/USD":"OANDA:XPTUSD"};
 const MKTS={fx:{name:"Forex & commodities",list:FXP.concat(CMDP),TFMIN:{5:5,10:5,15:5},KC:{5:1,10:2,15:3},WIN:{5:45,10:90,15:120},EX:[5,10,15],def:["EUR/USD","GBP/USD","USD/JPY"]},
+            zz:{name:"ZigZag strategy",list:FXP.concat(OTCP),TFMIN:{2:1,3:1},KC:{2:2,3:3},WIN:{2:20,3:25},EX:[2,3],def:["EUR/USD-OTC","GBP/USD-OTC"]},
             otc:{name:"OTC",list:OTCP,TFMIN:{2:1,3:1,5:1},KC:{2:2,3:3,5:5},WIN:{2:20,3:25,5:30},EX:[2,3,5],def:OTCP.slice()}};
 let ALL,TV,TFMIN,KC,WIN,EXS;   // candle size (min), candles ahead, entry window (sec) for the active market
 const STRICT=()=>S.strict&&S.mkt!=="otc";   // OTC runs 24/7: the trading-hours filter does not apply
@@ -795,10 +865,11 @@ const lbl=p=>NICK[p]?`${NICK[p]} (${p})`:p;
 const CAP=1e9,FOCUS=99;   // local IQ Option server: no credit limits
 let S={key:"",exp:5,pairs:["EUR/USD","GBP/USD","USD/JPY"],strict:true,payout:85,auto:true,mkt:"fx"};
 S.remember=true;
-try{const st=JSON.parse(localStorage.getItem("live_set")||"{}");if(st&&typeof st==="object")for(const k of ["key","exp","pairs","strict","payout","auto","remember","mtf","mkt","pairs_fx","pairs_otc","exp_fx","exp_otc"])if(k in st)S[k]=st[k];}catch(e){}
+try{const st=JSON.parse(localStorage.getItem("live_set")||"{}");if(st&&typeof st==="object")for(const k of ["key","exp","pairs","strict","payout","auto","remember","mtf","mkt","pairs_fx","pairs_otc","exp_fx","exp_otc","pairs_zz","exp_zz","zz"])if(k in st)S[k]=st[k];}catch(e){}
 if(typeof S.key!=="string"||!KEY_RE.test(S.key))S.key="";if(!Array.isArray(S.pairs))S.pairs=[];
 S.exp=+S.exp;S.payout=[75,80,82,85,87,88,90,92,95].includes(+S.payout)?+S.payout:85;S.strict=S.strict!==false;S.auto=S.auto!==false;S.mtf=S.mtf!==false;
 if(!MKTS[S.mkt])S.mkt="fx";
+S.zz=Object.assign({dev:5,cool:3,maxDay:20},S.zz&&typeof S.zz==="object"?S.zz:{});
 function applyMarket(){const M=MKTS[S.mkt];ALL=M.list;TFMIN=M.TFMIN;KC=M.KC;WIN=M.WIN;EXS=M.EX;
   TV=Object.fromEntries(ALL.map(p=>[p,TVSYM[p]||("FX:"+p.replace("/","").replace("-OTC",""))]));
   if(!Array.isArray(S.pairs))S.pairs=[];S.pairs=S.pairs.filter(p=>ALL.includes(p));if(!S.pairs.length)S.pairs=M.def.slice();if(!TFMIN[S.exp])S.exp=EXS[0];}
@@ -806,7 +877,7 @@ applyMarket();
 const save=()=>{try{localStorage.setItem("live_set",JSON.stringify(Object.assign({},S,{key:""})));}catch(e){}
   // the background watcher in Termux follows these settings
   if(typeof window!=="undefined"&&window.document&&window.document.title&&!window.__watcher)try{fetch("api/settings",{method:"POST",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({mkt:S.mkt,pairs:S.pairs,exp:S.exp,payout:S.payout,strict:S.strict,mtf:S.mtf})}).catch(()=>{});}catch(e){}};
+    body:JSON.stringify({mkt:S.mkt,pairs:S.pairs,exp:S.exp,payout:S.payout,strict:S.strict,mtf:S.mtf,zz:S.zz})}).catch(()=>{});}catch(e){}};
 let LOG=[];try{LOG=JSON.parse(localStorage.getItem("live_log")||"[]");}catch(e){}
 if(!Array.isArray(LOG))LOG=[];
 LOG=LOG.filter(x=>x&&FXP.concat(CMDP,OTCP).includes(x.pair)&&(x.side==="CALL"||x.side==="PUT")&&Number.isFinite(x.closeT)&&Number.isFinite(x.expiryAt)&&(x.res===null||x.res==="W"||x.res==="L"||x.res==="D"));
@@ -827,7 +898,7 @@ const addCredit=()=>{try{localStorage.setItem(dayKey(),used()+1);}catch(e){}};
 const reqTimes=[];
 async function throttle(){return;while(true){const now=Date.now();while(reqTimes.length&&now-reqTimes[0]>62000)reqTimes.shift();
   if(reqTimes.length<6)break;await sleep(reqTimes[0]+62000-now+200);}reqTimes.push(Date.now());}
-function marketClosed(){if(S.mkt==="otc")return false;const d=new Date(),day=d.getUTCDay(),h=d.getUTCHours();return (day===5&&h>=22)||day===6||(day===0&&h<22);}
+function marketClosed(){if(S.mkt==="otc"||S.mkt==="zz")return false;const d=new Date(),day=d.getUTCDay(),h=d.getUTCHours();return (day===5&&h>=22)||day===6||(day===0&&h<22);}
 
 async function fetchSeries(pair,size){
   await throttle();addCredit();
@@ -870,6 +941,69 @@ function trainAsync(cs,k,payout,strict,tf){
 function patternAsync(series,k,payout,tf){
   return new Promise(res=>{const w=getWorker(),fn=()=>discoverPatterns(series,k,payout,tf);
     if(!w){setTimeout(()=>res(fn()),30);return;}const id=++wid;wpend[id]={res,fn};w.postMessage({id,type:"pattern",series,k,payout,tf});});
+}
+
+/* ---- ZigZag strategy: live signal on the newly closed 1-minute candle, with the strategy's risk rules ---- */
+const ZZS={bt:null,btDev:null,busy:false};
+const zzToday=()=>{const d=new Date(Date.now()+4*3600e3);return d.toISOString().slice(0,10);};       // UAE date
+const zzDay=t=>new Date(t+4*3600e3).toISOString().slice(0,10);
+function zzTrades(day){return AnalystAgent.paper.filter(q=>q.mode==="zz"&&(!day||zzDay(q.closeT)===day));}
+function processZZ(pair,cs,tf,expected,mk){
+  const last=cs[cs.length-1],closeT=last.t+tf,stale=Date.now()-last.t>Math.max(20*60000,4*tf),fresh=last.t>=expected;
+  const scan=ScannerAgent.inspect(pair,cs,tf);AnalystAgent.resolve(pair,cs,tf);
+  const I=zzInd(cs,{dev:S.zz.dev}),e=zzEval(I,cs.length-1);let why="";
+  if(!e.ok)why=I.zz.some(d=>d!==0)?"indicator data incomplete":`ZigZag ${S.zz.dev}% has not confirmed any swing in the history (try a smaller deviation)`;
+  else if(e.side){
+    const mine=zzTrades();const lastSig=mine.filter(q=>q.pair===pair).reduce((a,q)=>Math.max(a,q.closeT),0);
+    if(mine.some(q=>q.pair===pair&&q.closeT===closeT))why="already signalled on this candle";
+    else if(lastSig&&closeT-lastSig<S.zz.cool*60000)why=`cooldown (${S.zz.cool} min between signals on a pair)`;
+    else if(zzTrades(zzDay(closeT)).length>=S.zz.maxDay)why=`daily limit of ${S.zz.maxDay} signals reached`;
+  }
+  state[pair]={mk,t:last.t,price:last.c,zz:Object.assign({why},e),scan,stale,fresh,closeT,at:Date.now()};
+  const v=verdict(pair);
+  if(v.kind==="signal"&&!logged[pair+closeT]){
+    logged[pair+closeT]=1;Orchestrator.decisions++;
+    AnalystAgent.open(pair,e.side,closeT,last.c,[{src:"ZigZag strategy",wr:v.win||0.5,n:0,dir:e.side==="CALL"?1:-1}]);
+    addLog(pair,e.side,"ZZ",["ZigZag strategy"],null,closeT,true,last.c);beep();
+    alog("Orchestrator",`ZIGZAG SIGNAL ${pair} ${e.side==="CALL"?"HIGHER":"LOWER"} ${S.exp}m - RSI ${e.rsi.toFixed(1)}, SMA ${fpx(pair,e.sma)}, Supertrend ${e.st>0?"bullish":"bearish"}, ZigZag ${e.zz>0?"up":"down"}`);
+  }
+}
+function zzSeries(){const tf=TF(),o={};for(const p of S.pairs){const h=hist[p+"|"+tfm()];if(h){const c=closedOf(h,tf);if(c.length>=300)o[p]=c;}}return o;}
+async function zzRunBacktest(){
+  if(ZZS.busy)return;ZZS.busy=true;renderZZ();
+  try{
+    for(const p of S.pairs){const hk=p+"|"+tfm();if(!hist[hk]){try{hist[hk]=await fetchSeries(p,HIST);}catch(e){}}}
+    const ser=zzSeries(),R={k:KC[S.exp],payout:S.payout/100,coolMin:S.zz.cool,maxDay:S.zz.maxDay,tfMin:tfm()};
+    await sleep(20);
+    const main=zzBacktest(ser,{dev:S.zz.dev},R),cmp=[];
+    for(const dev of [5,2,1,0.5,0.2,0.1,0.05]){const b=dev===S.zz.dev?main:zzBacktest(ser,{dev},R);cmp.push({dev,b});await sleep(0);}
+    ZZS.bt={main,cmp,at:Date.now(),exp:S.exp,dev:S.zz.dev,payout:S.payout,pairs:Object.keys(ser)};
+    alog("Analyst",`ZigZag backtest ${S.exp}m dev ${S.zz.dev}%: ${main.all.trades} trades, ${(main.all.winPct*100).toFixed(1)}% wins, out-of-sample ${(main.oos.winPct*100).toFixed(1)}% -> ${main.proven?"PROVEN":"not proven"}`);
+  }finally{ZZS.busy=false;renderZZ();render();}
+}
+function zzStatsRow(name,x,be){const n=x.wins+x.losses;return `<tr><td>${esc(name)}</td><td>${x.trades}</td><td>${x.wins}</td><td>${x.losses}</td><td class="${n&&x.winPct>be?"g":""}">${n?(x.winPct*100).toFixed(1)+"%":"-"}</td><td>${x.maxLossStreak}</td><td>${x.pl>=0?"+":""}${x.pl.toFixed(1)}</td></tr>`;}
+function renderZZ(){
+  const el=$("zzpanel");if(!el)return;if(S.mkt!=="zz"){el.innerHTML="";return;}
+  const today=zzTrades(zzToday()),W=today.filter(q=>q.res==="W").length,L=today.filter(q=>q.res==="L").length,D=today.filter(q=>q.res==="D").length,P=today.filter(q=>!q.res).length,n=W+L,pay=S.payout/100;
+  const sel=(id,vals,cur,fmt)=>`<select data-zz="${id}" style="width:auto;padding:8px;margin:2px 4px 2px 0">${vals.map(v=>`<option value="${v}" ${+v===+cur?"selected":""}>${fmt(v)}</option>`).join("")}</select>`;
+  const B=ZZS.bt,be=1/(1+pay);
+  let bt="";
+  if(B){const m=B.main,hdr=`<tr><th></th><th>Trades</th><th>Win</th><th>Loss</th><th>Win %</th><th>Max loss run</th><th>P/L (units)</th></tr>`;
+    bt=`<div class="card"><b>Backtest · ${B.exp} min expiry · ZigZag ${B.dev}% · payout ${B.payout}%</b>
+      <small>${B.pairs.length} pair(s), ${m.days.toFixed(1)} days of closed 1-minute candles, ${m.perDay.toFixed(1)} signals/day (cooldown ${S.zz.cool} min, max ${S.zz.maxDay}/day). Break-even ${(m.be*100).toFixed(1)}%.</small>
+      <div style="margin:8px 0;padding:8px;border-radius:9px;background:${m.proven?"#123522":"#3a2a12"};color:${m.proven?"#a7f3c0":"#fcd38d"}"><b>${m.proven?"PROVEN on unseen data":"NOT proven on unseen data"}</b>: out-of-sample (newest 30%) ${(m.oos.winPct*100).toFixed(1)}% on ${m.oos.wins+m.oos.losses} trades, worst-case ${(m.oos.low*100).toFixed(1)}% vs break-even ${(m.be*100).toFixed(1)}%.${m.noSwing.length?` ZigZag found no swing on: ${m.noSwing.join(", ")}.`:""}</div>
+      <table class="bt">${hdr}${zzStatsRow("All",m.all,m.be)}${zzStatsRow("In-sample (older 70%)",m.is,m.be)}${zzStatsRow("Out-of-sample (newest 30%)",m.oos,m.be)}</table>
+      <small style="margin-top:8px"><b>By pair</b> (all signals, before the daily limit)</small><table class="bt">${hdr}${Object.entries(m.byPair).map(([k,v])=>zzStatsRow(k,v,m.be)).join("")||"<tr><td>none</td></tr>"}</table>
+      <small style="margin-top:8px"><b>By session (UTC)</b> (all signals, before the daily limit)</small><table class="bt">${hdr}${Object.entries(m.bySess).map(([k,v])=>zzStatsRow(k,v,m.be)).join("")}</table>
+      <small style="margin-top:8px"><b>ZigZag deviation comparison</b> (same rules, same data)</small>
+      <table class="bt"><tr><th>Deviation</th><th>Trades</th><th>Win %</th><th>Out-of-sample</th><th>P/L</th><th></th></tr>${B.cmp.map(q=>`<tr><td>${q.dev}%</td><td>${q.b.all.trades}</td><td>${q.b.all.wins+q.b.all.losses?(q.b.all.winPct*100).toFixed(1)+"%":"-"}</td><td>${q.b.oos.wins+q.b.oos.losses?(q.b.oos.winPct*100).toFixed(1)+"%":"-"}</td><td>${q.b.all.pl.toFixed(1)}</td><td>${q.b.proven?"PROVEN":""}</td></tr>`).join("")}</table>
+      <small>P/L assumes 1 unit per trade: win = +${S.payout/100} unit, loss = -1, draw = 0. Past results never guarantee future wins.</small></div>`;}
+  el.innerHTML=`<div class="card"><b>ZigZag strategy</b>
+    <small>Rules on the CLOSED 1-minute candle. HIGHER when the confirmed ZigZag swing is up, Supertrend (10,3) is green, close &gt; SMA 14, RSI 14 &gt; 50 and the candle is bullish. LOWER when all five are bearish. Otherwise WAIT. No martingale. Signals are never guaranteed.</small>
+    <div style="margin-top:6px">ZigZag ${sel("dev",[5,2,1,0.5,0.2,0.1,0.05],S.zz.dev,v=>v+"%")} Cooldown ${sel("cool",[0,1,2,3,5,10,15],S.zz.cool,v=>v+" min")} Max/day ${sel("maxDay",[5,10,20,30,50,100],S.zz.maxDay,v=>v)}</div>
+    ${S.zz.dev>=1?`<small class="bad">A ${S.zz.dev}% ZigZag rarely or never confirms a swing on 1-minute forex (prices seldom move ${S.zz.dev}% in days), so it may give no signals. Run the backtest to compare deviations.</small>`:""}
+    <button data-zzbt="1" ${ZZS.busy?"disabled":""} style="background:#6d28d9">${ZZS.busy?"Backtesting...":"Backtest this strategy on history"}</button>
+    <small><b>Today (UAE)</b>: ${today.length} signal(s) · ${W} win · ${L} loss${D?` · ${D} draw`:""}${P?` · ${P} waiting`:""} · win rate ${n?(W/n*100).toFixed(1)+"%":"-"} · loss rate ${n?(L/n*100).toFixed(1)+"%":"-"} · P/L ${(W*pay-L).toFixed(2)} units</small></div>${bt}`;
 }
 
 /* =====================================================================
@@ -919,7 +1053,7 @@ const AnalystAgent={
   suspended(pair,exp,src,prior){const q=this.posterior(pair,exp,src,prior);return q.n>=5&&q.p<this.be();},
   open(pair,side,closeT,entry,stats){
     if(this.paper.some(x=>x.pair===pair&&x.closeT===closeT&&x.exp===S.exp))return;
-    this.paper.push({pair,side,exp:S.exp,closeT,expiryAt:closeT+S.exp*60000,entry,srcs:stats.map(q=>({src:q.src,wr:q.wr})),res:null});this.save();
+    this.paper.push({mode:S.mkt,pair,side,exp:S.exp,closeT,expiryAt:closeT+S.exp*60000,entry,srcs:stats.map(q=>({src:q.src,wr:q.wr})),res:null});this.save();
     alog("Analyst",`${pair} ${side} recorded at ${fpx(pair,entry)} - result checked automatically at ${uM(closeT+S.exp*60000)}`);
   },
   outcome(cs,tf,expiryAt,entry,side){const c=cs.find(q=>q.t+tf===expiryAt);if(!c)return null;return {exit:c.c,res:c.c===entry?"D":((side==="CALL")===(c.c>entry)?"W":"L")};},
@@ -950,7 +1084,7 @@ const AnalystAgent={
     }
     if(changed){this.save();renderAgents();}
   },
-  record(exp){const r=this.paper.filter(q=>(exp==null||q.exp===exp)&&ALL.includes(q.pair)&&(q.res==="W"||q.res==="L"));const w=r.filter(q=>q.res==="W").length;return {n:r.length,w};}
+  record(exp){const zm=S.mkt==="zz";const r=this.paper.filter(q=>(exp==null||q.exp===exp)&&ALL.includes(q.pair)&&(zm?q.mode==="zz":q.mode!=="zz")&&(q.res==="W"||q.res==="L"));const w=r.filter(q=>q.res==="W").length;return {n:r.length,w};}
 };
 
 /* 4. OTC Pattern agent: hunts for the OTC generator's statistical fingerprints across all OTC assets */
@@ -1021,6 +1155,7 @@ async function processPair(pair){
     }
   }
   if(!cs||cs.length<300)throw new Error("Not enough candle data");
+  if(S.mkt==="zz")return processZZ(pair,cs,tf,expected,mk);
   let m=models[mk];
   if(!m||Date.now()-m.at>3*3600e3){
     state[pair]=Object.assign({},state[pair],{busy:"Training AI model (background)..."});render();
@@ -1148,6 +1283,19 @@ function verdict(p){
   const s=state[p],now=Date.now();
   if(!s)return {p,kind:"init",rank:-1};
   if(s.err)return {p,s,kind:"err",rank:-2};
+  if(S.mkt==="zz"){
+    if(!s.zz)return {p,s,kind:"busy",rank:-1};
+    const z=s.zz,open=s.fresh&&!s.stale&&now<=s.closeT+WIN[S.exp]*1000,dir=z.side?(z.side==="CALL"?1:-1):(z.upN>=z.dnN?1:-1),side=dir>0?"CALL":"PUT";
+    const sg=v=>v>0?1:v<0?-1:0,met=dir>0?z.upN:z.dnN;
+    const parts=[{k:"ZigZag swing",v:z.zz,w:1,note:z.zz>0?"up":z.zz<0?"down":"no swing yet"},{k:"Supertrend 10,3",v:z.st,w:1,note:z.st>0?"bullish":z.st<0?"bearish":"-"},
+      {k:"Close vs SMA 14",v:sg(z.close-z.sma),w:1,note:isNaN(z.sma)?"-":fpx(p,z.sma)},{k:"RSI 14 vs 50",v:sg(z.rsi-50),w:1,note:isNaN(z.rsi)?"-":z.rsi.toFixed(1)},{k:"Candle colour",v:sg(z.close-z.open),w:1,note:z.close>z.open?"bullish":z.close<z.open?"bearish":"doji"}];
+    const conf=Math.round(100*met/5),bt=ZZS.bt&&ZZS.bt.exp===S.exp&&ZZS.bt.dev===S.zz.dev?ZZS.bt.main:null,po=bt&&bt.oosByPair[p];
+    const win=po&&po.wins+po.losses>=10?po.winPct:bt&&bt.oos.wins+bt.oos.losses?bt.oos.winPct:null;
+    const kind=s.stale?"closed":z.side&&!z.why&&open?"signal":z.side&&z.why&&open?"weak":"wait";
+    const d={tier:"ZZ",srcs:[`ZigZag strategy ${met}/5 · RSI ${isNaN(z.rsi)?"-":z.rsi.toFixed(1)} · SMA ${isNaN(z.sma)?"-":fpx(p,z.sma)} · Supertrend ${z.st>0?"bullish":"bearish"} · ZigZag ${z.zz>0?"up":z.zz<0?"down":"none"}`],p:null,side:z.side};
+    return {p,s,d,v:null,parts,side,dir,conf,win,winSrc:win==null?"run the backtest":"backtest, unseen data",kind,open,skipWhy:z.why,zz:z,
+      rank:({signal:3,weak:1,wait:1,closed:0}[kind])*1000+met*10+(win?win*10:0)};
+  }
   if(!s.d||!s.d.mix)return {p,s,kind:"busy",rank:-1};
   const d=s.d,v=s.val,parts=d.mix.slice(),open=s.fresh&&!s.stale&&now<=s.closeT+WIN[S.exp]*1000;
   let W=0,T=0;parts.forEach(q=>{W+=q.w;T+=q.w*q.v;});
@@ -1195,12 +1343,16 @@ function fpLine(x){
   const list=f.reps.length?`<br>${f.reps.map(q=>`${q.dir>0?"▲":"▼"} ${esc(q.src.replace("OTC pattern: ",""))} (${pct(q.wr)} unseen)`).join("<br>")}`:"";
   return `<div class="st" style="margin-top:8px;background:#2a1d12;color:#fdba74">${head}${list}</div>`;
 }
+const sideLbl=sd=>S.mkt==="zz"?(sd==="CALL"?"HIGHER":"LOWER"):sd;   // the ZigZag strategy speaks IQ Option's HIGHER / LOWER
+function zzLine(x){const z=x.zz;if(!z)return "";
+  const txt=!z.ok?(z.why||"indicator data incomplete"):z.side?`${z.side==="CALL"?"HIGHER":"LOWER"} · all 5 conditions confirmed on the closed candle`:`WAIT · ${Math.max(z.upN,z.dnN)}/5 ${z.upN>=z.dnN?"HIGHER":"LOWER"} conditions`;
+  return `<div class="st" style="margin-top:8px">ZigZag strategy: <b>${txt}</b> · suggested expiry ${S.exp} min · candle ${uM(x.s.t)}-${uM(x.s.closeT)} · entry ${fpx(x.p,z.close)}</div>`;}
 function cardHtml(x,idx){
   const rk=`<div class="rk ${["g","s","b"][idx]||""}">${idx+1}</div>`;
   if(x.kind==="init"||(x.kind==="busy"))return `<div class="r1">${rk}<div><div class="pn">${x.p}</div><div class="pp">${x.s&&x.s.busy?esc(x.s.busy):"Waiting..."}</div></div><span class="pill wait">…</span></div><div class="sk scan"></div><div class="sk scan" style="width:70%"></div>`;
   if(x.kind==="err")return `<div class="r1">${rk}<div><div class="pn">${x.p}</div><div class="pp" style="color:#e9a36a">${esc(x.s.err)}</div></div><span class="pill wait">ERROR</span></div>`;
   const sc=x.side.toLowerCase(),arrow=x.dir>0?"▲":"▼";
-  const pill=x.kind==="signal"?`<span class="pill ${sc}">${x.side} ${arrow}</span>`:x.kind==="lean"?`<span class="pill lean ${sc}">${x.side}? ${arrow}</span>`
+  const pill=x.kind==="signal"?`<span class="pill ${sc}">${sideLbl(x.side)} ${arrow}</span>`:x.kind==="lean"?`<span class="pill lean ${sc}">${x.side}? ${arrow}</span>`
     :`<span class="pill wait">${{off:x.d.off==="OFF-HOURS"?"OFF-HOURS":"VOLATILE",closed:"CLOSED",conflict:"CONFLICT",weak:"SKIP",wait:"WAIT"}[x.kind]}</span>`;
   const until=x.s.closeT+WIN[S.exp]*1000,exp=x.s.closeT+S.exp*60000;
   const st=x.kind==="signal"?`<div class="st ok">✅ VALIDATED ${x.d.tier} · enter now · <b data-until="${until}">${mmss(Math.max(0,Math.ceil((until-Date.now())/1000)))}</b> left · expiry ${uM(exp)} UAE</div>`
@@ -1216,7 +1368,7 @@ function cardHtml(x,idx){
    <div class="mt"><div><div class="lb">Confidence <b>${x.conf}%</b></div><div class="bar"><i data-s="${(x.conf/100).toFixed(3)}"></i></div></div>
      <div><div class="lb">Win analytics <b>${x.win?pct(x.win):"–"}</b></div><div class="bar w"><i data-s="${x.win?Math.max(0,(x.win-0.4)/0.35).toFixed(3):0}"></i></div></div></div>
    <div class="pp" style="margin-top:3px">${x.win?x.winSrc:"not proven on this pair yet"}</div>
-   <div class="bd">${bars}</div>${fpLine(x)}${st}${detailsHtml(x)}`;
+   <div class="bd">${bars}</div>${fpLine(x)}${st}${S.mkt==="zz"?zzLine(x):detailsHtml(x)}`;
 }
 const cards={},lastSide={};
 const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -1245,6 +1397,7 @@ function renderPairs(){
     if(Math.abs(dy)>2)el.animate([{transform:`translateY(${dy}px)`},{transform:"none"}],{duration:600,easing:"cubic-bezier(.2,.8,.2,1)"});});
 }
 function reasonsFor(x){const r=[];
+  if(S.mkt==="zz"){x.parts.forEach(q=>{if(q.v===x.dir)r.push(q.k+" "+q.note);});return r;}
   x.d.ro.pats.forEach(q=>{if(q[1]===x.dir)r.push(q[0]);});x.d.ro.hp.forEach(q=>{if(q[1]===x.dir)r.push("15m "+q[0]);});
   x.d.ro.items.forEach(q=>{if(q.dir===x.dir)r.push(q.k+" "+q.txt);});return r;}
 let heroKey="";
@@ -1346,7 +1499,7 @@ function bannerHtml(){
     b.className=c.side.toLowerCase()+(ok?"":" unv");
     b.innerHTML=`<div class="pop"><span class="hrank">#${idx+1} ${ok?"BEST SIGNAL":"BEST LEAN · DEMO ONLY"}</span>
      <div class="hpair">${c.p}</div>
-     <div class="hdir"><span class="arw">${c.dir>0?"▲":"▼"}</span>${c.side}</div>
+     <div class="hdir"><span class="arw">${c.dir>0?"▲":"▼"}</span>${sideLbl(c.side)}</div>
      <div class="hstats"><div class="hstat"><b>${c.conf}%</b><span>confidence</span></div>
        <div class="ring"><svg width="74" height="74"><circle class="bg" cx="37" cy="37" r="31"/><circle class="fg" cx="37" cy="37" r="31" stroke-dasharray="194.8" stroke-dashoffset="0"/></svg><div data-left="1">0:00</div></div>
        <div class="hstat"><b>${c.win?pct(c.win):"–"}</b><span>win analytics</span></div></div>
@@ -1408,11 +1561,13 @@ function logHtml(){
   $("log").innerHTML=rows.length?rows.map(x=>`<div class="lg"><div>${uM(x.closeT)} | ${x.pair} <b class="${x.side.toLowerCase()}t">${x.side}</b> | ${x.exp}m | ${x.validated?"validated "+(x.tier||""):"demo"} | exp ${uM(x.expiryAt)}</div>
    <div>${x.res?`<span class="res ${x.res==="D"?"":x.res}" data-flip="${x.id}" title="tap to correct">${x.res==="W"?"WIN":x.res==="L"?"LOSS":"DRAW"}${x.auto?" · auto":""}</span>`:x.entry!=null&&Date.now()<x.expiryAt+3*TF()?`<span class="res" style="background:#27324a">waiting · ${uM(x.expiryAt)}</span>`:`<button data-id="${x.id}" data-r="W" class="mini w">Win</button><button data-id="${x.id}" data-r="L" class="mini l">Loss</button>`}</div></div>`).join(""):"No trades logged yet.";
 }
+$("zzpanel").onchange=e=>{const t=e.target.closest("[data-zz]");if(!t)return;S.zz[t.dataset.zz]=+t.value;save();resetAll();ZZS.bt=null;render();refreshNow();};
+$("zzpanel").onclick=e=>{if(e.target.closest("[data-zzbt]"))zzRunBacktest();};
 function render(){
   renderPairs();
   $("credit").textContent="Candles from IQ Option (Termux server). No daily limits.";
   document.querySelectorAll("#seg button").forEach(b=>b.classList.toggle("on",+b.dataset.e===S.exp));
-  bannerHtml();logHtml();renderAgents();
+  bannerHtml();logHtml();renderAgents();if(S.mkt==="zz")renderZZ();
 }
 function tick(){
   const tf=TF(),now=Date.now(),nxt=Math.ceil(now/tf)*tf,left=Math.ceil((nxt-now)/1000);
@@ -1452,6 +1607,7 @@ $("start").onclick=start;$("bestBtn").onclick=findBest;$("stop").onclick=stop;$(
 function drawSeg(){$("seg").innerHTML=EXS.map(e=>`<button data-e="${e}">${e} min</button>`).join("");
   document.querySelectorAll("#seg button").forEach(b=>b.onclick=()=>{S.exp=+b.dataset.e;save();resetAll();setChart();render();refreshNow();PatternAgent.res=null;});
   document.querySelectorAll("#mkt button").forEach(b=>b.classList.toggle("on",b.dataset.m===S.mkt));
+  $("bestBtn").style.display=S.mkt==="zz"?"none":"";renderZZ();
   $("bestBtn").textContent=`Find best expiry (tests ${EXS.join(", ")} min on all pairs)`;}
 document.querySelectorAll("#mkt button").forEach(b=>b.onclick=()=>{if(b.dataset.m===S.mkt)return;
   S["pairs_"+S.mkt]=S.pairs.slice();S["exp_"+S.mkt]=S.exp;S.mkt=b.dataset.m;S.pairs=(S["pairs_"+S.mkt]||[]).slice();S.exp=S["exp_"+S.mkt]||0;

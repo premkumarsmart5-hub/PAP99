@@ -93,10 +93,12 @@ vm.runInThisContext(`
     AnalystAgent.open=function(pair,side,closeT,entry,stats){
       const had=this.paper.length;open0(pair,side,closeT,entry,stats);if(this.paper.length===had)return;__hour.signals++;
       const v=verdict(pair),exp=closeT+S.exp*60000,until=closeT+WIN[S.exp]*1000,call=side==="CALL";
-      __notify((call?"🟢 CALL ▲ ":"🔴 PUT ▼ ")+pair+" · "+S.exp+" min",
+      const zzm=S.mkt==="zz",zv=zzm&&state[pair]&&state[pair].zz;
+      __notify((zzm?(call?"🟢 HIGHER ▲ ":"🔴 LOWER ▼ "):(call?"🟢 CALL ▲ ":"🔴 PUT ▼ "))+pair+" · "+S.exp+" min"+(zzm?" · ZigZag strategy":""),
         "Enter now on IQ Option: tap "+(call?"HIGHER":"LOWER")+", expiry "+uM(exp)+" UAE (enter before "+uS(until)+")\\n"+
-        "Confidence "+v.conf+"% · win analytics "+(v.win?pct(v.win):"-")+" · quality "+(v.d&&v.d.tier||"-")+"\\n"+
-        "Entry price "+fmtP(pair,entry)+" · "+(v.d&&v.d.srcs||[]).slice(0,3).join(" + "),
+        (zv?"5/5 conditions · RSI "+zv.rsi.toFixed(1)+" · SMA "+fmtP(pair,zv.sma)+" · Supertrend "+(zv.st>0?"bullish":"bearish")+" · ZigZag "+(zv.zz>0?"up":"down")+" · backtest "+(v.win?pct(v.win):"not run")+"\\n":
+        "Confidence "+v.conf+"% · win analytics "+(v.win?pct(v.win):"-")+" · quality "+(v.d&&v.d.tier||"-")+"\\n")+
+        "Entry price "+fmtP(pair,entry)+(zzm?"":" · "+(v.d&&v.d.srcs||[]).slice(0,3).join(" + ")),
         {alert:true,color:call?"00ff00":"ff0000",id:7000+(closeT/60000)%1000});
     };
     // 2) WIN / LOSS at expiry from the real candle close
@@ -105,7 +107,8 @@ vm.runInThisContext(`
       const open=this.paper.filter(x=>!x.res);res0(pair,cs,tf);
       for(const x of open){if(!x.res||x.res==="X")continue;if(x.res==="W")__hour.wins++;else if(x.res==="L")__hour.losses++;
         const r=this.record(x.exp),win=x.res==="W";
-        __notify((win?"✅ WIN ":x.res==="L"?"❌ LOSS ":"➖ DRAW ")+x.pair+" "+x.side+" · "+x.exp+" min",
+        const sideTxt=x.mode==="zz"?(x.side==="CALL"?"HIGHER":"LOWER"):x.side;
+        __notify((win?"✅ WIN ":x.res==="L"?"❌ LOSS ":"➖ DRAW ")+x.pair+" "+sideTxt+" · "+x.exp+" min"+(x.mode==="zz"?" · ZigZag strategy":""),
           "Entry "+fmtP(x.pair,x.entry)+" at "+uM(x.closeT)+" → expiry "+fmtP(x.pair,x.exit)+" at "+uM(x.expiryAt)+" UAE\\n"+
           "Live record "+x.exp+" min: "+(r.n?r.w+"/"+r.n+" wins ("+Math.round(100*r.w/r.n)+"%)":"-"),
           {alert:false,id:8000+(x.closeT/60000)%1000});}
@@ -118,14 +121,15 @@ vm.runInThisContext(`
         const sp=(v.rules||[]).filter(r=>r.pass&&!AnalystAgent.suspended(p,S.exp,r.name,r.wr)).length,pp=(v.pats||[]).filter(q=>q.pass&&!AnalystAgent.suspended(p,S.exp,q.name,q.wr)).length;
         strat+=sp;pats+=pp;if(v.edge)ai++;if(sp||pp||v.edge)tops.push(p+": "+(sp+pp+(v.edge?1:0)));}
       const fp=PatternAgent.res&&PatternAgent.res.k===KC[S.exp]?PatternAgent.res.rules.length:null,r=AnalystAgent.record(S.exp);
-      return {mkt:MKTS[S.mkt].name,exp:S.exp,pairs:S.pairs.length,strat,pats,ai,fp,tops,rec:r,closed:marketClosed()};
+      return {mkt:MKTS[S.mkt].name+(S.mkt==="zz"?" (ZigZag "+S.zz.dev+"%)":""),zz:S.mkt==="zz",exp:S.exp,pairs:S.pairs.length,strat,pats,ai,fp,tops,rec:r,closed:marketClosed()};
     };
     // 3) agent log to the Termux screen
     const alog0=alog;globalThis.alog=function(a,m){alog0(a,m);__log(a+": "+m);};
     // 4) follow the app's settings (market, pairs, expiry, payout, filters)
     globalThis.__applySettings=function(v){
       if(!v||typeof v!=="object")return false;let ch=false;
-      if((v.mkt==="fx"||v.mkt==="otc")&&v.mkt!==S.mkt){S.mkt=v.mkt;S.pairs=[];ch=true;}
+      if((v.mkt==="fx"||v.mkt==="otc"||v.mkt==="zz")&&v.mkt!==S.mkt){S.mkt=v.mkt;S.pairs=[];ch=true;}
+      if(v.zz&&typeof v.zz==="object"){for(const k of ["dev","cool","maxDay"])if(typeof v.zz[k]==="number"&&v.zz[k]!==S.zz[k]){S.zz[k]=v.zz[k];ch=true;}}
       applyMarket();
       if(Array.isArray(v.pairs)){const p=v.pairs.filter(x=>ALL.includes(x));if(p.length&&p.join()!==S.pairs.join()){S.pairs=p;ch=true;}}
       if(v.exp&&TFMIN[v.exp]&&v.exp!==S.exp){S.exp=v.exp;ch=true;}
@@ -158,7 +162,7 @@ async function syncSettings(first) {
       const st = vm.runInThisContext("__status()"); let conn = "?";
       try { conn = (await (await realFetch(BASE + "api/status")).json()).status; } catch (e) { conn = "server not answering"; }
       const h = g.__hour, res = h.wins + h.losses ? `${h.wins} win / ${h.losses} loss` : "no results";
-      const why = st.closed ? "market closed (weekend)" : h.signals ? "" : (st.strat + st.pats + st.ai + (st.fp || 0)) ? "proven sources exist, but no setup passed every check" : "nothing beats break-even right now, so it is staying out";
+      const why = st.closed ? "market closed (weekend)" : h.signals ? "" : st.zz ? "no candle met all 5 ZigZag-strategy conditions (or a cooldown/daily limit applied)" : (st.strat + st.pats + st.ai + (st.fp || 0)) ? "proven sources exist, but no setup passed every check" : "nothing beats break-even right now, so it is staying out";
       notify(`📊 Premamulu hourly status · ${h.signals} signal${h.signals === 1 ? "" : "s"}`,
         `${st.mkt} · ${st.pairs} pairs · ${st.exp} min · last hour: ${h.candles} candles checked, ${h.signals} signals, ${res}\n` +
         `Proven now: ${st.strat} strategies, ${st.pats} candle patterns, AI on ${st.ai} pair(s), fingerprint ${st.fp == null ? "scanning" : st.fp + " pattern(s)"}${st.tops.length ? " (" + st.tops.join(", ") + ")" : ""}\n` +

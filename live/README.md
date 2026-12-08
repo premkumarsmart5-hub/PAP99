@@ -149,3 +149,38 @@ Premamulu Live therefore downloads **20,000 candles per pair** from IQ Option:
 * Pure random data still produced **0 false signals** in 15 runs.
 
 The first download takes about 20 requests per pair, so give it a minute or two. Training runs in the background, at roughly 15 seconds per pair on a phone.
+
+## ZigZag strategy mode (third button)
+The **ZigZag strategy** button switches the app, and the background watcher, to a single rule-based strategy on **closed 1-minute candles**:
+
+| | HIGHER | LOWER |
+|---|---|---|
+| ZigZag (deviation %, confirmed swing) | upward | downward |
+| Supertrend (ATR 10, multiplier 3) | bullish (green) | bearish (red) |
+| Close vs SMA 14 | above | below |
+| RSI 14 | above 50 | below 50 |
+| Latest candle | bullish | bearish |
+
+**How signals work:**
+* A signal needs **all 5** conditions. Otherwise the card shows **WAIT** with the score (for example "3/5").
+* Each card shows the pair, the direction, the candle time, the entry price, RSI, SMA, the Supertrend and ZigZag directions, the suggested expiry (2 min by default, 3 min available) and a confidence score (conditions met out of 5).
+
+**Settings and risk rules:**
+* ZigZag deviation, cooldown between signals on a pair, and a maximum number of signals per day.
+* No duplicate signal on the same candle, and no signal while indicator data is incomplete.
+* No martingale. Signals are never guaranteed.
+* **Daily report:** today's signals, wins, losses, win rate, loss rate and P/L (results are checked automatically at expiry).
+
+**No look-ahead or repainting:** every value uses only candles up to the signal candle. The ZigZag direction changes only when a swing is confirmed by the deviation, and is never revised afterwards. This was tested: values at a past candle are identical whether computed with the full history or only with candles up to that candle.
+
+**5% deviation:** on 1-minute forex a 5% ZigZag almost never confirms a swing. In tests on realistic 1-minute EUR/USD it confirmed 0 swings in 14 days, so it gives no signals. The app explains this on the card. **Use the backtest to compare deviations** (5% down to 0.05%).
+
+**Backtest** (button in the ZigZag panel), on about 20,000 closed 1-minute candles per pair:
+* totals: trades, wins, losses, win %, longest losing run and P/L, in units with the real payout;
+* **in-sample (older 70%) vs out-of-sample (newest 30%)**, with a PROVEN / NOT proven verdict (99.5% worst-case bound above break-even);
+* results by pair and by session (UTC);
+* a deviation comparison.
+
+It uses the same cooldown and daily limit as live trading. The by-pair and by-session breakdowns count every signal before the daily limit.
+
+**TradingView version:** `tradingview/IQ_ZigZag_Supertrend_1m.pine` draws HIGHER/LOWER arrows, has alerts and configurable inputs, uses the same non-repainting ZigZag, and shows an on-chart table of past results (win rate, break-even, longest losing run, P/L).

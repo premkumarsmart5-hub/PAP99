@@ -1,0 +1,139 @@
+//@version=5
+// =====================================================================================
+// IQ Option 1-minute ZigZag + Supertrend + SMA + RSI signals (2-3 minute expiry)
+//
+// HIGHER when, on the CLOSED candle:  confirmed ZigZag swing is up, Supertrend is green,
+//   close > SMA, RSI > 50 and the candle is bullish.
+// LOWER  when all five are bearish.  Otherwise: WAIT (no arrow).
+//
+// No repainting: the ZigZag direction changes only when a swing is CONFIRMED by the
+// deviation and is never revised afterwards; every signal is evaluated on a closed bar.
+// The table shows how past arrows on THIS chart performed at the chosen expiry.
+// Signals are never guaranteed. No martingale. This indicator does not place trades.
+// =====================================================================================
+indicator("IQ ZigZag + Supertrend 1m", shorttitle="IQ ZZ-ST", overlay=true, max_labels_count=500)
+
+// ---------- inputs ----------
+grpI = "Indicators"
+zzDev    = input.float(5.0, "ZigZag deviation %", minval=0.01, step=0.01, group=grpI, tooltip="5% rarely confirms a swing on 1-minute forex; 0.05-0.2% is typical. Compare in the backtest table.")
+smaLen   = input.int(14, "SMA length", minval=1, group=grpI)
+stAtr    = input.int(10, "Supertrend ATR period", minval=1, group=grpI)
+stMult   = input.float(3.0, "Supertrend multiplier", minval=0.1, step=0.1, group=grpI)
+rsiLen   = input.int(14, "RSI length", minval=1, group=grpI)
+grpR = "Trade & risk"
+expiryMin = input.int(2, "Expiry (minutes)", options=[2, 3], group=grpR)
+coolMin   = input.int(3, "Cooldown between signals (minutes)", minval=0, group=grpR)
+maxDay    = input.int(20, "Max signals per day", minval=1, group=grpR)
+payoutPct = input.int(85, "Payout %", minval=50, maxval=100, group=grpR)
+showLbl   = input.bool(true, "Show labels with values", group=grpR)
+
+// ---------- indicators ----------
+sma = ta.sma(close, smaLen)
+rsi = ta.rsi(close, rsiLen)
+[stLine, stDirRaw] = ta.supertrend(stMult, stAtr)
+stBull = stDirRaw < 0          // in Pine, direction < 0 means an up trend (green)
+stBear = stDirRaw > 0
+
+// ---------- non-repainting ZigZag direction ----------
+// zzDir: 1 = upward leg (a swing low was confirmed), -1 = downward leg (a swing high was confirmed), 0 = none yet
+var int   zzDir = 0
+var float zzHi  = na
+var float zzLo  = na
+if na(zzHi)
+    zzHi := high
+    zzLo := low
+if zzDir >= 0 and high > zzHi
+    zzHi := high
+if zzDir <= 0 and low < zzLo
+    zzLo := low
+dev = zzDev / 100.0
+if zzDir >= 0 and low <= zzHi * (1 - dev)
+    zzDir := -1
+    zzLo := low
+else if zzDir <= 0 and high >= zzLo * (1 + dev)
+    zzDir := 1
+    zzHi := high
+
+// ---------- conditions (closed bar only) ----------
+dataOk = not na(sma) and not na(rsi) and not na(stDirRaw) and zzDir != 0
+upN = (zzDir == 1 ? 1 : 0) + (stBull ? 1 : 0) + (close > sma ? 1 : 0) + (rsi > 50 ? 1 : 0) + (close > open ? 1 : 0)
+dnN = (zzDir == -1 ? 1 : 0) + (stBear ? 1 : 0) + (close < sma ? 1 : 0) + (rsi < 50 ? 1 : 0) + (close < open ? 1 : 0)
+
+// ---------- risk rules: one signal per bar, cooldown, daily limit ----------
+var int lastSigTime = na
+var int dayCount = 0
+newDay = ta.change(time("D")) != 0
+if newDay
+    dayCount := 0
+coolOk = na(lastSigTime) or (time - lastSigTime) >= coolMin * 60000
+canSig = barstate.isconfirmed and dataOk and coolOk and dayCount < maxDay
+higher = canSig and upN == 5
+lower  = canSig and not higher and dnN == 5
+if higher or lower
+    lastSigTime := time
+    dayCount += 1
+
+// ---------- plots ----------
+plot(sma, "SMA", color=color.new(color.yellow, 20))
+plot(stLine, "Supertrend", color=stBull ? color.new(color.lime, 0) : color.new(color.red, 0), linewidth=2)
+plotshape(higher, "HIGHER", shape.triangleup, location.belowbar, color.new(color.lime, 0), size=size.small)
+plotshape(lower, "LOWER", shape.triangledown, location.abovebar, color.new(color.red, 0), size=size.small)
+tfMin = timeframe.in_seconds() / 60.0
+barsAhead = math.max(1, math.round(expiryMin / tfMin))
+expT = time_close + expiryMin * 60000
+if showLbl and higher
+    label.new(bar_index, low, "HIGHER " + str.tostring(expiryMin) + "m\nRSI " + str.tostring(rsi, "#.0") + "\nexp " + str.format_time(expT, "HH:mm"), style=label.style_label_up, color=color.new(color.green, 0), textcolor=color.white, size=size.small)
+if showLbl and lower
+    label.new(bar_index, high, "LOWER " + str.tostring(expiryMin) + "m\nRSI " + str.tostring(rsi, "#.0") + "\nexp " + str.format_time(expT, "HH:mm"), style=label.style_label_down, color=color.new(color.red, 0), textcolor=color.white, size=size.small)
+
+// ---------- on-chart backtest of past arrows (entry = signal close, result = close barsAhead later) ----------
+var sigBar = array.new_int()
+var sigDir = array.new_int()
+var sigPx  = array.new_float()
+var int wins = 0
+var int losses = 0
+var int lossRun = 0
+var int maxLossRun = 0
+if higher or lower
+    array.push(sigBar, bar_index)
+    array.push(sigDir, higher ? 1 : -1)
+    array.push(sigPx, close)
+while array.size(sigBar) > 0 and bar_index - array.get(sigBar, 0) >= barsAhead
+    d = array.shift(sigDir)
+    px = array.shift(sigPx)
+    array.shift(sigBar)
+    if close != px
+        if (d == 1 and close > px) or (d == -1 and close < px)
+            wins += 1
+            lossRun := 0
+        else
+            losses += 1
+            lossRun += 1
+            maxLossRun := math.max(maxLossRun, lossRun)
+
+total = wins + losses
+be = 100.0 / (1 + payoutPct / 100.0)
+wr = total > 0 ? 100.0 * wins / total : na
+pl = wins * payoutPct / 100.0 - losses
+var table tb = table.new(position.top_right, 2, 7, bgcolor=color.new(color.black, 20), border_width=1)
+if barstate.islast
+    table.cell(tb, 0, 0, "Signal now", text_color=color.white)
+    table.cell(tb, 1, 0, not dataOk ? "WAIT (data incomplete)" : upN == 5 ? "HIGHER" : dnN == 5 ? "LOWER" : "WAIT " + str.tostring(math.max(upN, dnN)) + "/5", text_color=color.white)
+    table.cell(tb, 0, 1, "Trades", text_color=color.white)
+    table.cell(tb, 1, 1, str.tostring(total), text_color=color.white)
+    table.cell(tb, 0, 2, "Win / loss", text_color=color.white)
+    table.cell(tb, 1, 2, str.tostring(wins) + " / " + str.tostring(losses), text_color=color.white)
+    table.cell(tb, 0, 3, "Win rate", text_color=color.white)
+    table.cell(tb, 1, 3, na(wr) ? "-" : str.tostring(wr, "#.0") + "%", text_color=na(wr) ? color.white : wr > be ? color.lime : color.red)
+    table.cell(tb, 0, 4, "Break-even", text_color=color.white)
+    table.cell(tb, 1, 4, str.tostring(be, "#.0") + "%", text_color=color.white)
+    table.cell(tb, 0, 5, "Max losses in a row", text_color=color.white)
+    table.cell(tb, 1, 5, str.tostring(maxLossRun), text_color=color.white)
+    table.cell(tb, 0, 6, "P/L (1 unit/trade)", text_color=color.white)
+    table.cell(tb, 1, 6, str.tostring(pl, "#.0"), text_color=pl >= 0 ? color.lime : color.red)
+
+if timeframe.in_seconds() != 60
+    runtime.error("Use a 1-minute chart for this strategy.")
+
+alertcondition(higher, "HIGHER signal", "HIGHER on {{ticker}} - all 5 conditions confirmed on the closed 1m candle")
+alertcondition(lower, "LOWER signal", "LOWER on {{ticker}} - all 5 conditions confirmed on the closed 1m candle")

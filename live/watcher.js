@@ -20,6 +20,9 @@ const log = (...a) => console.log(new Date().toTimeString().slice(0, 8), "[watch
 /* ---------- phone notifications (termux-notification), printed when not available ---------- */
 let notifyId = 100;
 function notify(title, content, opts = {}) {
+  // the app's notification switch: when OFF, analysis and learning continue but nothing pops up
+  let on = true; try { on = vm.runInThisContext("S.notify!==false"); } catch (e) {}
+  if (!on && !opts.force) { log("(notifications OFF) " + title); return; }
   log("NOTIFY:", title, "|", content.replace(/\n/g, " | "));
   const args = ["--id", String(opts.id || ++notifyId), "--title", title, "--content", content,
     "--priority", "high", "--group", "premamulu", "--action", `termux-open-url http://localhost:${PORT}`,
@@ -128,7 +131,7 @@ vm.runInThisContext(`
     // 3b) count every newly analysed candle for the hourly status
     const pp0=processPair,lastT={};globalThis.processPair=async function(p){const r=await pp0(p);__lastCycle=Date.now();const s=state[p];if(s&&s.t&&s.t!==lastT[p]){lastT[p]=s.t;__hour.candles++;}return r;};
     globalThis.__heart=function(){const zz=S.mkt==="zz",today=zz?zzTrades(zzToday()).length:AnalystAgent.paper.filter(q=>q.mode===S.mkt&&new Date(q.closeT+4*3600e3).toISOString().slice(0,10)===new Date(Date.now()+4*3600e3).toISOString().slice(0,10)).length;
-      return {at:Date.now(),last:__lastCycle||null,mkt:S.mkt,exp:S.exp,pairs:S.pairs.length,today,maxDay:zz?S.zz.maxDay:null,limit:zz&&today>=S.zz.maxDay,dev:zz?S.zz.dev:null,sma:zz?(S.zz.sma||14):null,cool:zz?S.zz.cool:null};};
+      return {at:Date.now(),last:__lastCycle||null,notify:S.notify!==false,mkt:S.mkt,exp:S.exp,pairs:S.pairs.length,today,maxDay:zz?S.zz.maxDay:null,limit:zz&&today>=S.zz.maxDay,dev:zz?S.zz.dev:null,sma:zz?(S.zz.sma||14):null,cool:zz?S.zz.cool:null};};
     globalThis.__status=function(){
       let strat=0,pats=0,ai=0;const tops=[];
       for(const p of S.pairs){const s=state[p];if(!s||!s.val)continue;const v=s.val;
@@ -149,6 +152,7 @@ vm.runInThisContext(`
       if(v.exp&&TFMIN[v.exp]&&v.exp!==S.exp){S.exp=v.exp;ch=true;}
       if(v.payout&&v.payout!==S.payout){S.payout=v.payout;ch=true;}
       for(const k of ["strict","mtf"])if(typeof v[k]==="boolean"&&v[k]!==S[k]){S[k]=v[k];ch=true;}
+      if(typeof v.notify==="boolean"&&v.notify!==S.notify){S.notify=v.notify;__log("notifications turned "+(v.notify?"ON":"OFF")+" from the app");}
       if(ch){applyMarket();resetAll();PatternAgent.res=null;}
       S.auto=true;return ch;
     };

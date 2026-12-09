@@ -432,7 +432,7 @@ def make_handler(store):
                 return self._json({"status": "error", "message": "bad settings"}, 400)
             if u.path == "/api/heartbeat":
                 HEART.clear()
-                HEART.update({k: v[k] for k in ("at", "last", "mkt", "exp", "pairs", "today", "maxDay", "limit", "dev", "sma", "cool")
+                HEART.update({k: v[k] for k in ("at", "last", "mkt", "exp", "pairs", "today", "maxDay", "limit", "dev", "sma", "cool", "notify")
                               if k in v and isinstance(v[k], (str, int, float, bool, type(None)))})
                 return self._json({"status": "ok"})
             if u.path == "/api/test-notify":

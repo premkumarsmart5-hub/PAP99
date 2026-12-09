@@ -186,7 +186,7 @@ It uses the same cooldown and daily limit as live trading. The by-pair and by-se
 **TradingView version:** `tradingview/IQ_ZigZag_Supertrend_1m.pine` draws HIGHER/LOWER arrows, has alerts and configurable inputs, uses the same non-repainting ZigZag, and shows an on-chart table of past results (win rate, break-even, longest losing run, P/L).
 
 ### Finding the best ZigZag settings
-"Find best settings" tests **210 combinations** (ZigZag deviation × SMA length × cooldown) on your ticked pairs.
+"Find best settings" tests **49 combinations** (ZigZag deviation × cooldown; SMA stays 14 as in the strategy) on your ticked pairs.
 * **How it ranks them:** by profit on the **older 70%** of the history.
 * **The honest check:** each setting's result on the **newest 30%**, which the ranking never saw. Only settings that beat break-even there at 99.5% confidence are marked **PROVEN**. On random data, the in-sample "best" setting often wins 60%+ and then fails on unseen data, so trust the out-of-sample column, not the in-sample one.
 * **Applying a setting:** "Use" applies that row's settings to the app and to the background watcher.
@@ -194,3 +194,13 @@ It uses the same cooldown and daily limit as live trading. The by-pair and by-se
 ### Notifications checklist
 * **"Signals sent as notifications"** shows whether the background watcher is running, what it is watching, its last check, and **today's signal count against the daily limit**. When the ZigZag daily limit is reached, it sends one **⏸ Daily limit reached** notification and then stops alerting until the next UAE day. Raise **Max/day** in the ZigZag panel if you want more.
 * **"Send a test notification"** checks that Android shows notifications. If nothing appears, go to Android settings → Apps → Termux:API → Notifications and allow them.
+
+### Notifications ON / OFF
+The **🔔 Notifications ON / 🔕 OFF** button under the expiry buttons controls the background alerts. When it is **OFF**:
+* the watcher keeps analysing and learning, but sends no notifications;
+* signals still appear in the app, including "Signals sent as notifications".
+
+Tap it again to turn the alerts back on. The watcher follows the switch within 30 seconds.
+
+### Result panels
+"Find best expiry", "Best settings search" and "Backtest" each have **Minimize** and **✕ Close** buttons. A minimized panel stays minimized while the screen refreshes.

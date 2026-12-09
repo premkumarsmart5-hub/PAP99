@@ -428,6 +428,9 @@ def make_handler(store):
                     raise ValueError
             except (ValueError, UnicodeDecodeError):
                 return self._json({"status": "error", "message": "bad settings"}, 400)
+            if u.path == "/api/signals" and v.get("clear") is True:   # "Clear list" in the app: only this list
+                SIGNALS.clear()
+                return self._json({"status": "ok"})
             if u.path == "/api/signals":   # the background watcher reports its signals and results here
                 sid = v.get("id")
                 if not isinstance(sid, str) or len(sid) > 80:
@@ -439,7 +442,8 @@ def make_handler(store):
                         x.update(keep)
                         break
                 else:
-                    SIGNALS.append(keep)
+                    if "pair" in keep:  # a late result for a signal that was cleared is ignored
+                        SIGNALS.append(keep)
                 del SIGNALS[:-200]
                 return self._json({"status": "ok"})
             cur = load_settings()

@@ -84,8 +84,9 @@ els.core = makeEl("core"); els.core.textContent = scripts[0];
 for (const [i, s] of scripts.entries()) vm.runInThisContext(s, { filename: `index.html#script${i}` });
 
 /* ---------- hooks: notifications for signals and results, settings from the app ---------- */
-g.__notify = notify; g.__log = log;
+g.__notify = notify; g.__log = log; g.__lastCycle = 0;
 // report signals and results to the server, so the app shows exactly what the notifications said
+g.__post2 = (path, o) => realFetch(BASE + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(o) }).catch(() => {});
 g.__post = o => realFetch(BASE + "api/signals", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(o) }).catch(() => {}); g.__hour = { candles: 0, signals: 0, wins: 0, losses: 0 };
 vm.runInThisContext(`
   (function(){
@@ -118,8 +119,16 @@ vm.runInThisContext(`
           {alert:false,id:8000+(x.closeT/60000)%1000});
         __post({id:x.pair+"|"+x.closeT+"|"+x.exp,res:x.res,exit:x.exit});}
     };
+    // 3a) ZigZag mode: say clearly (once a day) when the daily limit stops the alerts
+    if(typeof processZZ==="function"){const pz0=processZZ;let limDay="";globalThis.processZZ=function(pair,cs,tf,expected,mk){const r=pz0(pair,cs,tf,expected,mk);
+      const z=state[pair]&&state[pair].zz,day=zzToday();
+      if(z&&z.why&&z.why.indexOf("daily limit")===0&&limDay!==day){limDay=day;
+        __notify("⏸ Daily limit reached · ZigZag strategy","No more signal alerts today: "+S.zz.maxDay+" signals already sent (UAE day). Raise Max/day in the ZigZag panel to get more.",{id:96});}
+      __lastCycle=Date.now();return r;};}
     // 3b) count every newly analysed candle for the hourly status
-    const pp0=processPair,lastT={};globalThis.processPair=async function(p){const r=await pp0(p);const s=state[p];if(s&&s.t&&s.t!==lastT[p]){lastT[p]=s.t;__hour.candles++;}return r;};
+    const pp0=processPair,lastT={};globalThis.processPair=async function(p){const r=await pp0(p);__lastCycle=Date.now();const s=state[p];if(s&&s.t&&s.t!==lastT[p]){lastT[p]=s.t;__hour.candles++;}return r;};
+    globalThis.__heart=function(){const zz=S.mkt==="zz",today=zz?zzTrades(zzToday()).length:AnalystAgent.paper.filter(q=>q.mode===S.mkt&&new Date(q.closeT+4*3600e3).toISOString().slice(0,10)===new Date(Date.now()+4*3600e3).toISOString().slice(0,10)).length;
+      return {at:Date.now(),last:__lastCycle||null,mkt:S.mkt,exp:S.exp,pairs:S.pairs.length,today,maxDay:zz?S.zz.maxDay:null,limit:zz&&today>=S.zz.maxDay,dev:zz?S.zz.dev:null,sma:zz?(S.zz.sma||14):null,cool:zz?S.zz.cool:null};};
     globalThis.__status=function(){
       let strat=0,pats=0,ai=0;const tops=[];
       for(const p of S.pairs){const s=state[p];if(!s||!s.val)continue;const v=s.val;
@@ -134,7 +143,7 @@ vm.runInThisContext(`
     globalThis.__applySettings=function(v){
       if(!v||typeof v!=="object")return false;let ch=false;
       if((v.mkt==="fx"||v.mkt==="otc"||v.mkt==="zz")&&v.mkt!==S.mkt){S.mkt=v.mkt;S.pairs=[];ch=true;}
-      if(v.zz&&typeof v.zz==="object"){for(const k of ["dev","cool","maxDay"])if(typeof v.zz[k]==="number"&&v.zz[k]!==S.zz[k]){S.zz[k]=v.zz[k];ch=true;}}
+      if(v.zz&&typeof v.zz==="object"){for(const k of ["dev","cool","maxDay","sma"])if(typeof v.zz[k]==="number"&&v.zz[k]!==S.zz[k]){S.zz[k]=v.zz[k];ch=true;}}
       applyMarket();
       if(Array.isArray(v.pairs)){const p=v.pairs.filter(x=>ALL.includes(x));if(p.length&&p.join()!==S.pairs.join()){S.pairs=p;ch=true;}}
       if(v.exp&&TFMIN[v.exp]&&v.exp!==S.exp){S.exp=v.exp;ch=true;}
@@ -161,6 +170,9 @@ async function syncSettings(first) {
   vm.runInThisContext("S.auto=true;getWorker();refreshNow();");
   notify("Premamulu Live is watching", "Background analysis is running. You will get a notification for every approved signal and its WIN/LOSS result.", { id: 99 });
   setInterval(async () => { if (await syncSettings(false)) vm.runInThisContext("refreshNow();"); }, 30000);
+  // heartbeat: lets the app show that background alerts are alive, what they watch and today's count
+  const beat = () => { try { g.__post2("api/heartbeat", vm.runInThisContext("__heart()")); } catch (e) {} };
+  setTimeout(beat, 5000); setInterval(beat, 30000);
   // hourly status notification so you know it is working even when there are no signals
   setInterval(async () => {
     try {

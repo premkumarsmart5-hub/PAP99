@@ -305,6 +305,7 @@ class Store:
 SETTINGS_FILE = os.path.join(HERE, "settings.json")
 WATCH = {"proc": None, "port": None}
 SIGNALS = []  # signals the background watcher sent as notifications (shown in the app)
+HEART = {}    # the background watcher's latest heartbeat (what it is watching, today's count, daily limit)
 
 
 def load_settings():
@@ -333,7 +334,7 @@ def clean_settings(v):
     z = v.get("zz")
     if isinstance(z, dict):  # ZigZag strategy settings
         zz = {}
-        for k, lo, hi in (("dev", 0.01, 10), ("cool", 0, 120), ("maxDay", 1, 500)):
+        for k, lo, hi in (("dev", 0.01, 10), ("cool", 0, 120), ("maxDay", 1, 500), ("sma", 2, 200)):
             if isinstance(z.get(k), (int, float)) and lo <= z[k] <= hi:
                 zz[k] = z[k]
         if zz:
@@ -395,7 +396,8 @@ def make_handler(store):
                 p = WATCH["proc"]
                 return self._json({"status": getattr(store.client, "status", "?"), "pairs": list(ASSETS),
                                    "watcher": bool(p and p.poll() is None),
-                                   "clock_offset": round(time.time() - store.client.server_now(), 1)})
+                                   "clock_offset": round(time.time() - store.client.server_now(), 1),
+                                   "heartbeat": HEART or None})
             if u.path == "/api/signals":
                 return self._json({"status": "ok", "signals": SIGNALS[-50:]})
             if u.path == "/api/settings":
@@ -413,7 +415,7 @@ def make_handler(store):
             host = (self.headers.get("Host") or "").split(":")[0]
             origin = self.headers.get("Origin")
             # same phone only, JSON only (a web page elsewhere cannot send this), small bodies only
-            if host not in ("localhost", "127.0.0.1") or u.path not in ("/api/settings", "/api/signals"):
+            if host not in ("localhost", "127.0.0.1") or u.path not in ("/api/settings", "/api/signals", "/api/heartbeat", "/api/test-notify"):
                 return self._send(403, b"forbidden", "text/plain")
             if origin and urlparse(origin).hostname not in ("localhost", "127.0.0.1"):
                 return self._send(403, b"forbidden", "text/plain")
@@ -428,6 +430,20 @@ def make_handler(store):
                     raise ValueError
             except (ValueError, UnicodeDecodeError):
                 return self._json({"status": "error", "message": "bad settings"}, 400)
+            if u.path == "/api/heartbeat":
+                HEART.clear()
+                HEART.update({k: v[k] for k in ("at", "last", "mkt", "exp", "pairs", "today", "maxDay", "limit", "dev", "sma", "cool")
+                              if k in v and isinstance(v[k], (str, int, float, bool, type(None)))})
+                return self._json({"status": "ok"})
+            if u.path == "/api/test-notify":
+                import shutil
+                import subprocess
+                if not shutil.which("termux-notification"):
+                    return self._json({"status": "error", "message": "termux-notification is not installed. In Termux run: pkg install termux-api (and install the Termux:API app from F-Droid)."})
+                subprocess.Popen(["termux-notification", "--id", "97", "--title", "✅ Premamulu test notification",
+                                  "--content", "Notifications work. Signals and WIN/LOSS results will look like this.",
+                                  "--priority", "high", "--vibrate", "300,150,300", "--sound"])
+                return self._json({"status": "ok"})
             if u.path == "/api/signals" and v.get("clear") is True:   # "Clear list" in the app: only this list
                 SIGNALS.clear()
                 return self._json({"status": "ok"})

@@ -155,6 +155,8 @@ summary{cursor:pointer;font-weight:700;padding:8px 0}
   </details>
 
   <h2>Signals sent as notifications</h2>
+  <p class="note" id="bghead"></p>
+  <button id="bgtest" style="background:#0e7490">Send a test notification</button>
   <div id="bgsig"><p class="note">The background watcher's signals appear here with their results.</p></div>
   <button id="bgclear" style="background:#27324a">Clear this list</button>
   <h2>AI agents</h2>
@@ -797,6 +799,40 @@ function zzBacktest(series,P,R){
     oosByPair:Object.fromEntries(Object.entries(byPair).map(([k,v])=>[k,sum(v.filter(x=>x.t>cut))])),noSwing};
 }
 
+
+/* ZigZag strategy optimizer: every deviation x SMA length x cooldown combination is scored on the OLDER 70%
+   of the history (in-sample) and then checked on the NEWEST 30% it never saw (out-of-sample).
+   Choosing the best of many combinations on the same data always looks good, so only the out-of-sample
+   column tells whether a setting is likely to hold up. */
+function zzOptimize(series,R,grid){
+  grid=grid||{dev:[2,1,0.5,0.2,0.1,0.05,0.03],sma:[7,10,14,20,30,50],cool:[0,2,3,5,10]};
+  const pre=[];let tMin=Infinity,tMax=-Infinity;
+  for(const pair in series){const cs=series[pair];if(cs.length<300)continue;
+    const c=cs.map(x=>x.c),o=cs.map(x=>x.o),h=cs.map(x=>x.h),l=cs.map(x=>x.l),t=cs.map(x=>x.t);
+    pre.push({pair,c,o,t,n:cs.length,rsi:rsiArr(c,14),st:zzSupertrend(h,l,c,10,3),
+      sma:Object.fromEntries(grid.sma.map(m=>[m,smaArr(c,m)])),zz:Object.fromEntries(grid.dev.map(d=>[d,zzDirections(h,l,d/100)]))});
+    tMin=Math.min(tMin,t[0]);tMax=Math.max(tMax,t[t.length-1]);}
+  if(!pre.length)return {rows:[],be:1/(1+R.payout)};
+  const cut=tMin+(tMax-tMin)*0.7,be=1/(1+R.payout),k=R.k,step=k*R.tfMin*60000,rows=[];
+  const agg=a=>{let w=0,lo=0,run=0,mx=0;for(const x of a){if(x.res==="W"){w++;run=0;}else if(x.res==="L"){lo++;run++;if(run>mx)mx=run;}}const n=w+lo;
+    return {trades:a.length,wins:w,losses:lo,winPct:n?w/n:0,pl:w*R.payout-lo,low:wilsonLow(w,n,2.58),maxLossStreak:mx};};
+  for(const dev of grid.dev)for(const sm of grid.sma)for(const cool of grid.cool){
+    const tr=[],coolC=Math.max(k,Math.ceil(cool/R.tfMin));
+    for(const P of pre){const Z=P.zz[dev],M=P.sma[sm];let next=0;
+      for(let i=60;i+k<P.n;i++){if(i<next)continue;const z=Z[i],m=M[i];if(!z||isNaN(m))continue;
+        const c=P.c[i],o=P.o[i],r=P.rsi[i],st=P.st[i];
+        const up=z===1&&st===1&&c>m&&r>50&&c>o,dn=z===-1&&st===-1&&c<m&&r<50&&c<o;if(!up&&!dn)continue;
+        if(P.t[i+k]-P.t[i]!==step)continue;const ex=P.c[i+k];
+        tr.push({t:P.t[i],res:ex===c?"D":((ex>c)===up?"W":"L")});next=i+coolC;}}
+    tr.sort((a,b)=>a.t-b.t);const per={},kept=[];for(const x of tr){const d=Math.floor(x.t/86400000);if((per[d]||0)>=R.maxDay)continue;per[d]=(per[d]||0)+1;kept.push(x);}
+    const is=agg(kept.filter(x=>x.t<=cut)),oos=agg(kept.filter(x=>x.t>cut));
+    rows.push({dev,sma:sm,cool,is,oos,all:agg(kept),perDay:kept.length/Math.max(1,(tMax-tMin)/86400000),
+      proven:oos.wins+oos.losses>=40&&oos.low>be});}
+  // ranked by in-sample profit only (the honest way to choose); out-of-sample is the check
+  rows.sort((a,b)=>(b.is.wins+b.is.losses>=30)-(a.is.wins+a.is.losses>=30)||b.is.pl-a.is.pl);
+  return {rows,be,cut,days:(tMax-tMin)/86400000,pairs:pre.map(P=>P.pair)};
+}
+
 /* ---------- live analysis of the last closed candle ---------- */
 function readout(x,i){
   const items=[],add=(k,txt,dir)=>items.push({k,txt,dir});
@@ -874,7 +910,7 @@ try{const st=JSON.parse(localStorage.getItem("live_set")||"{}");if(st&&typeof st
 if(typeof S.key!=="string"||!KEY_RE.test(S.key))S.key="";if(!Array.isArray(S.pairs))S.pairs=[];
 S.exp=+S.exp;S.payout=[75,80,82,85,87,88,90,92,95].includes(+S.payout)?+S.payout:85;S.strict=S.strict!==false;S.auto=S.auto!==false;S.mtf=S.mtf!==false;
 if(!MKTS[S.mkt])S.mkt="fx";
-S.zz=Object.assign({dev:5,cool:3,maxDay:20},S.zz&&typeof S.zz==="object"?S.zz:{});
+S.zz=Object.assign({dev:5,cool:3,maxDay:20,sma:14},S.zz&&typeof S.zz==="object"?S.zz:{});
 function applyMarket(){const M=MKTS[S.mkt];ALL=M.list;TFMIN=M.TFMIN;KC=M.KC;WIN=M.WIN;EXS=M.EX;
   TV=Object.fromEntries(ALL.map(p=>[p,TVSYM[p]||("FX:"+p.replace("/","").replace("-OTC",""))]));
   if(!Array.isArray(S.pairs))S.pairs=[];S.pairs=S.pairs.filter(p=>ALL.includes(p));if(!S.pairs.length)S.pairs=M.def.slice();if(!TFMIN[S.exp])S.exp=EXS[0];}
@@ -956,7 +992,7 @@ function zzTrades(day){return AnalystAgent.paper.filter(q=>q.mode==="zz"&&(!day|
 function processZZ(pair,cs,tf,expected,mk){
   const last=cs[cs.length-1],closeT=last.t+tf,stale=Date.now()-last.t>Math.max(20*60000,4*tf),fresh=last.t>=expected;
   const scan=ScannerAgent.inspect(pair,cs,tf);AnalystAgent.resolve(pair,cs,tf);
-  const I=zzInd(cs,{dev:S.zz.dev}),e=zzEval(I,cs.length-1);let why="";
+  const I=zzInd(cs,{dev:S.zz.dev,sma:S.zz.sma||14}),e=zzEval(I,cs.length-1);let why="";
   if(!e.ok)why=I.zz.some(d=>d!==0)?"indicator data incomplete":`ZigZag ${S.zz.dev}% has not confirmed any swing in the history (try a smaller deviation)`;
   else if(e.side){
     const mine=zzTrades();const lastSig=mine.filter(q=>q.pair===pair).reduce((a,q)=>Math.max(a,q.closeT),0);
@@ -974,22 +1010,34 @@ function processZZ(pair,cs,tf,expected,mk){
   }
 }
 function zzSeries(){const tf=TF(),o={};for(const p of S.pairs){const h=hist[p+"|"+tfm()];if(h){const c=closedOf(h,tf);if(c.length>=300)o[p]=c;}}return o;}
+async function zzRunOptimize(){
+  if(ZZS.busy)return;ZZS.busy=true;renderZZ();
+  try{for(const p of S.pairs){const hk=p+"|"+tfm();if(!hist[hk]){try{hist[hk]=await fetchSeries(p,HIST);}catch(e){}}}
+    await sleep(20);const O=zzOptimize(zzSeries(),{k:KC[S.exp],payout:S.payout/100,maxDay:S.zz.maxDay,tfMin:tfm()});O.exp=S.exp;ZZS.opt=O;
+    alog("Analyst",`ZigZag optimizer ${S.exp}m: ${O.rows.length} combinations, ${O.rows.filter(q=>q.proven).length} proven on unseen data`);}
+  finally{ZZS.busy=false;renderZZ();}
+}
 async function zzRunBacktest(){
   if(ZZS.busy)return;ZZS.busy=true;renderZZ();
   try{
     for(const p of S.pairs){const hk=p+"|"+tfm();if(!hist[hk]){try{hist[hk]=await fetchSeries(p,HIST);}catch(e){}}}
     const ser=zzSeries(),R={k:KC[S.exp],payout:S.payout/100,coolMin:S.zz.cool,maxDay:S.zz.maxDay,tfMin:tfm()};
     await sleep(20);
-    const main=zzBacktest(ser,{dev:S.zz.dev},R),cmp=[];
-    for(const dev of [5,2,1,0.5,0.2,0.1,0.05]){const b=dev===S.zz.dev?main:zzBacktest(ser,{dev},R);cmp.push({dev,b});await sleep(0);}
+    const main=zzBacktest(ser,{dev:S.zz.dev,sma:S.zz.sma||14},R),cmp=[];
+    for(const dev of [5,2,1,0.5,0.2,0.1,0.05]){const b=dev===S.zz.dev?main:zzBacktest(ser,{dev,sma:S.zz.sma||14},R);cmp.push({dev,b});await sleep(0);}
     ZZS.bt={main,cmp,at:Date.now(),exp:S.exp,dev:S.zz.dev,payout:S.payout,pairs:Object.keys(ser)};
     alog("Analyst",`ZigZag backtest ${S.exp}m dev ${S.zz.dev}%: ${main.all.trades} trades, ${(main.all.winPct*100).toFixed(1)}% wins, out-of-sample ${(main.oos.winPct*100).toFixed(1)}% -> ${main.proven?"PROVEN":"not proven"}`);
   }finally{ZZS.busy=false;renderZZ();render();}
 }
 function zzStatsRow(name,x,be){const n=x.wins+x.losses;return `<tr><td>${esc(name)}</td><td>${x.trades}</td><td>${x.wins}</td><td>${x.losses}</td><td class="${n&&x.winPct>be?"g":""}">${n?(x.winPct*100).toFixed(1)+"%":"-"}</td><td>${x.maxLossStreak}</td><td>${x.pl>=0?"+":""}${x.pl.toFixed(1)}</td></tr>`;}
 /* ---- signals the background watcher sent as notifications (same values as the notification) ---- */
-let BGS=[];
-async function loadBg(){try{const j=await (await fetch("api/signals",{cache:"no-store"})).json();if(j&&Array.isArray(j.signals)){BGS=j.signals;renderBg();}}catch(e){}}
+let BGS=[],HEART=null;
+async function loadBg(){try{const j=await (await fetch("api/signals",{cache:"no-store"})).json();if(j&&Array.isArray(j.signals)){BGS=j.signals;renderBg();}}catch(e){}
+  try{const st=await (await fetch("api/status",{cache:"no-store"})).json();HEART=st.heartbeat||null;renderHeart(st);if(S.mkt==="zz")renderZZ();}catch(e){}}
+function renderHeart(st){const el=$("bghead");if(!el)return;const h=st&&st.heartbeat,age=h?Math.round((Date.now()-h.at)/1000):null;
+  el.innerHTML=!st.watcher?'<span style="color:#fcd38d">Background watcher is NOT running: no notifications. Restart the server in Termux (needs: pkg install nodejs termux-api).</span>'
+    :!h||age>150?'<span style="color:#fcd38d">Background watcher started but not reporting yet'+(age?` (last report ${age}s ago)`:"")+'.</span>'
+    :`<span style="color:#6fdc8c">Background watcher OK</span> · ${esc(MKTS[h.mkt]?MKTS[h.mkt].name:h.mkt)} · ${h.pairs} pair(s) · ${h.exp} min · last check ${uS(h.last||h.at)} · today ${h.today} signal(s)${h.limit?` · <b style="color:#fcd38d">daily limit ${h.maxDay} reached</b>`:""}${h.mkt!==S.mkt||h.exp!==S.exp?' · <b style="color:#fcd38d">different settings from this screen, syncing...</b>':""}`;}
 function renderBg(){
   const el=$("bgsig");if(!el)return;const now=Date.now(),rows=BGS.slice(-10).reverse();
   if(!rows.length){el.innerHTML='<p class="note">No background signals yet. They appear here with their results once the watcher sends a notification.</p>';return;}
@@ -1002,7 +1050,7 @@ function renderBg(){
 function renderZZ(){
   const el=$("zzpanel");if(!el)return;if(S.mkt!=="zz"){el.innerHTML="";return;}
   const today=zzTrades(zzToday()),W=today.filter(q=>q.res==="W").length,L=today.filter(q=>q.res==="L").length,D=today.filter(q=>q.res==="D").length,P=today.filter(q=>!q.res).length,n=W+L,pay=S.payout/100;
-  const sel=(id,vals,cur,fmt)=>`<select data-zz="${id}" style="width:auto;padding:8px;margin:2px 4px 2px 0">${vals.map(v=>`<option value="${v}" ${+v===+cur?"selected":""}>${fmt(v)}</option>`).join("")}</select>`;
+  const sel=(id,vals,cur,fmt)=>{if(!vals.some(v=>+v===+cur))vals=vals.concat([cur]).sort((x,y)=>x-y);return `<select data-zz="${id}" style="width:auto;padding:8px;margin:2px 4px 2px 0">${vals.map(v=>`<option value="${v}" ${+v===+cur?"selected":""}>${fmt(v)}</option>`).join("")}</select>`;};
   const B=ZZS.bt,be=1/(1+pay);
   let bt="";
   if(B){const m=B.main,hdr=`<tr><th></th><th>Trades</th><th>Win</th><th>Loss</th><th>Win %</th><th>Max loss run</th><th>P/L (units)</th></tr>`;
@@ -1015,12 +1063,25 @@ function renderZZ(){
       <small style="margin-top:8px"><b>ZigZag deviation comparison</b> (same rules, same data)</small>
       <table class="bt"><tr><th>Deviation</th><th>Trades</th><th>Win %</th><th>Out-of-sample</th><th>P/L</th><th></th></tr>${B.cmp.map(q=>`<tr><td>${q.dev}%</td><td>${q.b.all.trades}</td><td>${q.b.all.wins+q.b.all.losses?(q.b.all.winPct*100).toFixed(1)+"%":"-"}</td><td>${q.b.oos.wins+q.b.oos.losses?(q.b.oos.winPct*100).toFixed(1)+"%":"-"}</td><td>${q.b.all.pl.toFixed(1)}</td><td>${q.b.proven?"PROVEN":""}</td></tr>`).join("")}</table>
       <small>P/L assumes 1 unit per trade: win = +${S.payout/100} unit, loss = -1, draw = 0. Past results never guarantee future wins.</small></div>`;}
+  const O=ZZS.opt;let opt="";
+  if(O){const top=O.rows.slice(0,12),pr=O.rows.filter(q=>q.proven).length;
+    opt=`<div class="card"><b>Best settings search · ${O.exp} min · ${O.rows.length} combinations · ${O.pairs.length} pair(s), ${O.days.toFixed(1)} days</b>
+      <small>Ranked by profit on the OLDER 70% of history. The <b>out-of-sample</b> columns are the newest 30%, which the ranking never saw: that is the honest test. A setting that only shines in-sample is luck. Break-even ${(O.be*100).toFixed(1)}%. ${pr?`<b style="color:#6fdc8c">${pr} combination(s) PROVEN on unseen data.</b>`:`<b style="color:#fcd38d">No combination is proven on unseen data yet.</b>`}</small>
+      <table class="bt"><tr><th>ZZ</th><th>SMA</th><th>Cool</th><th>In-sample</th><th>Out-of-sample</th><th></th></tr>
+      ${top.map(q=>{const on=q.dev===S.zz.dev&&q.sma===(S.zz.sma||14)&&q.cool===S.zz.cool;return `<tr${on?' style="background:#1e293b"':""}><td>${q.dev}%</td><td>${q.sma}</td><td>${q.cool}m</td>
+        <td>${q.is.wins+q.is.losses?(q.is.winPct*100).toFixed(1)+"%":"-"}<br><span style="font-size:10px;color:var(--mut)">${q.is.wins+q.is.losses} · ${q.is.pl>=0?"+":""}${q.is.pl.toFixed(1)}</span></td>
+        <td class="${q.proven?"g":""}">${q.oos.wins+q.oos.losses?(q.oos.winPct*100).toFixed(1)+"%":"-"}<br><span style="font-size:10px;color:var(--mut)">${q.oos.wins+q.oos.losses} · ${q.oos.pl>=0?"+":""}${q.oos.pl.toFixed(1)}${q.proven?" · PROVEN":""}</span></td>
+        <td>${on?"in use":`<button class="mini" data-zzuse="${q.dev}|${q.sma}|${q.cool}" style="margin:0">Use</button>`}</td></tr>`;}).join("")}</table>
+      ${O.rows.filter(q=>q.proven).length?`<small><b>Proven on unseen data:</b> ${O.rows.filter(q=>q.proven).slice(0,6).map(q=>`ZZ ${q.dev}% · SMA ${q.sma} · cool ${q.cool}m (${(q.oos.winPct*100).toFixed(1)}%)`).join("; ")}</small>`:""}
+      <small>Numbers in each cell: win % · trades · P/L in units at payout ${S.payout}%.</small></div>`;}
   el.innerHTML=`<div class="card"><b>ZigZag strategy</b>
     <small>Rules on the CLOSED 1-minute candle. HIGHER when the confirmed ZigZag swing is up, Supertrend (10,3) is green, close &gt; SMA 14, RSI 14 &gt; 50 and the candle is bullish. LOWER when all five are bearish. Otherwise WAIT. No martingale. Signals are never guaranteed.</small>
-    <div style="margin-top:6px">ZigZag ${sel("dev",[5,2,1,0.5,0.2,0.1,0.05],S.zz.dev,v=>v+"%")} Cooldown ${sel("cool",[0,1,2,3,5,10,15],S.zz.cool,v=>v+" min")} Max/day ${sel("maxDay",[5,10,20,30,50,100],S.zz.maxDay,v=>v)}</div>
+    <div style="margin-top:6px">ZigZag ${sel("dev",[5,2,1,0.5,0.2,0.1,0.05],S.zz.dev,v=>v+"%")} Cooldown ${sel("cool",[0,1,2,3,5,10,15],S.zz.cool,v=>v+" min")} Max/day ${sel("maxDay",[5,10,20,30,50,100],S.zz.maxDay,v=>v)} SMA ${sel("sma",[7,10,14,20,30,50],S.zz.sma||14,v=>v)}</div>
+    ${HEART&&HEART.mkt==="zz"?`<small class="${HEART.limit?"bad":"ok"}">Background watcher: last check ${uS(HEART.last||HEART.at)} · today ${HEART.today}/${HEART.maxDay} notification signals${HEART.limit?" · DAILY LIMIT REACHED, no more alerts today (raise Max/day)":""}${HEART.dev!==S.zz.dev||HEART.sma!==(S.zz.sma||14)?" · settings still syncing":""}</small>`:""}
     ${S.zz.dev>=1?`<small class="bad">A ${S.zz.dev}% ZigZag rarely or never confirms a swing on 1-minute forex (prices seldom move ${S.zz.dev}% in days), so it may give no signals. Run the backtest to compare deviations.</small>`:""}
     <button data-zzbt="1" ${ZZS.busy?"disabled":""} style="background:#6d28d9">${ZZS.busy?"Backtesting...":"Backtest this strategy on history"}</button>
-    <small><b>Today (UAE)</b>: ${today.length} signal(s) · ${W} win · ${L} loss${D?` · ${D} draw`:""}${P?` · ${P} waiting`:""} · win rate ${n?(W/n*100).toFixed(1)+"%":"-"} · loss rate ${n?(L/n*100).toFixed(1)+"%":"-"} · P/L ${(W*pay-L).toFixed(2)} units</small></div>${bt}`;
+    <button data-zzopt="1" ${ZZS.busy?"disabled":""} style="background:#0e7490">${ZZS.busy?"Working...":"Find best settings (ZigZag x SMA x cooldown)"}</button>
+    <small><b>Today (UAE)</b>: ${today.length} signal(s) · ${W} win · ${L} loss${D?` · ${D} draw`:""}${P?` · ${P} waiting`:""} · win rate ${n?(W/n*100).toFixed(1)+"%":"-"} · loss rate ${n?(L/n*100).toFixed(1)+"%":"-"} · P/L ${(W*pay-L).toFixed(2)} units</small></div>${opt}${bt}`;
 }
 
 /* =====================================================================
@@ -1579,7 +1640,9 @@ function logHtml(){
    <div>${x.res?`<span class="res ${x.res==="D"?"":x.res}" data-flip="${x.id}" title="tap to correct">${x.res==="W"?"WIN":x.res==="L"?"LOSS":"DRAW"}${x.auto?" · auto":""}</span>`:x.entry!=null&&Date.now()<x.expiryAt+3*TF()?`<span class="res" style="background:#27324a">waiting · ${uM(x.expiryAt)}</span>`:`<button data-id="${x.id}" data-r="W" class="mini w">Win</button><button data-id="${x.id}" data-r="L" class="mini l">Loss</button>`}</div></div>`).join(""):"No trades logged yet.";
 }
 $("zzpanel").onchange=e=>{const t=e.target.closest("[data-zz]");if(!t)return;S.zz[t.dataset.zz]=+t.value;save();resetAll();ZZS.bt=null;render();refreshNow();};
-$("zzpanel").onclick=e=>{if(e.target.closest("[data-zzbt]"))zzRunBacktest();};
+$("zzpanel").onclick=e=>{if(e.target.closest("[data-zzbt]"))zzRunBacktest();if(e.target.closest("[data-zzopt]"))zzRunOptimize();
+  const u=e.target.closest("[data-zzuse]");if(u){const [d,m,c]=u.dataset.zzuse.split("|").map(Number);S.zz.dev=d;S.zz.sma=m;S.zz.cool=c;save();resetAll();ZZS.bt=null;render();renderZZ();refreshNow();
+    alog("Orchestrator",`ZigZag settings changed to ${d}% · SMA ${m} · cooldown ${c} min`);}};
 function render(){
   renderPairs();
   $("credit").textContent="Candles from IQ Option (Termux server). No daily limits.";
@@ -1637,6 +1700,8 @@ $("strict").onchange=e=>{S.strict=e.target.checked;save();resetAll();bestRes=nul
 $("payout2").onchange=e=>{S.payout=+e.target.value;save();resetAll();bestRes=null;renderBest();render();refreshNow();};
 $("auto").onchange=e=>{S.auto=e.target.checked;save();schedule();};
 $("chartPair").onchange=setChart;
+$("bgtest").onclick=async()=>{try{const j=await (await fetch("api/test-notify",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})).json();
+  alert(j.status==="ok"?"Test notification sent. If it does not appear: Android settings > Apps > Termux:API > Notifications > allow.":(j.message||"Could not send"));}catch(e){alert("Server not reachable");}};
 $("bgclear").onclick=async()=>{if(!confirm("Clear the list of notification signals? Learning, live record and My trades are kept."))return;
   try{await fetch("api/signals",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({clear:true})});}catch(e){}BGS=[];renderBg();};
 $("clear").onclick=()=>{if(confirm("Clear your trade log?")){LOG=[];saveLog();render();}};

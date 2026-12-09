@@ -1,0 +1,212 @@
+//@version=6
+// =====================================================================================================
+// ALEX TRADER STRATEGY - Keltner Channel + ZigZag (3, 5, 3) + Aroon (12) - 1-minute chart, 1-minute expiry
+//
+// IMPORTANT - what is known vs assumed:
+//   * Indicators and settings (Keltner Channel, ZigZag 3/5/3, Aroon 12, 1m chart, 1m expiry) come from the
+//     strategy brief.
+//   * The ENTRY RULES below are the conditions PROPOSED in the brief. The reference video could not be
+//     reviewed, so they are ASSUMPTIONS, not verified rules. Every rule input is configurable so you can match
+//     what the video shows. Validate with the on-chart results table and out-of-sample testing before use.
+//
+// HIGHER (reversal up):  price touched the LOWER Keltner band (within the lookback) AND a ZigZag swing LOW
+//                        was confirmed recently AND Aroon Up > Aroon Down AND the closed candle is bullish.
+// LOWER  (reversal down): mirror image at the UPPER band with a confirmed swing HIGH and Aroon Down > Aroon Up.
+// Confirmation: STRONG if Aroon on the signal side >= the strong level (default 70), otherwise MODERATE.
+//               Anything else = NO TRADE (yellow WAIT).
+//
+// Non-repainting: a ZigZag swing is only confirmed `depth` bars after the swing bar (ta.pivotlow/pivothigh)
+// and is never moved afterwards. Signals are evaluated on CLOSED bars only. Repainting ZigZags in videos
+// look earlier and better than any real-time version can be.
+// This indicator does not place trades. No martingale. Signals are never guaranteed.
+// =====================================================================================================
+indicator("Alex Trader - Keltner + ZigZag + Aroon (1m)", shorttitle="Alex Trader 1m", overlay=false, max_labels_count=500, max_lines_count=500)
+
+// ---------------- inputs ----------------
+gK = "Keltner Channel"
+kcLen  = input.int(20, "EMA length", minval=1, group=gK)
+kcMult = input.float(2.0, "ATR multiplier", minval=0.1, step=0.1, group=gK)
+kcAtr  = input.int(10, "ATR length", minval=1, group=gK)
+gZ = "ZigZag (depth, deviation, backstep)"
+zzDepth = input.int(3, "Depth", minval=1, group=gZ)
+zzDev   = input.int(5, "Deviation (points)", minval=0, group=gZ, tooltip="Minimum swing size in points (1 point = the smallest price step, e.g. 0.00001 on EUR/USD).")
+zzBack  = input.int(3, "Backstep (bars)", minval=0, group=gZ)
+gA = "Aroon"
+arLen    = input.int(12, "Aroon period", minval=1, group=gA)
+arStrong = input.int(70, "Strong confirmation when Aroon on the signal side >=", minval=0, maxval=100, group=gA)
+gR = "Rules (assumed - adjust to match the video)"
+kcLook   = input.int(0, "Band-touch lookback bars (0 = auto: depth + recent window)", minval=0, group=gR)
+zzRecent = input.int(3, "Swing must be confirmed within the last N bars", minval=1, group=gR)
+minQ     = input.string("Strong + Moderate", "Signals shown", options=["Strong + Moderate", "Strong only"], group=gR)
+coolBars = input.int(1, "Cooldown between signals (bars)", minval=0, group=gR)
+gT = "Trade"
+expiryMin = input.int(1, "Expiry (minutes)", minval=1, group=gT)
+payoutPct = input.int(85, "Payout %", minval=50, maxval=100, group=gT)
+showZZ    = input.bool(true, "Show ZigZag swing points", group=gT)
+
+// ---------------- indicators ----------------
+kcMid = ta.ema(close, kcLen)
+kcRng = ta.atr(kcAtr)
+kcUp  = kcMid + kcMult * kcRng
+kcLo  = kcMid - kcMult * kcRng
+arUp = 100 * (ta.highestbars(high, arLen + 1) + arLen) / arLen
+arDn = 100 * (ta.lowestbars(low, arLen + 1) + arLen) / arLen
+
+// ---------------- non-repainting ZigZag (depth / deviation / backstep) ----------------
+pt = syminfo.mintick
+pl = ta.pivotlow(low, zzDepth, zzDepth)
+ph = ta.pivothigh(high, zzDepth, zzDepth)
+var int   zzLast  = 0          // 1 = last confirmed swing is a LOW, -1 = a HIGH
+var float zzPrice = na
+var int   zzBar   = na
+lowConf  = false
+highConf = false
+if not na(pl)
+    swingBar = bar_index - zzDepth
+    if zzLast == 1
+        if pl < zzPrice
+            zzPrice := pl
+            zzBar := swingBar
+            lowConf := true
+    else if zzLast == 0 or (zzPrice - pl >= zzDev * pt and swingBar - zzBar >= zzBack)
+        zzLast := 1
+        zzPrice := pl
+        zzBar := swingBar
+        lowConf := true
+else if not na(ph)
+    swingBar = bar_index - zzDepth
+    if zzLast == -1
+        if ph > zzPrice
+            zzPrice := ph
+            zzBar := swingBar
+            highConf := true
+    else if zzLast == 0 or (ph - zzPrice >= zzDev * pt and swingBar - zzBar >= zzBack)
+        zzLast := -1
+        zzPrice := ph
+        zzBar := swingBar
+        highConf := true
+
+// ---------------- conditions on the CLOSED bar ----------------
+look = kcLook > 0 ? kcLook : zzDepth + zzRecent
+touchLo = false
+touchHi = false
+for q = 0 to look - 1
+    if low[q] <= kcLo[q]
+        touchLo := true
+    if high[q] >= kcUp[q]
+        touchHi := true
+recentLow  = false
+recentHigh = false
+var array<int> lowBars  = array.new<int>()
+var array<int> highBars = array.new<int>()
+if lowConf
+    array.push(lowBars, bar_index)
+if highConf
+    array.push(highBars, bar_index)
+if array.size(lowBars) > 0 and bar_index - array.last(lowBars) < zzRecent and zzLast == 1
+    recentLow := true
+if array.size(highBars) > 0 and bar_index - array.last(highBars) < zzRecent and zzLast == -1
+    recentHigh := true
+
+dataOk = not na(kcLo) and not na(arUp) and not na(arDn) and bar_index > math.max(kcLen, kcAtr, arLen + 1, 2 * zzDepth + 1)
+upN = (touchLo ? 1 : 0) + (recentLow ? 1 : 0) + (arUp > arDn ? 1 : 0) + (close > open ? 1 : 0)
+dnN = (touchHi ? 1 : 0) + (recentHigh ? 1 : 0) + (arDn > arUp ? 1 : 0) + (close < open ? 1 : 0)
+rawHigher = dataOk and upN == 4
+rawLower  = dataOk and not rawHigher and dnN == 4
+strongH = rawHigher and arUp >= arStrong
+strongL = rawLower and arDn >= arStrong
+var int lastSig = na
+coolOk = na(lastSig) or bar_index - lastSig > coolBars
+allowQ(isStrong) => minQ == "Strong + Moderate" or isStrong
+higher = barstate.isconfirmed and coolOk and rawHigher and allowQ(strongH)
+lower  = barstate.isconfirmed and coolOk and rawLower and allowQ(strongL)
+if higher or lower
+    lastSig := bar_index
+quality = higher ? (strongH ? "STRONG" : "MODERATE") : lower ? (strongL ? "STRONG" : "MODERATE") : "NO TRADE"
+
+// ---------------- display ----------------
+plot(kcUp, "Keltner upper", color=color.new(color.aqua, 0), force_overlay=true)
+plot(kcMid, "Keltner middle", color=color.new(color.gray, 40), force_overlay=true)
+plot(kcLo, "Keltner lower", color=color.new(color.aqua, 0), force_overlay=true)
+plot(arUp, "Aroon Up", color=color.new(color.lime, 0))
+plot(arDn, "Aroon Down", color=color.new(color.red, 0))
+hline(50, "Aroon 50", color=color.new(color.gray, 60))
+plotshape(higher, "HIGHER", shape.triangleup, location.belowbar, color.new(color.lime, 0), size=size.small, force_overlay=true)
+plotshape(lower, "LOWER", shape.triangledown, location.abovebar, color.new(color.red, 0), size=size.small, force_overlay=true)
+waitNear = barstate.isconfirmed and not higher and not lower and dataOk and math.max(upN, dnN) == 3
+plotshape(waitNear, "WAIT (3 of 4 conditions)", shape.circle, location.abovebar, color.new(color.yellow, 0), size=size.tiny, force_overlay=true)
+plotshape(showZZ and lowConf, "ZigZag swing low", shape.diamond, location.belowbar, color.new(color.orange, 0), size=size.tiny, offset=-zzDepth, force_overlay=true)
+plotshape(showZZ and highConf, "ZigZag swing high", shape.diamond, location.abovebar, color.new(color.orange, 0), size=size.tiny, offset=-zzDepth, force_overlay=true)
+if higher or lower
+    label.new(bar_index, higher ? low : high, (higher ? "HIGHER " : "LOWER ") + quality + "\nEntry " + str.tostring(close, format.mintick) + "\n" + str.format_time(time_close, "HH:mm") + " -> exp " + str.format_time(time_close + expiryMin * 60000, "HH:mm"),
+      style=higher ? label.style_label_up : label.style_label_down, color=higher ? color.new(color.green, 0) : color.new(color.red, 0), textcolor=color.white, size=size.small, force_overlay=true)
+
+// ---------------- results of past signals (expiry measured on this chart) ----------------
+barsAhead = math.max(1, math.round(expiryMin * 60 / timeframe.in_seconds()))
+var array<int>   sBar = array.new<int>()
+var array<int>   sDir = array.new<int>()
+var array<float> sPx  = array.new<float>()
+var array<bool>  sStr = array.new<bool>()
+var int wins = 0
+var int losses = 0
+var int sWins = 0
+var int sLosses = 0
+var int run = 0
+var int maxRun = 0
+if higher or lower
+    array.push(sBar, bar_index)
+    array.push(sDir, higher ? 1 : -1)
+    array.push(sPx, close)
+    array.push(sStr, higher ? strongH : strongL)
+while array.size(sBar) > 0 and bar_index - array.get(sBar, 0) >= barsAhead
+    d = array.shift(sDir)
+    px = array.shift(sPx)
+    st = array.shift(sStr)
+    array.shift(sBar)
+    if close != px
+        won = (d == 1 and close > px) or (d == -1 and close < px)
+        if won
+            wins += 1
+            run := 0
+            if st
+                sWins += 1
+        else
+            losses += 1
+            run += 1
+            maxRun := math.max(maxRun, run)
+            if st
+                sLosses += 1
+total = wins + losses
+be = 100.0 / (1 + payoutPct / 100.0)
+wr = total > 0 ? 100.0 * wins / total : na
+swr = sWins + sLosses > 0 ? 100.0 * sWins / (sWins + sLosses) : na
+var table tb = table.new(position.top_right, 2, 8, bgcolor=color.new(color.black, 20), border_width=1, force_overlay=true)
+if barstate.islast
+    nowTxt = not dataOk ? "WAIT (data incomplete)" : rawHigher ? "HIGHER " + (strongH ? "STRONG" : "MODERATE") : rawLower ? "LOWER " + (strongL ? "STRONG" : "MODERATE") : "WAIT " + str.tostring(math.max(upN, dnN)) + "/4"
+    table.cell(tb, 0, 0, "Signal now", text_color=color.white)
+    table.cell(tb, 1, 0, nowTxt, text_color=color.black, bgcolor=rawHigher ? color.lime : rawLower ? color.red : color.yellow)
+    table.cell(tb, 0, 1, "Trades (" + str.tostring(expiryMin) + "m expiry)", text_color=color.white)
+    table.cell(tb, 1, 1, str.tostring(total), text_color=color.white)
+    table.cell(tb, 0, 2, "Wins / losses", text_color=color.white)
+    table.cell(tb, 1, 2, str.tostring(wins) + " / " + str.tostring(losses), text_color=color.white)
+    table.cell(tb, 0, 3, "Win rate", text_color=color.white)
+    table.cell(tb, 1, 3, na(wr) ? "-" : str.tostring(wr, "#.0") + "%", text_color=na(wr) ? color.white : wr > be ? color.lime : color.red)
+    table.cell(tb, 0, 4, "Strong only win rate", text_color=color.white)
+    table.cell(tb, 1, 4, na(swr) ? "-" : str.tostring(swr, "#.0") + "%", text_color=color.white)
+    table.cell(tb, 0, 5, "Break-even", text_color=color.white)
+    table.cell(tb, 1, 5, str.tostring(be, "#.0") + "%", text_color=color.white)
+    table.cell(tb, 0, 6, "Max losses in a row", text_color=color.white)
+    table.cell(tb, 1, 6, str.tostring(maxRun), text_color=color.white)
+    table.cell(tb, 0, 7, "P/L (1 unit/trade)", text_color=color.white)
+    table.cell(tb, 1, 7, str.tostring(wins * payoutPct / 100.0 - losses, "#.0"), text_color=color.white)
+
+if timeframe.in_seconds() != 60
+    runtime.error("Use a 1-minute chart for the Alex Trader strategy.")
+
+// ---------------- alerts ----------------
+alertcondition(higher, "HIGHER (Strong or Moderate)", "HIGHER on {{ticker}} - Alex Trader, closed 1m candle, entry {{close}}")
+alertcondition(lower, "LOWER (Strong or Moderate)", "LOWER on {{ticker}} - Alex Trader, closed 1m candle, entry {{close}}")
+alertcondition(higher and strongH, "HIGHER Strong", "HIGHER STRONG on {{ticker}} - Alex Trader, entry {{close}}")
+alertcondition(lower and strongL, "LOWER Strong", "LOWER STRONG on {{ticker}} - Alex Trader, entry {{close}}")
+if higher or lower
+    alert((higher ? "HIGHER " : "LOWER ") + quality + " " + syminfo.ticker + " entry " + str.tostring(close, format.mintick) + " expiry " + str.tostring(expiryMin) + "m", alert.freq_once_per_bar_close)

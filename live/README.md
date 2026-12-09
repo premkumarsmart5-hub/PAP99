@@ -204,3 +204,28 @@ Tap it again to turn the alerts back on. The watcher follows the switch within 3
 
 ### Result panels
 "Find best expiry", "Best settings search" and "Backtest" each have **Minimize** and **✕ Close** buttons. A minimized panel stays minimized while the screen refreshes.
+
+## Alex Trader mode (fourth button)
+Reversal strategy on **closed 1-minute candles** with a **1-minute expiry**, for forex and OTC pairs. It uses the Keltner Channel (EMA 20, ATR multiplier 2, ATR 10), the ZigZag (depth 3, deviation 5 points, backstep 3) and Aroon (12). All of these are configurable in the Alex Trader panel.
+
+**What is known and what is assumed.** The indicators and their settings come from the strategy brief. The reference video could **not** be reviewed, so the **entry rules are the conditions proposed in the brief, not rules verified against the video**:
+
+| | HIGHER | LOWER |
+|---|---|---|
+| Keltner | price touched the **lower** band recently | price touched the **upper** band recently |
+| ZigZag | a swing **low** was just confirmed | a swing **high** was just confirmed |
+| Aroon | Aroon Up > Aroon Down | Aroon Down > Aroon Up |
+| Candle | closed candle bullish | closed candle bearish |
+
+* **Strong** = Aroon on the signal side ≥ 70; otherwise **Moderate**. Anything else is **No trade** (WAIT n/4). You can choose "Strong + Moderate" or "Strong only".
+* The band-touch lookback covers the swing candle (ZigZag depth + the recent-swing window).
+* **No repainting:** a swing is confirmed only `depth` candles after it happens and is never moved afterwards, so signals come **later** than repainting ZigZags in videos suggest. Tested: 0 look-ahead/repaint mismatches in 115 checkpoints. Aroon matches TradingView's formula.
+* **Risk:** cooldown, max signals per day (with a "daily limit reached" notification), one signal per candle, no martingale.
+* **Backtest:** trades, wins, losses, win %, longest losing run, P/L, in-sample vs out-of-sample (PROVEN or NOT proven), and results by confirmation (Strong/Moderate), by pair and by session.
+* **Background notifications** read "🟢 HIGHER / 🔴 LOWER · Alex Trader (Strong)", with Aroon and Keltner values, followed by WIN/LOSS.
+
+**TradingView:** `tradingview/Alex_Trader_Keltner_ZigZag_Aroon_1m.pine` (Pine Script v6).
+* **On the chart:** Keltner bands, Aroon Up/Down in their own pane, ZigZag swing points, green HIGHER / red LOWER arrows with entry price and time, and a yellow dot when 3 of 4 conditions are met.
+* **Table:** the current signal (with a yellow WAIT state), plus a results table: win rate, Strong-only win rate, break-even, longest losing run, P/L.
+* **Alerts:** HIGHER, LOWER, and Strong-only versions of each.
+* **Install:** in TradingView, open the Pine Editor, paste the file, choose **Add to chart**, then open a **1-minute chart**. Then use **Alerts → Create → Condition: Alex Trader 1m** and choose the alert you want.

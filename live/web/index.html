@@ -156,6 +156,7 @@ summary{cursor:pointer;font-weight:700;padding:8px 0}
 
   <h2>Signals sent as notifications</h2>
   <div id="bgsig"><p class="note">The background watcher's signals appear here with their results.</p></div>
+  <button id="bgclear" style="background:#27324a">Clear this list</button>
   <h2>AI agents</h2>
   <div id="agents"></div>
   <h2>My trades (UAE time)</h2>
@@ -1636,6 +1637,8 @@ $("strict").onchange=e=>{S.strict=e.target.checked;save();resetAll();bestRes=nul
 $("payout2").onchange=e=>{S.payout=+e.target.value;save();resetAll();bestRes=null;renderBest();render();refreshNow();};
 $("auto").onchange=e=>{S.auto=e.target.checked;save();schedule();};
 $("chartPair").onchange=setChart;
+$("bgclear").onclick=async()=>{if(!confirm("Clear the list of notification signals? Learning, live record and My trades are kept."))return;
+  try{await fetch("api/signals",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({clear:true})});}catch(e){}BGS=[];renderBg();};
 $("clear").onclick=()=>{if(confirm("Clear your trade log?")){LOG=[];saveLog();render();}};
 $("log").onclick=e=>{const f=e.target.closest("[data-flip]");if(f){const x=LOG.find(l=>l.id===f.dataset.flip);if(x){x.res=x.res==="W"?"L":"W";x.auto=false;saveLog();render();}return;}
   const b=e.target.closest("button[data-id]");if(!b)return;const x=LOG.find(l=>l.id===b.dataset.id);if(x){x.res=b.dataset.r;saveLog();render();}};

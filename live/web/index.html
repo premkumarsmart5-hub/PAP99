@@ -956,14 +956,26 @@ if(typeof S.key!=="string"||!KEY_RE.test(S.key))S.key="";if(!Array.isArray(S.pai
 S.exp=+S.exp;S.payout=[75,80,82,85,87,88,90,92,95].includes(+S.payout)?+S.payout:85;S.strict=S.strict!==false;S.auto=S.auto!==false;S.mtf=S.mtf!==false;
 if(!MKTS[S.mkt])S.mkt="fx";S.notify=S.notify!==false;
 S.zz=Object.assign({dev:5,cool:3,maxDay:20,sma:14},S.zz&&typeof S.zz==="object"?S.zz:{});S.zz.sma=14;   // SMA stays 14, as in the strategy prompt
+S.zz.auto=S.zz.auto!==false;   // Auto mode (default): picks the best pairs itself and learns from its results
+/* ---- ZigZag Auto mode state: the chosen pairs/patterns, stopped pairs and what it learned ---- */
+const IS_WATCHER=typeof window!=="undefined"&&!!window.__watcher;
+const ZZA={res:null,busy:false,dirty:false,req:0,msg:"",tuning:false};
+try{const r=JSON.parse(localStorage.getItem("zz_auto")||"null");if(r&&typeof r==="object"&&r.freeze)ZZA.res=r;}catch(e){}
+const zzAutoOn=()=>S.mkt==="zz"&&S.zz.auto!==false;
+function zzAutoApply(){   // auto mode: watch exactly the pairs and patterns it chose (stopped pairs left out)
+  if(!zzAutoOn()||!ZZA.res)return false;const R=ZZA.res,now=Date.now(),off=p=>R.blocked&&R.blocked[p]>now,before=S.pairs.join()+JSON.stringify(S.zz.freeze||{});
+  const fz={};for(const g in R.freeze||{}){const F=R.freeze[g];fz[g]=Object.assign({},F,{pairs:F.pairs.filter(p=>!off(p))});}
+  S.zz.freeze=fz;const p=(R.pairs||[]).filter(x=>ALL.includes(x)&&!off(x));if(p.length)S.pairs=p;
+  return before!==S.pairs.join()+JSON.stringify(S.zz.freeze);}
 function applyMarket(){const M=MKTS[S.mkt];ALL=M.list;TFMIN=M.TFMIN;KC=M.KC;WIN=M.WIN;EXS=M.EX;
   TV=Object.fromEntries(ALL.map(p=>[p,TVSYM[p]||("FX:"+p.replace("/","").replace("-OTC",""))]));
-  if(!Array.isArray(S.pairs))S.pairs=[];S.pairs=S.pairs.filter(p=>ALL.includes(p));if(!S.pairs.length)S.pairs=M.def.slice();if(!TFMIN[S.exp])S.exp=EXS[0];}
+  if(!Array.isArray(S.pairs))S.pairs=[];S.pairs=S.pairs.filter(p=>ALL.includes(p));if(!S.pairs.length)S.pairs=M.def.slice();if(!TFMIN[S.exp])S.exp=EXS[0];zzAutoApply();}
 applyMarket();
 const save=()=>{try{localStorage.setItem("live_set",JSON.stringify(Object.assign({},S,{key:""})));}catch(e){}
   // the background watcher in Termux follows these settings
   if(typeof window!=="undefined"&&window.document&&window.document.title&&!window.__watcher)try{fetch("api/settings",{method:"POST",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({mkt:S.mkt,pairs:S.pairs,exp:S.exp,payout:S.payout,strict:S.strict,mtf:S.mtf,zz:S.zz,notify:S.notify})}).catch(()=>{});}catch(e){}};
+    body:JSON.stringify(zzAutoOn()?{mkt:S.mkt,exp:S.exp,payout:S.payout,strict:S.strict,mtf:S.mtf,zz:Object.assign({},S.zz,{freeze:undefined}),notify:S.notify}   // auto: the watcher picks pairs itself
+      :{mkt:S.mkt,pairs:S.pairs,exp:S.exp,payout:S.payout,strict:S.strict,mtf:S.mtf,zz:S.zz,notify:S.notify})}).catch(()=>{});}catch(e){}};
 let LOG=[];try{LOG=JSON.parse(localStorage.getItem("live_log")||"[]");}catch(e){}
 if(!Array.isArray(LOG))LOG=[];
 LOG=LOG.filter(x=>x&&FXP.concat(CMDP,OTCP).includes(x.pair)&&(x.side==="CALL"||x.side==="PUT")&&Number.isFinite(x.closeT)&&Number.isFinite(x.expiryAt)&&(x.res===null||x.res==="W"||x.res==="L"||x.res==="D"));
@@ -1040,6 +1052,10 @@ function processZZ(pair,cs,tf,expected,mk){
   const fm=pair.endsWith("-OTC")?"otc":"fx",F=S.zz.freeze&&S.zz.freeze[fm],dev=F?F.dev:S.zz.dev,cool=F?F.cool:S.zz.cool;   // frozen pattern wins
   const I=zzInd(cs,{dev,sma:14}),e=zzEval(I,cs.length-1);let why="";
   if(!e.ok)why=I.zz.some(d=>d!==0)?"indicator data incomplete":`ZigZag ${dev}% has not confirmed any swing in the history (try a smaller deviation)`;
+  else if(e.side&&zzAutoOn()&&!ZZA.res)why="Auto mode is still choosing the best pairs";
+  else if(e.side&&zzAutoOn()&&ZZA.res.exp!==S.exp)why=`Auto mode is re-checking the best pairs for the ${S.exp} min expiry`;
+  else if(e.side&&zzAutoOn()&&!F)why=`Auto mode: no profitable ${fm==="otc"?"OTC":"forex"} pattern right now (re-checks every 6 hours)`;
+  else if(e.side&&zzAutoOn()&&ZZA.res.blocked&&ZZA.res.blocked[pair]>Date.now())why=`Auto mode stopped this pair until ${uM(ZZA.res.blocked[pair])} (it was losing live)`;
   else if(e.side&&F&&!F.pairs.includes(pair))why=`not one of the pairs in your frozen ${fm==="otc"?"OTC":"forex"} pattern`;
   else if(e.side&&F&&!F.sessions.includes(zzSession(last.t)))why=`outside your frozen ${fm==="otc"?"OTC":"forex"} pattern sessions (${F.sessions.join(", ")})`;
   else if(e.side){
@@ -1072,6 +1088,91 @@ async function zzRunPattern(){
     for(const g of ["otc","fx"]){const P=out[g];if(P&&!P.none)alog("Analyst",`Best ${g==="otc"?"OTC":"forex"} ZigZag pattern: ${P.dev}% · cooldown ${P.cool} min · ${P.pairs.join(", ")} · ${P.sessions.join(", ")} -> out-of-sample ${(P.oos.winPct*100).toFixed(1)}% on ${P.oos.n} (${P.proven?"PROVEN":"not proven"})`);}}
   finally{ZZS.busy=false;ZZS.msg="";renderZZ();}
 }
+/* ---- ZigZag AUTO MODE: one tap. It chooses the best pairs and settings for OTC and forex from history (checked on
+   unseen data), gives signals only there, and learns from its own live results:
+   - a pair that keeps losing live is stopped for 24 hours
+   - if a market's live results fall below break-even, it chooses again; it also re-checks every 6 hours.
+   With the background watcher running, the watcher does the choosing and learning; this screen shows it. ---- */
+const ZZ_AUTO_HRS=6;
+function zzAutoSave(){try{localStorage.setItem("zz_auto",JSON.stringify(ZZA.res));}catch(e){}
+  if(IS_WATCHER||!BGALIVE)try{fetch("api/auto",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({res:ZZA.res})}).catch(()=>{});}catch(e){}}
+function zzAutoNote(m,notifyTitle){const R=ZZA.res;if(R){R.log=(R.log||[]).concat([{t:Date.now(),m}]).slice(-12);}alog("Orchestrator","Auto mode: "+m);
+  if(notifyTitle&&typeof window!=="undefined"&&typeof window.__notify==="function")window.__notify(notifyTitle,m,{id:95});}
+async function zzAutoTune(){
+  if(ZZA.busy)return;ZZA.busy=true;ZZA.msg="Choosing the best pairs...";renderZZ();
+  const post=o=>{if(IS_WATCHER)try{fetch("api/auto",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(o)}).catch(()=>{});}catch(e){}};
+  post({tuning:true});
+  try{
+    const R0=ZZA.res||{},now=Date.now(),blocked={};for(const [p,u] of Object.entries(R0.blocked||{}))if(u>now)blocked[p]=u;
+    const out={at:now,exp:S.exp,payout:S.payout,freeze:{},pairs:[],why:{},blocked,since:Object.assign({},R0.since||{}),log:(R0.log||[]).slice(-11)};
+    const cand={otc:OTCP.filter(p=>!blocked[p]),fx:ZZ_FX_DEF.filter(p=>!blocked[p])},tf=TF(),tm=tfm();
+    for(const g of ["otc","fx"]){const ser={},nm=g==="otc"?"OTC":"forex";
+      for(const p of cand[g]){const hk=p+"|"+tm;ZZA.msg=`Checking ${p} history...`;renderZZ();
+        try{hist[hk]=hist[hk]&&hist[hk].length>=5000?mergeC(hist[hk],await fetchSeries(p,1500)):await fetchSeries(p,HIST);}catch(e){continue;}
+        const c=closedOf(hist[hk],tf);if(c.length>=300)ser[p]=c;}
+      ZZA.msg=`Finding the best ${nm} pattern...`;renderZZ();await sleep(20);
+      const P=zzPatternSearch(ser,{k:KC[S.exp],payout:S.payout/100,maxDay:S.zz.maxDay,tfMin:tm});
+      if(!P||P.none){out.why[g]=`not enough ${nm} data or signals`;continue;}
+      if(P.oos.n<40){out.why[g]=`best ${nm} pattern had only ${P.oos.n} trades on unseen data (needs 40)`;continue;}
+      if(!(P.oos.winPct>P.be)){out.why[g]=`best ${nm} pattern won ${(P.oos.winPct*100).toFixed(1)}% on unseen data, below break-even ${(P.be*100).toFixed(1)}%`;continue;}
+      out.freeze[g]={dev:P.dev,cool:P.cool,pairs:P.pairs,sessions:P.sessions,oosWin:+P.oos.winPct.toFixed(4),oosN:P.oos.n,proven:P.proven,exp:S.exp,at:now,auto:true,perDay:+P.perDay.toFixed(1)};
+      out.pairs=out.pairs.concat(P.pairs);}
+    out.none=!out.pairs.length;const same=R0.freeze&&JSON.stringify(["otc","fx"].map(g=>R0.freeze[g]&&[R0.freeze[g].dev,R0.freeze[g].cool,R0.freeze[g].pairs,R0.freeze[g].sessions]))===JSON.stringify(["otc","fx"].map(g=>out.freeze[g]&&[out.freeze[g].dev,out.freeze[g].cool,out.freeze[g].pairs,out.freeze[g].sessions]));
+    ZZA.res=out;ZZA.dirty=false;
+    zzAutoNote(same&&R0.exp===out.exp?"checked again: the same pairs and settings are still the best":out.none?"no pair has a profitable pattern right now, so no signals; it checks again in "+ZZ_AUTO_HRS+" hours"
+      :"watching "+out.pairs.join(", ")+" ("+["otc","fx"].filter(g=>out.freeze[g]).map(g=>{const F=out.freeze[g];return (g==="otc"?"OTC":"forex")+": ZigZag "+F.dev+"%, cooldown "+F.cool+" min, "+(F.oosWin*100).toFixed(1)+"% on "+F.oosN+" unseen trades";}).join("; ")+")");
+    zzAutoSave();if(zzAutoApply()){resetAll();drawChips();}
+  }finally{ZZA.busy=false;ZZA.msg="";post({tuning:false});render();renderZZ();}
+}
+function zzAutoLearn(){
+  const R=ZZA.res;if(!R||!R.freeze)return;R.blocked=R.blocked||{};R.since=R.since||{};
+  const be=1/(1+S.payout/100),now=Date.now();let ch=false;
+  const T=AnalystAgent.paper.filter(q=>q.mode==="zz"&&q.exp===R.exp&&(q.res==="W"||q.res==="L"));
+  for(const p of R.pairs){if(R.blocked[p]>now)continue;
+    const a=T.filter(q=>q.pair===p&&q.closeT>(R.since[p]||0)).slice(-30),n=a.length,L=a.filter(q=>q.res==="L").length;
+    if(n>=15&&1-wilsonLow(L,n,1.96)<be){R.blocked[p]=now+24*3600e3;R.since[p]=now+24*3600e3;ch=true;
+      zzAutoNote(`stopped ${p} for 24 hours: it won only ${n-L}/${n} live (${((n-L)/n*100).toFixed(0)}%), below break-even ${(be*100).toFixed(1)}% even in the best case`,"🛑 Auto mode stopped "+p);}}
+  for(const g in R.freeze){const F=R.freeze[g],a=T.filter(q=>(g==="otc")===q.pair.endsWith("-OTC")&&q.closeT>F.at).slice(-30),n=a.length,W=a.filter(q=>q.res==="W").length;
+    if(n>=20&&W/n<be-0.05&&!ZZA.dirty){ZZA.dirty=true;zzAutoNote(`${g==="otc"?"OTC":"forex"} live results fell to ${W}/${n} (${(W/n*100).toFixed(0)}%), below break-even: choosing again`);ch=true;}}
+  if(ch){zzAutoSave();if(zzAutoApply()){resetAll();drawChips();}renderZZ();}
+}
+async function zzAutoTick(){
+  if(!zzAutoOn()||ZZA.busy)return;
+  if(!IS_WATCHER&&(!BGCHK||BGALIVE))return;   // the background watcher chooses and learns; this screen shows what it picked
+  zzAutoLearn();if(zzAutoApply()){resetAll();drawChips();render();}
+  const R=ZZA.res;
+  if(!R||ZZA.dirty||Date.now()-R.at>ZZ_AUTO_HRS*3600e3||R.exp!==S.exp||R.payout!==S.payout||ZZA.req>R.at)await zzAutoTune();
+}
+function zzAutoRetune(){
+  if(!IS_WATCHER&&BGALIVE){ZZA.sent=Date.now();ZZA.msg="Asked the background watcher to check again (takes a minute or two)...";renderZZ();
+    try{fetch("api/auto",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({req:Date.now()})}).catch(()=>{});}catch(e){}return;}
+  ZZA.dirty=true;zzAutoTick().catch(()=>{});}
+function zzAutoHtml(){
+  const R=ZZA.res,now=Date.now(),be=1/(1+S.payout/100),nm=g=>g==="otc"?"OTC":"Forex",when=t=>(zzDay(t)!==zzDay(now)?"tomorrow ":"")+uM(t),
+    ses=a=>a.length>=ZZ_SESS.length?"any time":"sessions "+a.join(", ");
+  const busy=ZZA.busy||ZZA.tuning;
+  let body="";
+  if(!R)body=`<small>${busy?esc(ZZA.msg||"Choosing the best pairs from history..."):BGCHK?"Starting: it will choose the best pairs on the next candle.":"Connecting..."}</small>`;
+  else{
+    const stopped=Object.entries(R.blocked||{}).filter(([p,u])=>u>now);
+    body+=R.none?`<div style="padding:10px;border-radius:9px;background:#3a2a12;color:#fcd38d;margin:6px 0"><b>No signals right now.</b> No pair has a pattern that beat break-even on unseen data. That is the honest answer: it waits instead of losing. It checks again by ${when(R.at+ZZ_AUTO_HRS*3600e3)} UAE.</div>`
+      :`<div style="padding:10px;border-radius:9px;background:#123522;color:#a7f3c0;margin:6px 0;font-size:15px"><b>Watching:</b> ${R.pairs.filter(p=>!(R.blocked&&R.blocked[p]>now)).map(esc).join(", ")||"(all paused)"}</div>`;
+    for(const g of ["otc","fx"]){const F=R.freeze&&R.freeze[g];
+      body+=F?`<small><b>${nm(g)}</b>: ${F.pairs.map(esc).join(", ")} · ZigZag ${F.dev}% · cooldown ${F.cool} min · ${ses(F.sessions)} · won ${(F.oosWin*100).toFixed(1)}% on ${F.oosN} unseen trades${F.proven?" (proven)":""} · about ${F.perDay!=null?F.perDay:"?"} signals/day</small>`
+        :`<small><b>${nm(g)}</b>: skipped · ${esc(R.why&&R.why[g]||"no profitable pattern")}</small>`;}
+    if(stopped.length)body+=`<small class="bad">Stopped (losing live): ${stopped.map(([p,u])=>esc(p)+" until "+when(u)).join(", ")}</small>`;
+    const T=AnalystAgent.paper.filter(q=>q.mode==="zz"&&q.closeT>R.at&&(q.res==="W"||q.res==="L")),W=T.filter(q=>q.res==="W").length;
+    body+=`<small>Live since this choice: ${T.length?`${W}/${T.length} wins (${(W/T.length*100).toFixed(0)}%, break-even ${(be*100).toFixed(1)}%)`:"no results yet"} · chosen ${uM(R.at)} for ${R.exp} min · next check by ${when(R.at+ZZ_AUTO_HRS*3600e3)}${R.exp!==S.exp?" · <b>re-checking for "+S.exp+" min</b>":""}</small>`;
+    if(busy)body+=`<small class="ok">${esc(ZZA.msg||"Re-checking the best pairs...")}</small>`;
+    else if(ZZA.msg)body+=`<small>${esc(ZZA.msg)}</small>`;
+    const lg=(R.log||[]).slice(-5).reverse();
+    if(lg.length)body+=`<small style="margin-top:6px"><b>What it learned</b></small>`+lg.map(x=>`<small>${uM(x.t)} · ${esc(x.m)}</small>`).join("");}
+  return `<div class="card" style="border-left:4px solid #22c55e"><b>🤖 Auto mode</b>
+    <small>One tap: it picks the best pairs and settings for OTC and forex, sends a signal when all 5 ZigZag conditions agree, grades every signal at expiry and learns from it (losing pairs are stopped, it re-chooses when results drop). Signals are never guaranteed. No martingale.</small>
+    ${body}
+    <div style="margin-top:6px"><button data-zzretune="1" ${busy?"disabled":""} style="background:#0e7490;width:auto;padding:9px 14px">${busy?"Checking...":"Check again now"}</button>
+    <button data-zzauto="0" style="background:#27324a;width:auto;padding:9px 14px">Turn off Auto (manual)</button></div></div>`;
+}
 function zzFreeze(g){const P=ZZS.pat&&ZZS.pat[g];if(!P||P.none)return;
   if(!P.proven&&!confirm("This pattern is NOT proven on unseen data. Freeze it anyway?"))return;
   S.zz.freeze=Object.assign({},S.zz.freeze||{},{[g]:{dev:P.dev,cool:P.cool,pairs:P.pairs,sessions:P.sessions,oosWin:+P.oos.winPct.toFixed(4),oosN:P.oos.n,proven:P.proven,exp:ZZS.pat.exp,at:Date.now()}});
@@ -1099,7 +1200,7 @@ function zzLiveHtml(){
 function zzPatHtml(){
   const Pt=ZZS.pat,fz=S.zz.freeze||{};let h="";
   for(const g of ["otc","fx"]){const F=fz[g];
-    if(F)h+=`<div class="card" style="border-left:4px solid #22c55e"><b>🔒 Frozen ${g==="otc"?"OTC":"forex"} pattern</b><small>ZigZag ${F.dev}% · cooldown ${F.cool} min · SMA 14 · pairs: ${F.pairs.map(esc).join(", ")} · sessions: ${F.sessions.join(", ")} · out-of-sample ${(F.oosWin*100).toFixed(1)}% on ${F.oosN} trades ${F.proven?"(PROVEN)":"(not proven)"} · frozen ${uM(F.at)}</small><small>Live ${g==="otc"?"OTC":"forex"} signals now use exactly this pattern; other pairs and sessions of this market are skipped.</small><button data-zzunfreeze="${g}" style="background:#27324a">Unfreeze ${g==="otc"?"OTC":"forex"} pattern</button></div>`;}
+    if(F&&!zzAutoOn())h+=`<div class="card" style="border-left:4px solid #22c55e"><b>🔒 Frozen ${g==="otc"?"OTC":"forex"} pattern</b><small>ZigZag ${F.dev}% · cooldown ${F.cool} min · SMA 14 · pairs: ${F.pairs.map(esc).join(", ")} · sessions: ${F.sessions.join(", ")} · out-of-sample ${(F.oosWin*100).toFixed(1)}% on ${F.oosN} trades ${F.proven?"(PROVEN)":"(not proven)"} · frozen ${uM(F.at)}</small><small>Live ${g==="otc"?"OTC":"forex"} signals now use exactly this pattern; other pairs and sessions of this market are skipped.</small><button data-zzunfreeze="${g}" style="background:#27324a">Unfreeze ${g==="otc"?"OTC":"forex"} pattern</button></div>`;}
   if(!Pt)return h;
   if(PMIN.pat)return h+`<div class="card">${panelHead("pat","Best pattern search")}</div>`;
   h+=`<div class="card">${panelHead("pat",`Best pattern search · ${Pt.exp} min · payout ${Pt.payout}%`)}<small>Settings, pairs and sessions are chosen on the OLDER 70% of history; the whole pattern is then checked on the NEWEST 30% it never saw. Only that check counts.</small>`;
@@ -1108,7 +1209,7 @@ function zzPatHtml(){
     h+=`<div style="margin-top:8px;padding:9px;border-radius:9px;background:${P.proven?"#123522":"#1b2436"}"><b>${nm} pattern</b> ${P.proven?'<b style="color:#6fdc8c">PROVEN</b>':'<b style="color:#fcd38d">not proven</b>'}
       <small>ZigZag ${P.dev}% · cooldown ${P.cool} min · SMA 14<br>Pairs: ${P.pairs.map(esc).join(", ")}${P.pairs.length<P.allPairs.length?` (dropped: ${P.allPairs.filter(p=>!P.pairs.includes(p)).map(esc).join(", ")})`:""}<br>Sessions: ${P.sessions.join(", ")}</small>
       <small>In-sample ${(P.is.winPct*100).toFixed(1)}% on ${P.is.n} · <b>out-of-sample ${(P.oos.winPct*100).toFixed(1)}% on ${P.oos.n}</b> (worst case ${(P.oos.low*100).toFixed(1)}% vs break-even ${(P.be*100).toFixed(1)}%) · without the pair/session filter ${(P.oosAll.winPct*100).toFixed(1)}% · about ${P.perDay.toFixed(1)} signals/day · longest losing run ${P.oos.maxLossStreak}</small>
-      <button data-zzfreeze="${g}" style="background:#15803d">${fz[g]?"Replace frozen":"Freeze"} ${nm} pattern</button></div>`;}
+      ${zzAutoOn()?"":`<button data-zzfreeze="${g}" style="background:#15803d">${fz[g]?"Replace frozen":"Freeze"} ${nm} pattern</button>`}</div>`;}
   return h+`</div>`;
 }
 async function zzRunOptimize(){
@@ -1132,9 +1233,15 @@ async function zzRunBacktest(){
 }
 function zzStatsRow(name,x,be){const n=x.wins+x.losses;return `<tr><td>${esc(name)}</td><td>${x.trades}</td><td>${x.wins}</td><td>${x.losses}</td><td class="${n&&x.winPct>be?"g":""}">${n?(x.winPct*100).toFixed(1)+"%":"-"}</td><td>${x.maxLossStreak}</td><td>${x.pl>=0?"+":""}${x.pl.toFixed(1)}</td></tr>`;}
 /* ---- signals the background watcher sent as notifications (same values as the notification) ---- */
-let BGS=[],HEART=null;
+let BGS=[],HEART=null,BGALIVE=false,BGCHK=false;
 async function loadBg(){try{const j=await (await fetch("api/signals",{cache:"no-store"})).json();if(j&&Array.isArray(j.signals)){BGS=j.signals;renderBg();}}catch(e){}
-  try{const st=await (await fetch("api/status",{cache:"no-store"})).json();HEART=st.heartbeat||null;renderHeart(st);if(S.mkt==="zz")renderZZ();}catch(e){}}
+  try{const st=await (await fetch("api/status",{cache:"no-store"})).json();HEART=st.heartbeat||null;BGALIVE=!!(st.watcher&&HEART&&Date.now()-HEART.at<150000);BGCHK=true;renderHeart(st);}catch(e){BGALIVE=false;BGCHK=true;}
+  try{const a=await (await fetch("api/auto",{cache:"no-store"})).json();ZZA.tuning=!!a.tuning;
+    if(ZZA.sent&&a.res&&a.res.at>=ZZA.sent){ZZA.sent=0;ZZA.msg="";}
+    // the watcher's choice is the one in use (it may also change between tunes, when it stops a losing pair)
+    if(a.res&&a.res.freeze&&(!ZZA.res||a.res.at>ZZA.res.at||(BGALIVE&&JSON.stringify(a.res)!==JSON.stringify(ZZA.res)))){ZZA.res=a.res;try{localStorage.setItem("zz_auto",JSON.stringify(a.res));}catch(e){}
+      if(zzAutoApply()){resetAll();drawChips();render();refreshNow();}}}catch(e){}
+  if(S.mkt==="zz")renderZZ();}
 function drawNotif(){const b=$("notifBtn");if(!b)return;b.className=S.notify?"on":"off";
   b.textContent=S.notify?"🔔 Notifications ON · tap to turn off":"🔕 Notifications OFF · tap to turn on (signals still show here)";}
 function renderHeart(st){const el=$("bghead");if(!el)return;const h=st&&st.heartbeat,age=h?Math.round((Date.now()-h.at)/1000):null;
@@ -1179,7 +1286,8 @@ function renderZZ(){
       <small>Numbers in each cell: win % · trades · P/L in units at payout ${S.payout}%.</small></div>`;}
   if(B&&PMIN.bt)bt=`<div class="card">${panelHead("bt",`Backtest · ${B.exp} min · ZigZag ${B.dev}%`)}</div>`;
   if(O&&PMIN.opt)opt=`<div class="card">${panelHead("opt",`Best settings search · ${O.exp} min`)}</div>`;
-  el.innerHTML=`<div class="card"><b>ZigZag strategy</b>
+  const todayTxt=`<b>Today (UAE)</b>: ${today.length} signal(s) · ${W} win · ${L} loss${D?` · ${D} draw`:""}${P?` · ${P} waiting`:""} · win rate ${n?(W/n*100).toFixed(1)+"%":"-"} · P/L ${(W*pay-L).toFixed(2)} units`;
+  const adv=`<div class="card"><b>ZigZag strategy</b>
     <small>Rules on the CLOSED 1-minute candle. HIGHER when the confirmed ZigZag swing is up, Supertrend (10,3) is green, close &gt; SMA 14, RSI 14 &gt; 50 and the candle is bullish. LOWER when all five are bearish. Otherwise WAIT. No martingale. Signals are never guaranteed.</small>
     <div style="margin-top:6px">ZigZag ${sel("dev",[5,2,1,0.5,0.2,0.1,0.05],S.zz.dev,v=>v+"%")} Cooldown ${sel("cool",[0,1,2,3,5,10,15],S.zz.cool,v=>v+" min")} Max/day ${sel("maxDay",[5,10,20,30,50,100],S.zz.maxDay,v=>v)}</div>
     ${HEART&&HEART.mkt==="zz"?`<small class="${HEART.limit?"bad":"ok"}">Background watcher: last check ${uS(HEART.last||HEART.at)} · today ${HEART.today}/${HEART.maxDay} notification signals${HEART.limit?" · DAILY LIMIT REACHED, no more alerts today (raise Max/day)":""}${HEART.dev!==S.zz.dev||HEART.sma!==(S.zz.sma||14)?" · settings still syncing":""}</small>`:""}
@@ -1188,9 +1296,13 @@ function renderZZ(){
     <button data-zzopt="1" ${ZZS.busy?"disabled":""} style="background:#0e7490">${ZZS.busy?"Working...":"Find best settings (ZigZag x cooldown)"}</button>
     <button data-zzpat="1" ${ZZS.busy?"disabled":""} style="background:#15803d">${ZZS.busy?(ZZS.msg||"Working..."):"Find best pattern for OTC and forex (to freeze)"}</button>
     <button data-zzlive="1" style="background:#334155">Analyze my live ZigZag results</button>
-    ${S.zz.freeze&&(S.zz.freeze.otc||S.zz.freeze.fx)?`<small class="ok">🔒 Frozen pattern(s) active for: ${["otc","fx"].filter(g=>S.zz.freeze[g]).map(g=>g==="otc"?"OTC":"forex").join(" and ")}. They override the ZigZag and cooldown settings above for those pairs.</small>`:""}
-    <small><b>Today (UAE)</b>: ${today.length} signal(s) · ${W} win · ${L} loss${D?` · ${D} draw`:""}${P?` · ${P} waiting`:""} · win rate ${n?(W/n*100).toFixed(1)+"%":"-"} · loss rate ${n?(L/n*100).toFixed(1)+"%":"-"} · P/L ${(W*pay-L).toFixed(2)} units</small></div>${zzPatHtml()}${zzLiveHtml()}${opt}${bt}`;
+    ${!zzAutoOn()&&S.zz.freeze&&(S.zz.freeze.otc||S.zz.freeze.fx)?`<small class="ok">🔒 Frozen pattern(s) active for: ${["otc","fx"].filter(g=>S.zz.freeze[g]).map(g=>g==="otc"?"OTC":"forex").join(" and ")}. They override the ZigZag and cooldown settings above for those pairs.</small>`:""}
+    ${zzAutoOn()?'<small class="ok">Auto mode is on: it sets the pairs, ZigZag % and cooldown itself (Max/day still applies). Turn Auto off to use these tools by hand.</small>':""}
+    <small>${todayTxt}</small></div>${zzPatHtml()}${zzLiveHtml()}${opt}${bt}`;
+  el.innerHTML=zzAutoOn()?`${zzAutoHtml()}<div class="card"><small>${todayTxt}</small></div><details id="zzadv" ${ZZS.adv?"open":""} style="margin-top:6px"><summary style="cursor:pointer;color:var(--mut);padding:8px 2px">Advanced (manual tools, backtest, analysis)</summary>${adv}</details>`
+    :`<div class="card"><b>Manual mode</b><small>You choose pairs and settings yourself.</small><button data-zzauto="1" style="background:#15803d">🤖 Turn on Auto mode (recommended)</button></div>${adv}`;
 }
+document.addEventListener("toggle",e=>{if(e.target&&e.target.id==="zzadv")ZZS.adv=e.target.open;},true);
 
 /* =====================================================================
    AI AGENTS
@@ -1409,6 +1521,7 @@ async function runAll(){
   $("status").textContent=`Updated ${uS(Date.now())} UAE | data: IQ Option (practice) via Termux`;
   busy=false;$("refresh").disabled=false;$("refresh").textContent="Analyse now";render();
   PatternAgent.refresh().catch(()=>{});
+  zzAutoTick().catch(e=>{ZZA.busy=false;alog("Orchestrator","Auto mode check failed: "+String(e&&e.message||e).slice(0,80));});
 }
 function schedule(){clearTimeout(timer);if(!S.auto)return;const tf=TF(),now=Date.now(),next=Math.ceil(now/tf)*tf+3000;   // IQ Option feed: closed candle is ready within seconds
   timer=setTimeout(async()=>{await runAll();schedule();},next-now);}
@@ -1756,7 +1869,10 @@ function logHtml(){
    <div>${x.res?`<span class="res ${x.res==="D"?"":x.res}" data-flip="${x.id}" title="tap to correct">${x.res==="W"?"WIN":x.res==="L"?"LOSS":"DRAW"}${x.auto?" · auto":""}</span>`:x.entry!=null&&Date.now()<x.expiryAt+3*TF()?`<span class="res" style="background:#27324a">waiting · ${uM(x.expiryAt)}</span>`:`<button data-id="${x.id}" data-r="W" class="mini w">Win</button><button data-id="${x.id}" data-r="L" class="mini l">Loss</button>`}</div></div>`).join(""):"No trades logged yet.";
 }
 $("zzpanel").onchange=e=>{const t=e.target.closest("[data-zz]");if(!t)return;S.zz[t.dataset.zz]=+t.value;save();resetAll();ZZS.bt=null;render();refreshNow();};
-$("zzpanel").onclick=e=>{if(e.target.closest("[data-zzbt]"))zzRunBacktest();if(e.target.closest("[data-zzopt]"))zzRunOptimize();
+$("zzpanel").onclick=e=>{if(e.target.closest("[data-zzretune]"))zzAutoRetune();
+  const za=e.target.closest("[data-zzauto]");if(za){S.zz.auto=za.dataset.zzauto==="1";if(S.zz.auto)zzAutoApply();save();resetAll();drawChips();render();renderZZ();refreshNow();
+    alog("Orchestrator",S.zz.auto?"Auto mode ON: it chooses the pairs and settings itself":"Auto mode OFF: manual pairs and settings");return;}
+  if(e.target.closest("[data-zzbt]"))zzRunBacktest();if(e.target.closest("[data-zzopt]"))zzRunOptimize();
   if(e.target.closest("[data-zzpat]"))zzRunPattern();if(e.target.closest("[data-zzlive]"))zzAnalyzeLive();
   const fz=e.target.closest("[data-zzfreeze]");if(fz)zzFreeze(fz.dataset.zzfreeze);const uf=e.target.closest("[data-zzunfreeze]");if(uf)zzUnfreeze(uf.dataset.zzunfreeze);
   const u=e.target.closest("[data-zzuse]");if(u){const [d,m,c]=u.dataset.zzuse.split("|").map(Number);S.zz.dev=d;S.zz.sma=14;S.zz.cool=c;save();resetAll();ZZS.bt=null;render();renderZZ();refreshNow();
@@ -1777,6 +1893,8 @@ function tick(){
 function setChart(){const pair=$("chartPair").value,iv=S.mkt==="otc"?"1":S.exp===15?"15":"5";if(!TV[pair])return;
   $("tv").src=`https://s.tradingview.com/widgetembed/?symbol=${encodeURIComponent(TV[pair])}&interval=${iv}&theme=dark&style=1&timezone=Asia%2FDubai&hidesidetoolbar=1&withdateranges=0&saveimage=0&locale=en`;}
 function drawChips(){
+  if(zzAutoOn()){$("chips").innerHTML=`<p class="note" style="margin:4px 0">🤖 Auto mode picks the pairs itself: ${S.pairs.map(lbl).join(", ")}. Turn Auto off in the ZigZag panel to choose your own.</p>`;
+    $("chartPair").innerHTML=ALL.map(p=>`<option value="${p}">${lbl(p)}</option>`).join("");return;}
   $("chips").innerHTML=ALL.map(p=>`<label><input type="checkbox" data-p="${p}" ${S.pairs.includes(p)?"checked":""}> ${lbl(p)}</label>`).join("");
   document.querySelectorAll("#chips input").forEach(cb=>cb.onchange=()=>{
     S.pairs=[...document.querySelectorAll("#chips input:checked")].map(x=>x.dataset.p);

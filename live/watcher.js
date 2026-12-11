@@ -80,6 +80,7 @@ try { new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Dubai" }).format(0); } 
 }
 
 /* ---------- load the app ---------- */
+g.__watcher = true;   // the app code knows it runs here: this watcher chooses (Auto mode) and the app only shows it
 const html = fs.readFileSync(path.join(HERE, "web", "index.html"), "utf8");
 const scripts = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)].map(m => m[1]);
 if (scripts.length < 2) { log("could not read web/index.html"); process.exit(1); }
@@ -149,10 +150,12 @@ vm.runInThisContext(`
     globalThis.__applySettings=function(v){
       if(!v||typeof v!=="object")return false;let ch=false;
       if((v.mkt==="fx"||v.mkt==="otc"||v.mkt==="zz")&&v.mkt!==S.mkt){S.mkt=v.mkt;S.pairs=[];ch=true;}
-      if(v.zz&&typeof v.zz==="object"&&v.zz.freeze&&typeof v.zz.freeze==="object"&&JSON.stringify(v.zz.freeze)!==JSON.stringify(S.zz.freeze||{})){S.zz.freeze=v.zz.freeze;ch=true;__log("frozen ZigZag pattern(s) updated: "+(Object.keys(v.zz.freeze).join(", ")||"none"));}
+      if(v.zz&&typeof v.zz.auto==="boolean"&&v.zz.auto!==(S.zz.auto!==false)){S.zz.auto=v.zz.auto;ch=true;__log("ZigZag Auto mode turned "+(v.zz.auto?"ON":"OFF")+" from the app");}
+      const auto=zzAutoOn()||(v.mkt==="zz"&&S.zz.auto!==false);   // Auto mode: pairs and patterns are chosen here, not taken from settings
+      if(!auto&&v.zz&&typeof v.zz==="object"&&v.zz.freeze&&typeof v.zz.freeze==="object"&&JSON.stringify(v.zz.freeze)!==JSON.stringify(S.zz.freeze||{})){S.zz.freeze=v.zz.freeze;ch=true;__log("frozen ZigZag pattern(s) updated: "+(Object.keys(v.zz.freeze).join(", ")||"none"));}
       if(v.zz&&typeof v.zz==="object"){for(const k of ["dev","cool","maxDay","sma"])if(typeof v.zz[k]==="number"&&v.zz[k]!==S.zz[k]){S.zz[k]=v.zz[k];ch=true;}}
       applyMarket();
-      if(Array.isArray(v.pairs)){const p=v.pairs.filter(x=>ALL.includes(x));if(p.length&&p.join()!==S.pairs.join()){S.pairs=p;ch=true;}}
+      if(!auto&&Array.isArray(v.pairs)){const p=v.pairs.filter(x=>ALL.includes(x));if(p.length&&p.join()!==S.pairs.join()){S.pairs=p;ch=true;}}
       if(v.exp&&TFMIN[v.exp]&&v.exp!==S.exp){S.exp=v.exp;ch=true;}
       if(v.payout&&v.payout!==S.payout){S.payout=v.payout;ch=true;}
       for(const k of ["strict","mtf"])if(typeof v[k]==="boolean"&&v[k]!==S[k]){S[k]=v[k];ch=true;}
@@ -177,7 +180,14 @@ async function syncSettings(first) {
   await syncSettings(true);
   vm.runInThisContext("S.auto=true;getWorker();refreshNow();");
   notify("Premamulu Live is watching", "Background analysis is running. You will get a notification for every approved signal and its WIN/LOSS result.", { id: 99 });
-  setInterval(async () => { if (await syncSettings(false)) vm.runInThisContext("refreshNow();"); }, 30000);
+  setInterval(async () => {
+    if (await syncSettings(false)) vm.runInThisContext("refreshNow();");
+    // Auto mode: "Check again now" in the app
+    try { const a = await (await realFetch(BASE + "api/auto")).json();
+      if (a && a.req) vm.runInThisContext("(function(r){if(r>ZZA.req){ZZA.req=r;if(zzAutoOn()&&!ZZA.busy){__log('Auto mode: check requested from the app');zzAutoTick().catch(()=>{});}}})")(a.req); } catch (e) {}
+  }, 30000);
+  // Auto mode: publish the current choice right away so the app shows it
+  setTimeout(() => { try { vm.runInThisContext("if(ZZA.res)zzAutoSave();"); } catch (e) {} }, 4000);
   // heartbeat: lets the app show that background alerts are alive, what they watch and today's count
   const beat = () => { try { g.__post2("api/heartbeat", vm.runInThisContext("__heart()")); } catch (e) {} };
   setTimeout(beat, 5000); setInterval(beat, 30000);

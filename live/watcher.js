@@ -120,7 +120,8 @@ vm.runInThisContext(`
           "Entry "+fmtP(x.pair,x.entry)+" at "+uM(x.closeT)+" → expiry "+fmtP(x.pair,x.exit)+" at "+uM(x.expiryAt)+" UAE\\n"+
           "Live record "+x.exp+" min: "+(r.n?r.w+"/"+r.n+" wins ("+Math.round(100*r.w/r.n)+"%)":"-"),
           {alert:false,id:8000+(x.closeT/60000)%1000});
-        __post({id:x.pair+"|"+x.closeT+"|"+x.exp,res:x.res,exit:x.exit});}
+        __post({id:x.pair+"|"+x.closeT+"|"+x.exp,res:x.res,exit:x.exit});
+        __post2("api/results",{trades:[__rec(x)]});}
     };
     // 3a) ZigZag mode: say clearly (once a day) when the daily limit stops the alerts
     if(typeof processZZ==="function"){const pz0=processZZ;let limDay="";globalThis.processZZ=function(pair,cs,tf,expected,mk){const r=pz0(pair,cs,tf,expected,mk);
@@ -140,12 +141,15 @@ vm.runInThisContext(`
       const fp=PatternAgent.res&&PatternAgent.res.k===KC[S.exp]?PatternAgent.res.rules.length:null,r=AnalystAgent.record(S.exp);
       return {mkt:MKTS[S.mkt].name+(S.mkt==="zz"?" (ZigZag "+S.zz.dev+"%)":""),zz:S.mkt==="zz",exp:S.exp,pairs:S.pairs.length,strat,pats,ai,fp,tops,rec:r,closed:marketClosed()};
     };
+    // graded signals -> server (kept across restarts for the live results analysis)
+    globalThis.__rec=x=>({id:x.pair+"|"+x.closeT+"|"+x.exp,mode:x.mode||"fx",pair:x.pair,side:x.side,exp:x.exp,closeT:x.closeT,res:x.res,dev:x.cfg?x.cfg.dev:null,cool:x.cfg?x.cfg.cool:null,frozen:x.cfg?!!x.cfg.frozen:false});
     // 3) agent log to the Termux screen
     const alog0=alog;globalThis.alog=function(a,m){alog0(a,m);__log(a+": "+m);};
     // 4) follow the app's settings (market, pairs, expiry, payout, filters)
     globalThis.__applySettings=function(v){
       if(!v||typeof v!=="object")return false;let ch=false;
       if((v.mkt==="fx"||v.mkt==="otc"||v.mkt==="zz")&&v.mkt!==S.mkt){S.mkt=v.mkt;S.pairs=[];ch=true;}
+      if(v.zz&&typeof v.zz==="object"&&v.zz.freeze&&typeof v.zz.freeze==="object"&&JSON.stringify(v.zz.freeze)!==JSON.stringify(S.zz.freeze||{})){S.zz.freeze=v.zz.freeze;ch=true;__log("frozen ZigZag pattern(s) updated: "+(Object.keys(v.zz.freeze).join(", ")||"none"));}
       if(v.zz&&typeof v.zz==="object"){for(const k of ["dev","cool","maxDay","sma"])if(typeof v.zz[k]==="number"&&v.zz[k]!==S.zz[k]){S.zz[k]=v.zz[k];ch=true;}}
       applyMarket();
       if(Array.isArray(v.pairs)){const p=v.pairs.filter(x=>ALL.includes(x));if(p.length&&p.join()!==S.pairs.join()){S.pairs=p;ch=true;}}
@@ -177,6 +181,9 @@ async function syncSettings(first) {
   // heartbeat: lets the app show that background alerts are alive, what they watch and today's count
   const beat = () => { try { g.__post2("api/heartbeat", vm.runInThisContext("__heart()")); } catch (e) {} };
   setTimeout(beat, 5000); setInterval(beat, 30000);
+  // send the results already graded before this start, so the analysis has the full history
+  setTimeout(() => { try { const all = vm.runInThisContext("AnalystAgent.paper.filter(x=>x.res==='W'||x.res==='L'||x.res==='D').map(__rec)");
+    for (let i = 0; i < all.length; i += 100) g.__post2("api/results", { trades: all.slice(i, i + 100) }); } catch (e) {} }, 8000);
   // hourly status notification so you know it is working even when there are no signals
   setInterval(async () => {
     try {

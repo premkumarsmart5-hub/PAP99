@@ -204,3 +204,14 @@ Tap it again to turn the alerts back on. The watcher follows the switch within 3
 
 ### Result panels
 "Find best expiry", "Best settings search" and "Backtest" each have **Minimize** and **✕ Close** buttons. A minimized panel stays minimized while the screen refreshes.
+
+### Analyse live results and freeze the best pattern
+* **Analyze my live ZigZag results:** every graded ZigZag signal is grouped by market (OTC/forex), pair, session, time of day (UAE), direction, the ZigZag setting used, and expiry. The graded signals come from the background watcher, stored on the phone in `results.json` so they survive restarts, plus this app's own. Each group gets a verdict:
+  * **WORKING:** beats break-even even in the worst case (95%).
+  * **AVOID:** below break-even even in the best case.
+  * **unclear**, or **not enough data** (under 20 trades).
+* **Find best pattern for OTC and forex:** for each market separately, it chooses the ZigZag deviation and cooldown, then **which pairs and which sessions** to keep, all on the older 70% of history. The whole pattern is then verified on the newest 30%, giving PROVEN or not proven, with signals per day and the longest losing run.
+* **Freeze:**
+  * The app and the background watcher use exactly that pattern for that market: its ZigZag and cooldown, and only its pairs and sessions. Other pairs and sessions of that market are skipped, with the reason shown.
+  * OTC and forex can each have their own frozen pattern. **Unfreeze** anytime.
+  * SMA stays 14.

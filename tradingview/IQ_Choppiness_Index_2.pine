@@ -1,0 +1,8 @@
+//@version=5
+// Choppiness Index, period 2, levels 61.8 / 38.2 (companion pane for IQ_ALMA_Choppiness_1m.pine).
+// CHOP = 100 * log10( sum(true range, 2) / (highest high(2) - lowest low(2)) ) / log10(2)
+indicator("IQ Choppiness Index (2)", overlay = false)
+chop = 100 * math.log10(math.sum(ta.tr(true), 2) / (ta.highest(high, 2) - ta.lowest(low, 2))) / math.log10(2)
+plot(chop, "Choppiness 2", color = color.new(#a78bfa, 0), linewidth = 2)
+hline(61.8, "61.8 (choppy)", color = color.new(#ef4444, 0), linestyle = hline.style_dashed)
+hline(38.2, "38.2 (trending)", color = color.new(#22c55e, 0), linestyle = hline.style_dashed)

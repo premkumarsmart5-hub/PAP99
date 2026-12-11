@@ -41,7 +41,7 @@ ASSETS = {
     # OTC (IQ Option's own weekend/night prices)
     "EURUSD-OTC": 76, "EURJPY-OTC": 79, "GBPUSD-OTC": 81, "USDJPY-OTC": 85,
 }
-INTERVALS = {"1min": 60, "5min": 300}
+INTERVALS = {"5sec": 5, "10sec": 10, "15sec": 15, "30sec": 30, "1min": 60, "5min": 300}
 
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"), "/index.html": ("index.html", "text/html; charset=utf-8"),
           "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
@@ -388,17 +388,34 @@ def clean_auto(r):
 def clean_settings(v):
     """Only accept known keys with sane values (the background watcher reads these)."""
     out = {}
-    if v.get("mkt") in ("fx", "otc", "zz", "al"):
+    if v.get("mkt") in ("fx", "otc", "zz", "al", "tf"):
         out["mkt"] = v["mkt"]
     names = {k[:3] + "/" + k[3:] if "-OTC" not in k else k[:3] + "/" + k[3:] for k in ASSETS}
     if isinstance(v.get("pairs"), list):
         out["pairs"] = [p for p in v["pairs"] if isinstance(p, str) and p in names][:20]
-    for k, lo, hi in (("exp", 1, 15), ("payout", 50, 100)):
-        if isinstance(v.get(k), (int, float)) and lo <= v[k] <= hi:
-            out[k] = int(v[k])
+    if v.get("exp") in (0.5, 1, 2, 3, 5, 10, 15):   # minutes (0.5 = the 30-second expiry)
+        out["exp"] = v["exp"]
+    if isinstance(v.get("payout"), (int, float)) and 50 <= v["payout"] <= 100:
+        out["payout"] = int(v["payout"])
     for k in ("strict", "mtf", "auto", "notify"):
         if isinstance(v.get(k), bool):
             out[k] = v[k]
+    t = v.get("tf")
+    if isinstance(t, dict):  # Trendline + Fibonacci strategy settings
+        tf = {}
+        for k, lo, hi in (("tfSec", 5, 60), ("pivot", 1, 20), ("tolMult", 0.01, 5), ("zoneTol", 0.05, 5), ("minZone", 1, 10), ("srLook", 50, 2000),
+                          ("minTouches", 2, 10), ("wick", 0.5, 10), ("strongBody", 0.1, 1), ("invLook", 1, 20), ("minScore", 0, 100), ("delaySec", 0, 30),
+                          ("stake", 0, 1e6), ("maxStake", 0, 1e6), ("maxDayLoss", 0, 1e7), ("maxConsec", 1, 100), ("maxDay", 1, 1000), ("resumeAt", 0, 10**14)):
+            if num(t.get(k), lo, hi):
+                tf[k] = t[k]
+        if isinstance(t.get("stop"), bool):
+            tf["stop"] = t["stop"]
+        if isinstance(t.get("fibLevels"), list):
+            tf["fibLevels"] = [x for x in t["fibLevels"] if x in (0.236, 0.382, 0.5, 0.618)]
+        if isinstance(t.get("show"), dict):
+            tf["show"] = {k: bool(t["show"].get(k)) for k in ("tl", "fib", "sr", "mk")}
+        if tf:
+            out["tf"] = tf
     z = v.get("zz")
     if isinstance(z, dict):  # ZigZag strategy settings
         zz = {}

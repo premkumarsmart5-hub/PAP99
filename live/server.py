@@ -320,7 +320,7 @@ def load_settings():
 def clean_settings(v):
     """Only accept known keys with sane values (the background watcher reads these)."""
     out = {}
-    if v.get("mkt") in ("fx", "otc", "zz", "at"):
+    if v.get("mkt") in ("fx", "otc", "zz"):
         out["mkt"] = v["mkt"]
     names = {k[:3] + "/" + k[3:] if "-OTC" not in k else k[:3] + "/" + k[3:] for k in ASSETS}
     if isinstance(v.get("pairs"), list):
@@ -339,17 +339,6 @@ def clean_settings(v):
                 zz[k] = z[k]
         if zz:
             out["zz"] = zz
-    a = v.get("at")
-    if isinstance(a, dict):  # Alex Trader strategy settings
-        at = {}
-        for k, lo, hi in (("kcLen", 2, 200), ("kcMult", 0.1, 10), ("kcAtr", 2, 200), ("zzDepth", 1, 50), ("zzDev", 0, 500),
-                          ("zzBack", 0, 50), ("aroon", 2, 200), ("cool", 0, 120), ("maxDay", 1, 500)):
-            if isinstance(a.get(k), (int, float)) and lo <= a[k] <= hi:
-                at[k] = a[k]
-        if a.get("minQ") in ("moderate", "strong"):
-            at["minQ"] = a["minQ"]
-        if at:
-            out["at"] = at
     return out
 
 

@@ -1,0 +1,37 @@
+//@version=5
+// IQ Option 1-minute ALMA + Choppiness Index strategy (signals). Use on a 1-minute chart, 1-minute expiry.
+// Exact rules, fixed parameters:
+//   ALMA fast 9 / ALMA slow 10 (offset 0.85, sigma 6, source close); Choppiness Index 2 (61.8 / 38.2)
+//   HIGHER: ALMA 9 crosses above ALMA 10 on the CLOSED candle AND Choppiness < 38.2
+//   LOWER : ALMA 9 crosses below ALMA 10 on the CLOSED candle AND Choppiness < 38.2
+// One signal per crossover (a crossover exists on one candle only). No martingale, no recovery, no stake changes.
+// Signals are not guaranteed. The Choppiness pane is the companion script IQ_Choppiness_Index_2.pine.
+indicator("IQ ALMA 9/10 + Choppiness 2 (1m)", overlay = true, max_labels_count = 500)
+
+fastAlma = ta.alma(close, 9, 0.85, 6)
+slowAlma = ta.alma(close, 10, 0.85, 6)
+chop     = 100 * math.log10(math.sum(ta.tr(true), 2) / (ta.highest(high, 2) - ta.lowest(low, 2))) / math.log10(2)
+
+crossUp   = ta.crossover(fastAlma, slowAlma)
+crossDown = ta.crossunder(fastAlma, slowAlma)
+trending  = chop < 38.2
+// confirmed only when the candle has closed (no signal from the forming candle, no repainting)
+higher = crossUp and trending and barstate.isconfirmed
+lower  = crossDown and trending and barstate.isconfirmed
+
+plot(fastAlma, "ALMA 9 (fast)", color = color.new(#38bdf8, 0), linewidth = 2)
+plot(slowAlma, "ALMA 10 (slow)", color = color.new(#f59e0b, 0), linewidth = 2)
+plotshape(higher, "HIGHER", shape.arrowup, location.belowbar, color.new(#22c55e, 0), size = size.normal, text = "HIGHER")
+plotshape(lower, "LOWER", shape.arrowdown, location.abovebar, color.new(#ef4444, 0), size = size.normal, text = "LOWER")
+
+if higher
+    label.new(bar_index, low, "HIGHER 1m\n" + syminfo.ticker + "\nALMA9 " + str.tostring(fastAlma, format.mintick) + "\nALMA10 " + str.tostring(slowAlma, format.mintick) + "\nChop " + str.tostring(chop, "#.0"), style = label.style_label_up, color = color.new(#22c55e, 20), textcolor = color.white, size = size.small)
+if lower
+    label.new(bar_index, high, "LOWER 1m\n" + syminfo.ticker + "\nALMA9 " + str.tostring(fastAlma, format.mintick) + "\nALMA10 " + str.tostring(slowAlma, format.mintick) + "\nChop " + str.tostring(chop, "#.0"), style = label.style_label_down, color = color.new(#ef4444, 20), textcolor = color.white, size = size.small)
+
+alertcondition(higher, "HIGHER (ALMA + Chop)", "HIGHER 1m: ALMA 9 crossed above ALMA 10, Choppiness below 38.2")
+alertcondition(lower, "LOWER (ALMA + Chop)", "LOWER 1m: ALMA 9 crossed below ALMA 10, Choppiness below 38.2")
+if higher
+    alert("HIGHER 1m " + syminfo.ticker + " · ALMA9 " + str.tostring(fastAlma, format.mintick) + " · ALMA10 " + str.tostring(slowAlma, format.mintick) + " · Chop " + str.tostring(chop, "#.0"), alert.freq_once_per_bar_close)
+if lower
+    alert("LOWER 1m " + syminfo.ticker + " · ALMA9 " + str.tostring(fastAlma, format.mintick) + " · ALMA10 " + str.tostring(slowAlma, format.mintick) + " · Chop " + str.tostring(chop, "#.0"), alert.freq_once_per_bar_close)

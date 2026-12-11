@@ -100,15 +100,16 @@ vm.runInThisContext(`
     AnalystAgent.open=function(pair,side,closeT,entry,stats){
       const had=this.paper.length;open0(pair,side,closeT,entry,stats);if(this.paper.length===had)return;__hour.signals++;
       const v=verdict(pair),exp=closeT+S.exp*60000,until=closeT+WIN[S.exp]*1000,call=side==="CALL";
-      const zzm=S.mkt==="zz",zv=zzm&&state[pair]&&state[pair].zz;
-      __notify((zzm?(call?"🟢 HIGHER ▲ ":"🔴 LOWER ▼ "):(call?"🟢 CALL ▲ ":"🔴 PUT ▼ "))+pair+" · "+S.exp+" min"+(zzm?" · ZigZag strategy":""),
+      const alm=S.mkt==="al",av=alm&&state[pair]&&state[pair].al,zzm=S.mkt==="zz"||alm,zv=S.mkt==="zz"&&state[pair]&&state[pair].zz;
+      __notify((zzm?(call?"🟢 HIGHER ▲ ":"🔴 LOWER ▼ "):(call?"🟢 CALL ▲ ":"🔴 PUT ▼ "))+pair+" · "+S.exp+" min"+(alm?" · ALMA + Chop":zzm?" · ZigZag strategy":""),
         "Enter now on IQ Option: tap "+(call?"HIGHER":"LOWER")+", expiry "+uM(exp)+" UAE (enter before "+uS(until)+")\\n"+
-        (zv?"5/5 conditions · RSI "+zv.rsi.toFixed(1)+" · SMA "+fmtP(pair,zv.sma)+" · Supertrend "+(zv.st>0?"bullish":"bearish")+" · ZigZag "+(zv.zz>0?"up":"down")+" · backtest "+(v.win?pct(v.win):"not run")+"\\n":
+        (av?"Signal candle "+uM(closeT-60000)+" UAE · ALMA fast "+fmtP(pair,av.fast)+" crossed "+(call?"above":"below")+" ALMA slow "+fmtP(pair,av.slow)+" · Choppiness "+av.chop.toFixed(1)+"\\n":
+         zv?"5/5 conditions · RSI "+zv.rsi.toFixed(1)+" · SMA "+fmtP(pair,zv.sma)+" · Supertrend "+(zv.st>0?"bullish":"bearish")+" · ZigZag "+(zv.zz>0?"up":"down")+" · backtest "+(v.win?pct(v.win):"not run")+"\\n":
         "Confidence "+v.conf+"% · win analytics "+(v.win?pct(v.win):"-")+" · quality "+(v.d&&v.d.tier||"-")+"\\n")+
         "Entry price "+fmtP(pair,entry)+(zzm?"":" · "+(v.d&&v.d.srcs||[]).slice(0,3).join(" + ")),
         {alert:true,color:call?"00ff00":"ff0000",id:7000+(closeT/60000)%1000});
       __post({id:pair+"|"+closeT+"|"+S.exp,pair,side,label:zzm?(call?"HIGHER":"LOWER"):side,mode:S.mkt,exp:S.exp,closeT,expiryAt:exp,until,entry,conf:v.conf,
-        info:zv?"5/5 · RSI "+zv.rsi.toFixed(1)+" · SMA "+fmtP(pair,zv.sma)+" · Supertrend "+(zv.st>0?"bullish":"bearish")+" · ZigZag "+(zv.zz>0?"up":"down"):(v.d&&v.d.srcs||[]).slice(0,2).join(" + ")});
+        info:av?"ALMA fast "+fmtP(pair,av.fast)+" · ALMA slow "+fmtP(pair,av.slow)+" · Choppiness "+av.chop.toFixed(1):zv?"5/5 · RSI "+zv.rsi.toFixed(1)+" · SMA "+fmtP(pair,zv.sma)+" · Supertrend "+(zv.st>0?"bullish":"bearish")+" · ZigZag "+(zv.zz>0?"up":"down"):(v.d&&v.d.srcs||[]).slice(0,2).join(" + ")});
     };
     // 2) WIN / LOSS at expiry from the real candle close
     const res0=AnalystAgent.resolve.bind(AnalystAgent);
@@ -116,8 +117,8 @@ vm.runInThisContext(`
       const open=this.paper.filter(x=>!x.res);res0(pair,cs,tf);
       for(const x of open){if(!x.res||x.res==="X")continue;if(x.res==="W")__hour.wins++;else if(x.res==="L")__hour.losses++;
         const r=this.record(x.exp),win=x.res==="W";
-        const sideTxt=x.mode==="zz"?(x.side==="CALL"?"HIGHER":"LOWER"):x.side;
-        __notify((win?"✅ WIN ":x.res==="L"?"❌ LOSS ":"➖ DRAW ")+x.pair+" "+sideTxt+" · "+x.exp+" min"+(x.mode==="zz"?" · ZigZag strategy":""),
+        const sideTxt=x.mode==="zz"||x.mode==="al"?(x.side==="CALL"?"HIGHER":"LOWER"):x.side;
+        __notify((win?"✅ WIN ":x.res==="L"?"❌ LOSS ":"➖ DRAW ")+x.pair+" "+sideTxt+" · "+x.exp+" min"+(x.mode==="zz"?" · ZigZag strategy":x.mode==="al"?" · ALMA + Chop":""),
           "Entry "+fmtP(x.pair,x.entry)+" at "+uM(x.closeT)+" → expiry "+fmtP(x.pair,x.exit)+" at "+uM(x.expiryAt)+" UAE\\n"+
           "Live record "+x.exp+" min: "+(r.n?r.w+"/"+r.n+" wins ("+Math.round(100*r.w/r.n)+"%)":"-"),
           {alert:false,id:8000+(x.closeT/60000)%1000});
@@ -132,7 +133,7 @@ vm.runInThisContext(`
       __lastCycle=Date.now();return r;};}
     // 3b) count every newly analysed candle for the hourly status
     const pp0=processPair,lastT={};globalThis.processPair=async function(p){const r=await pp0(p);__lastCycle=Date.now();const s=state[p];if(s&&s.t&&s.t!==lastT[p]){lastT[p]=s.t;__hour.candles++;}return r;};
-    globalThis.__heart=function(){const zz=S.mkt==="zz",today=zz?zzTrades(zzToday()).length:AnalystAgent.paper.filter(q=>q.mode===S.mkt&&new Date(q.closeT+4*3600e3).toISOString().slice(0,10)===new Date(Date.now()+4*3600e3).toISOString().slice(0,10)).length;
+    globalThis.__heart=function(){const zz=S.mkt==="zz",today=zz?zzTrades(zzToday()).length:S.mkt==="al"?alTrades(zzToday()).length:AnalystAgent.paper.filter(q=>q.mode===S.mkt&&new Date(q.closeT+4*3600e3).toISOString().slice(0,10)===new Date(Date.now()+4*3600e3).toISOString().slice(0,10)).length;
       return {at:Date.now(),last:__lastCycle||null,notify:S.notify!==false,mkt:S.mkt,exp:S.exp,pairs:S.pairs.length,today,maxDay:zz?S.zz.maxDay:null,limit:zz&&today>=S.zz.maxDay,dev:zz?S.zz.dev:null,sma:zz?(S.zz.sma||14):null,cool:zz?S.zz.cool:null};};
     globalThis.__status=function(){
       let strat=0,pats=0,ai=0;const tops=[];
@@ -140,7 +141,7 @@ vm.runInThisContext(`
         const sp=(v.rules||[]).filter(r=>r.pass&&!AnalystAgent.suspended(p,S.exp,r.name,r.wr)).length,pp=(v.pats||[]).filter(q=>q.pass&&!AnalystAgent.suspended(p,S.exp,q.name,q.wr)).length;
         strat+=sp;pats+=pp;if(v.edge)ai++;if(sp||pp||v.edge)tops.push(p+": "+(sp+pp+(v.edge?1:0)));}
       const fp=PatternAgent.res&&PatternAgent.res.k===KC[S.exp]?PatternAgent.res.rules.length:null,r=AnalystAgent.record(S.exp);
-      return {mkt:MKTS[S.mkt].name+(S.mkt==="zz"?" (ZigZag "+S.zz.dev+"%)":""),zz:S.mkt==="zz",exp:S.exp,pairs:S.pairs.length,strat,pats,ai,fp,tops,rec:r,closed:marketClosed()};
+      return {mkt:MKTS[S.mkt].name+(S.mkt==="zz"?" (ZigZag "+S.zz.dev+"%)":""),zz:S.mkt==="zz"||S.mkt==="al",exp:S.exp,pairs:S.pairs.length,strat,pats,ai,fp,tops,rec:r,closed:marketClosed()};
     };
     // graded signals -> server (kept across restarts for the live results analysis)
     globalThis.__rec=x=>({id:x.pair+"|"+x.closeT+"|"+x.exp,mode:x.mode||"fx",pair:x.pair,side:x.side,exp:x.exp,closeT:x.closeT,res:x.res,dev:x.cfg?x.cfg.dev:null,cool:x.cfg?x.cfg.cool:null,frozen:x.cfg?!!x.cfg.frozen:false});
@@ -149,7 +150,7 @@ vm.runInThisContext(`
     // 4) follow the app's settings (market, pairs, expiry, payout, filters)
     globalThis.__applySettings=function(v){
       if(!v||typeof v!=="object")return false;let ch=false;
-      if((v.mkt==="fx"||v.mkt==="otc"||v.mkt==="zz")&&v.mkt!==S.mkt){S.mkt=v.mkt;S.pairs=[];ch=true;}
+      if((v.mkt==="fx"||v.mkt==="otc"||v.mkt==="zz"||v.mkt==="al")&&v.mkt!==S.mkt){S.mkt=v.mkt;S.pairs=[];ch=true;}
       if(v.zz&&typeof v.zz.auto==="boolean"&&v.zz.auto!==(S.zz.auto!==false)){S.zz.auto=v.zz.auto;ch=true;__log("ZigZag Auto mode turned "+(v.zz.auto?"ON":"OFF")+" from the app");}
       const auto=zzAutoOn()||(v.mkt==="zz"&&S.zz.auto!==false);   // Auto mode: pairs and patterns are chosen here, not taken from settings
       if(!auto&&v.zz&&typeof v.zz==="object"&&v.zz.freeze&&typeof v.zz.freeze==="object"&&JSON.stringify(v.zz.freeze)!==JSON.stringify(S.zz.freeze||{})){S.zz.freeze=v.zz.freeze;ch=true;__log("frozen ZigZag pattern(s) updated: "+(Object.keys(v.zz.freeze).join(", ")||"none"));}
@@ -200,7 +201,7 @@ async function syncSettings(first) {
       const st = vm.runInThisContext("__status()"); let conn = "?";
       try { conn = (await (await realFetch(BASE + "api/status")).json()).status; } catch (e) { conn = "server not answering"; }
       const h = g.__hour, res = h.wins + h.losses ? `${h.wins} win / ${h.losses} loss` : "no results";
-      const why = st.closed ? "market closed (weekend)" : h.signals ? "" : st.zz ? "no candle met all 5 ZigZag-strategy conditions (or a cooldown/daily limit applied)" : (st.strat + st.pats + st.ai + (st.fp || 0)) ? "proven sources exist, but no setup passed every check" : "nothing beats break-even right now, so it is staying out";
+      const why = st.closed ? "market closed (weekend)" : h.signals ? "" : st.zz ? (st.mkt === "ALMA + Chop" ? "no fresh ALMA 9/10 crossover with Choppiness below 38.2" : "no candle met all 5 ZigZag-strategy conditions (or a cooldown/daily limit applied)") : (st.strat + st.pats + st.ai + (st.fp || 0)) ? "proven sources exist, but no setup passed every check" : "nothing beats break-even right now, so it is staying out";
       notify(`📊 Premamulu hourly status · ${h.signals} signal${h.signals === 1 ? "" : "s"}`,
         `${st.mkt} · ${st.pairs} pairs · ${st.exp} min · last hour: ${h.candles} candles checked, ${h.signals} signals, ${res}\n` +
         `Proven now: ${st.strat} strategies, ${st.pats} candle patterns, AI on ${st.ai} pair(s), fingerprint ${st.fp == null ? "scanning" : st.fp + " pattern(s)"}${st.tops.length ? " (" + st.tops.join(", ") + ")" : ""}\n` +

@@ -305,6 +305,12 @@ class Store:
 SETTINGS_FILE = os.path.join(HERE, "settings.json")
 WATCH = {"proc": None, "port": None}
 SIGNALS = []  # signals the background watcher sent as notifications (shown in the app)
+RESULTS_FILE = os.path.join(HERE, "results.json")
+try:
+    with open(RESULTS_FILE, encoding="utf-8") as _f:
+        RESULTS = {x["id"]: x for x in json.load(_f) if isinstance(x, dict) and isinstance(x.get("id"), str)}
+except (OSError, ValueError):
+    RESULTS = {}  # every graded signal from the background watcher (kept across restarts, for the results analysis)
 HEART = {}    # the background watcher's latest heartbeat (what it is watching, today's count, daily limit)
 
 
@@ -320,7 +326,7 @@ def load_settings():
 def clean_settings(v):
     """Only accept known keys with sane values (the background watcher reads these)."""
     out = {}
-    if v.get("mkt") in ("fx", "otc", "zz", "at"):
+    if v.get("mkt") in ("fx", "otc", "zz"):
         out["mkt"] = v["mkt"]
     names = {k[:3] + "/" + k[3:] if "-OTC" not in k else k[:3] + "/" + k[3:] for k in ASSETS}
     if isinstance(v.get("pairs"), list):
@@ -337,19 +343,27 @@ def clean_settings(v):
         for k, lo, hi in (("dev", 0.01, 10), ("cool", 0, 120), ("maxDay", 1, 500), ("sma", 2, 200)):
             if isinstance(z.get(k), (int, float)) and lo <= z[k] <= hi:
                 zz[k] = z[k]
+        fz = z.get("freeze")
+        if isinstance(fz, dict):  # frozen best patterns per market
+            keep = {}
+            sess = {"Asia", "London", "London+NY", "New York", "Late"}
+            for g in ("otc", "fx"):
+                f = fz.get(g)
+                if not isinstance(f, dict):
+                    continue
+                if not (isinstance(f.get("dev"), (int, float)) and 0.01 <= f["dev"] <= 10 and isinstance(f.get("cool"), (int, float)) and 0 <= f["cool"] <= 120):
+                    continue
+                pairs = [x for x in f.get("pairs", []) if isinstance(x, str) and x in names][:20]
+                ss = [x for x in f.get("sessions", []) if x in sess]
+                if pairs and ss:
+                    keep[g] = {"dev": f["dev"], "cool": f["cool"], "pairs": pairs, "sessions": ss,
+                               "oosWin": f.get("oosWin") if isinstance(f.get("oosWin"), (int, float)) else None,
+                               "oosN": f.get("oosN") if isinstance(f.get("oosN"), int) else None,
+                               "proven": bool(f.get("proven")), "exp": f.get("exp") if isinstance(f.get("exp"), int) else None,
+                               "at": f.get("at") if isinstance(f.get("at"), (int, float)) else None}
+            zz["freeze"] = keep
         if zz:
             out["zz"] = zz
-    a = v.get("at")
-    if isinstance(a, dict):  # Alex Trader strategy settings
-        at = {}
-        for k, lo, hi in (("kcLen", 2, 200), ("kcMult", 0.1, 10), ("kcAtr", 2, 200), ("zzDepth", 1, 50), ("zzDev", 0, 500),
-                          ("zzBack", 0, 50), ("aroon", 2, 200), ("cool", 0, 120), ("maxDay", 1, 500)):
-            if isinstance(a.get(k), (int, float)) and lo <= a[k] <= hi:
-                at[k] = a[k]
-        if a.get("minQ") in ("moderate", "strong"):
-            at["minQ"] = a["minQ"]
-        if at:
-            out["at"] = at
     return out
 
 
@@ -411,6 +425,8 @@ def make_handler(store):
                                    "heartbeat": HEART or None})
             if u.path == "/api/signals":
                 return self._json({"status": "ok", "signals": SIGNALS[-50:]})
+            if u.path == "/api/results":
+                return self._json({"status": "ok", "trades": sorted(RESULTS.values(), key=lambda x: x.get("closeT") or 0)[-5000:]})
             if u.path == "/api/settings":
                 return self._json(load_settings())
             if u.path in STATIC:
@@ -426,7 +442,7 @@ def make_handler(store):
             host = (self.headers.get("Host") or "").split(":")[0]
             origin = self.headers.get("Origin")
             # same phone only, JSON only (a web page elsewhere cannot send this), small bodies only
-            if host not in ("localhost", "127.0.0.1") or u.path not in ("/api/settings", "/api/signals", "/api/heartbeat", "/api/test-notify"):
+            if host not in ("localhost", "127.0.0.1") or u.path not in ("/api/settings", "/api/signals", "/api/heartbeat", "/api/test-notify", "/api/results"):
                 return self._send(403, b"forbidden", "text/plain")
             if origin and urlparse(origin).hostname not in ("localhost", "127.0.0.1"):
                 return self._send(403, b"forbidden", "text/plain")
@@ -434,13 +450,31 @@ def make_handler(store):
                 return self._send(415, b"json only", "text/plain")
             try:
                 n = int(self.headers.get("Content-Length") or 0)
-                if n <= 0 or n > 4096:
+                if n <= 0 or n > (65536 if u.path == "/api/results" else 4096):
                     raise ValueError
                 v = json.loads(self.rfile.read(n).decode("utf-8"))
                 if not isinstance(v, dict):
                     raise ValueError
             except (ValueError, UnicodeDecodeError):
                 return self._json({"status": "error", "message": "bad settings"}, 400)
+            if u.path == "/api/results":  # graded signals from the background watcher
+                rows = v.get("trades")
+                if not isinstance(rows, list):
+                    return self._json({"status": "error", "message": "bad results"}, 400)
+                for r in rows[:200]:
+                    if not isinstance(r, dict) or not isinstance(r.get("id"), str) or len(r["id"]) > 80 or r.get("res") not in ("W", "L", "D"):
+                        continue
+                    RESULTS[r["id"]] = {k: r[k] for k in ("id", "mode", "pair", "side", "exp", "closeT", "res", "dev", "cool", "frozen")
+                                        if k in r and isinstance(r[k], (str, int, float, bool, type(None)))}
+                if len(RESULTS) > 5000:
+                    for k in sorted(RESULTS, key=lambda k: RESULTS[k].get("closeT") or 0)[:len(RESULTS) - 5000]:
+                        del RESULTS[k]
+                try:
+                    with open(RESULTS_FILE, "w", encoding="utf-8") as f:
+                        json.dump(list(RESULTS.values()), f)
+                except OSError:
+                    pass
+                return self._json({"status": "ok", "count": len(RESULTS)})
             if u.path == "/api/heartbeat":
                 HEART.clear()
                 HEART.update({k: v[k] for k in ("at", "last", "mkt", "exp", "pairs", "today", "maxDay", "limit", "dev", "sma", "cool", "notify")

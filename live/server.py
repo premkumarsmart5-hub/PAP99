@@ -311,6 +311,14 @@ try:
         RESULTS = {x["id"]: x for x in json.load(_f) if isinstance(x, dict) and isinstance(x.get("id"), str)}
 except (OSError, ValueError):
     RESULTS = {}  # every graded signal from the background watcher (kept across restarts, for the results analysis)
+AUTO_FILE = os.path.join(HERE, "auto.json")
+try:
+    with open(AUTO_FILE, encoding="utf-8") as _f:
+        AUTO = json.load(_f)
+        AUTO = AUTO if isinstance(AUTO, dict) else {}
+except (OSError, ValueError):
+    AUTO = {}  # ZigZag Auto mode: the pairs/patterns the watcher chose, stopped pairs and what it learned
+AUTO.pop("tuning", None)
 HEART = {}    # the background watcher's latest heartbeat (what it is watching, today's count, daily limit)
 
 
@@ -321,6 +329,60 @@ def load_settings():
             return v if isinstance(v, dict) else {}
     except (OSError, ValueError):
         return {}
+
+
+PAIR_NAMES = None
+SESSIONS = {"Asia", "London", "London+NY", "New York", "Late"}
+
+
+def pair_names():
+    global PAIR_NAMES
+    if PAIR_NAMES is None:
+        PAIR_NAMES = {k[:3] + "/" + k[3:] for k in ASSETS}
+    return PAIR_NAMES
+
+
+def num(x, lo, hi):
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and lo <= x <= hi
+
+
+def clean_freeze(fz):
+    """Frozen / auto-chosen ZigZag patterns per market (otc, fx)."""
+    keep = {}
+    if not isinstance(fz, dict):
+        return keep
+    names = pair_names()
+    for g in ("otc", "fx"):
+        f = fz.get(g)
+        if not isinstance(f, dict) or not (num(f.get("dev"), 0.01, 10) and num(f.get("cool"), 0, 120)):
+            continue
+        pairs = [x for x in f.get("pairs", []) if isinstance(x, str) and x in names][:20] if isinstance(f.get("pairs"), list) else []
+        ss = [x for x in f.get("sessions", []) if x in SESSIONS] if isinstance(f.get("sessions"), list) else []
+        if ss:
+            keep[g] = {"dev": f["dev"], "cool": f["cool"], "pairs": pairs, "sessions": ss,
+                       "oosWin": f["oosWin"] if num(f.get("oosWin"), 0, 1) else None,
+                       "oosN": f["oosN"] if num(f.get("oosN"), 0, 10**7) else None,
+                       "proven": bool(f.get("proven")), "exp": int(f["exp"]) if num(f.get("exp"), 1, 15) else None,
+                       "at": f["at"] if num(f.get("at"), 0, 10**14) else None, "auto": bool(f.get("auto")),
+                       "perDay": f["perDay"] if num(f.get("perDay"), 0, 10**4) else None}
+    return keep
+
+
+def clean_auto(r):
+    """The Auto mode choice the watcher reports (shown in the app)."""
+    if not isinstance(r, dict) or not num(r.get("at"), 0, 10**14):
+        return None
+    names = pair_names()
+    txt = lambda x: x[:240] if isinstance(x, str) else ""  # noqa: E731
+    out = {"at": r["at"], "exp": int(r["exp"]) if num(r.get("exp"), 1, 15) else None,
+           "payout": int(r["payout"]) if num(r.get("payout"), 50, 100) else None,
+           "freeze": clean_freeze(r.get("freeze")), "none": bool(r.get("none")),
+           "pairs": [x for x in r.get("pairs", []) if isinstance(x, str) and x in names][:30] if isinstance(r.get("pairs"), list) else [],
+           "why": {g: txt(r["why"].get(g)) for g in ("otc", "fx") if isinstance(r.get("why"), dict) and r["why"].get(g)},
+           "blocked": {p: t for p, t in (r.get("blocked") or {}).items() if p in names and num(t, 0, 10**14)} if isinstance(r.get("blocked"), dict) else {},
+           "since": {p: t for p, t in (r.get("since") or {}).items() if p in names and num(t, 0, 10**14)} if isinstance(r.get("since"), dict) else {},
+           "log": [{"t": x["t"], "m": txt(x.get("m"))} for x in r.get("log", [])[-12:] if isinstance(x, dict) and num(x.get("t"), 0, 10**14)] if isinstance(r.get("log"), list) else []}
+    return out
 
 
 def clean_settings(v):
@@ -343,25 +405,10 @@ def clean_settings(v):
         for k, lo, hi in (("dev", 0.01, 10), ("cool", 0, 120), ("maxDay", 1, 500), ("sma", 2, 200)):
             if isinstance(z.get(k), (int, float)) and lo <= z[k] <= hi:
                 zz[k] = z[k]
-        fz = z.get("freeze")
-        if isinstance(fz, dict):  # frozen best patterns per market
-            keep = {}
-            sess = {"Asia", "London", "London+NY", "New York", "Late"}
-            for g in ("otc", "fx"):
-                f = fz.get(g)
-                if not isinstance(f, dict):
-                    continue
-                if not (isinstance(f.get("dev"), (int, float)) and 0.01 <= f["dev"] <= 10 and isinstance(f.get("cool"), (int, float)) and 0 <= f["cool"] <= 120):
-                    continue
-                pairs = [x for x in f.get("pairs", []) if isinstance(x, str) and x in names][:20]
-                ss = [x for x in f.get("sessions", []) if x in sess]
-                if pairs and ss:
-                    keep[g] = {"dev": f["dev"], "cool": f["cool"], "pairs": pairs, "sessions": ss,
-                               "oosWin": f.get("oosWin") if isinstance(f.get("oosWin"), (int, float)) else None,
-                               "oosN": f.get("oosN") if isinstance(f.get("oosN"), int) else None,
-                               "proven": bool(f.get("proven")), "exp": f.get("exp") if isinstance(f.get("exp"), int) else None,
-                               "at": f.get("at") if isinstance(f.get("at"), (int, float)) else None}
-            zz["freeze"] = keep
+        if isinstance(z.get("freeze"), dict):  # frozen best patterns per market
+            zz["freeze"] = clean_freeze(z["freeze"])
+        if isinstance(z.get("auto"), bool):  # Auto mode on/off
+            zz["auto"] = z["auto"]
         if zz:
             out["zz"] = zz
     return out
@@ -429,6 +476,8 @@ def make_handler(store):
                 return self._json({"status": "ok", "trades": sorted(RESULTS.values(), key=lambda x: x.get("closeT") or 0)[-5000:]})
             if u.path == "/api/settings":
                 return self._json(load_settings())
+            if u.path == "/api/auto":
+                return self._json(AUTO)
             if u.path in STATIC:
                 name, ctype = STATIC[u.path]
                 p = os.path.join(WEB, name)
@@ -442,7 +491,7 @@ def make_handler(store):
             host = (self.headers.get("Host") or "").split(":")[0]
             origin = self.headers.get("Origin")
             # same phone only, JSON only (a web page elsewhere cannot send this), small bodies only
-            if host not in ("localhost", "127.0.0.1") or u.path not in ("/api/settings", "/api/signals", "/api/heartbeat", "/api/test-notify", "/api/results"):
+            if host not in ("localhost", "127.0.0.1") or u.path not in ("/api/settings", "/api/signals", "/api/heartbeat", "/api/test-notify", "/api/results", "/api/auto"):
                 return self._send(403, b"forbidden", "text/plain")
             if origin and urlparse(origin).hostname not in ("localhost", "127.0.0.1"):
                 return self._send(403, b"forbidden", "text/plain")
@@ -450,7 +499,7 @@ def make_handler(store):
                 return self._send(415, b"json only", "text/plain")
             try:
                 n = int(self.headers.get("Content-Length") or 0)
-                if n <= 0 or n > (65536 if u.path == "/api/results" else 4096):
+                if n <= 0 or n > (65536 if u.path == "/api/results" else 16384 if u.path == "/api/auto" else 4096):
                     raise ValueError
                 v = json.loads(self.rfile.read(n).decode("utf-8"))
                 if not isinstance(v, dict):
@@ -475,6 +524,22 @@ def make_handler(store):
                 except OSError:
                     pass
                 return self._json({"status": "ok", "count": len(RESULTS)})
+            if u.path == "/api/auto":   # Auto mode: the watcher's choice, its "tuning" state, or the app's "check again" request
+                if isinstance(v.get("tuning"), bool):
+                    AUTO["tuning"] = v["tuning"]
+                if num(v.get("req"), 0, 10**14):
+                    AUTO["req"] = v["req"]
+                if "res" in v:
+                    r = clean_auto(v["res"])
+                    if r is None:
+                        return self._json({"status": "error", "message": "bad auto"}, 400)
+                    AUTO["res"] = r
+                try:
+                    with open(AUTO_FILE, "w", encoding="utf-8") as f:
+                        json.dump({k: AUTO[k] for k in AUTO if k != "tuning"}, f)
+                except OSError:
+                    pass
+                return self._json({"status": "ok"})
             if u.path == "/api/heartbeat":
                 HEART.clear()
                 HEART.update({k: v[k] for k in ("at", "last", "mkt", "exp", "pairs", "today", "maxDay", "limit", "dev", "sma", "cool", "notify")

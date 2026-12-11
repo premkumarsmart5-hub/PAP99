@@ -151,6 +151,27 @@ Premamulu Live therefore downloads **20,000 candles per pair** from IQ Option:
 The first download takes about 20 requests per pair, so give it a minute or two. Training runs in the background, at roughly 15 seconds per pair on a phone.
 
 ## ZigZag strategy mode (third button)
+
+### Auto mode (default): just tap the button
+Tap **ZigZag strategy**. That is all:
+1. **It picks the best pairs and settings itself** for OTC and for forex. For each market it searches the ZigZag % and cooldown, and which pairs and sessions to keep, on the older 70% of about 20,000 candles of history. It then checks that choice on the newest 30%, which it never saw. A market is used only if it beat break-even there on at least 40 trades.
+2. **It gives signals only on those pairs**, in the app and as notifications.
+3. **It learns from its own results.** Every signal is graded WIN/LOSS at expiry.
+   * A pair that keeps losing live is **stopped for 24 hours**: at least 15 recent trades, and below break-even even in the best case.
+   * If a market's live results fall below break-even, it **chooses again**.
+   * It also re-checks every 6 hours, and whenever you change the expiry or payout.
+4. **If nothing is profitable, it gives no signals** and says so. It waits rather than trading something that loses.
+
+The 🤖 Auto mode card shows:
+* what it is watching and why (the win % on unseen trades);
+* the live record since its last choice;
+* stopped pairs;
+* **What it learned**.
+
+**Check again now** re-checks immediately; **Turn off Auto** gives you the manual tools.
+
+With the server running, the **background watcher** does the choosing and learning 24/7 and the app shows its choice (`auto.json`), so the app and the notifications always agree. All manual tools (settings, backtest, optimizer, pattern search, live results) are under **Advanced**.
+
 The **ZigZag strategy** button switches the app, and the background watcher, to a single rule-based strategy on **closed 1-minute candles**:
 
 | | HIGHER | LOWER |

@@ -150,6 +150,74 @@ Premamulu Live therefore downloads **20,000 candles per pair** from IQ Option:
 
 The first download takes about 20 requests per pair, so give it a minute or two. Training runs in the background, at roughly 15 seconds per pair on a phone.
 
+## Trendline + Fib strategy mode (price action)
+The **Trendline + Fib** button switches the app and the background watcher to a price-action strategy. It works on **closed seconds-candles**: 5 s by default, with 10, 15, 30 or 60 s selectable. The **expiry** is separate: **30 sec** by default, with 1, 2, 3 or 5 min selectable, and it must be a whole number of candles. It runs on OTC pairs (and forex). It gives **signals only**: nothing is traded for you.
+
+**Rules:**
+* **Swing points** are confirmed after N candles on each side (non-repainting).
+* **Structure:**
+  * uptrend = higher highs and higher lows;
+  * downtrend = lower highs and lower lows;
+  * anything else = sideways, and no signal.
+* **Trendline:** drawn through the last two swing lows (up) or highs (down). If a candle closes clearly through it, it is broken and there are no signals.
+* **Fibonacci:** 0 / 23.6 / 38.2 / 50 / 61.8 / 100% of the latest completed swing.
+* **Support/resistance zones:** swing prices grouped together, needing at least 2 reactions.
+* **Candle confirmation** on the closed candle, in the trade direction:
+  * engulfing;
+  * rejection;
+  * long-wick rejection;
+  * strong close.
+
+**HIGHER ▲** needs all of these (**LOWER ▼** is the mirror image):
+* an uptrend;
+* price touching the trendline or a Fibonacci level and closing back above it;
+* a bullish confirmation candle;
+* no decisive break in the last few candles;
+* a score of at least 75.
+
+**Score:** trendline 25 + Fibonacci 25 + support/resistance 25 + candle 25. Every signal lists its reasons. The score counts confluences; it is **not** a probability of winning.
+
+**Duplicates:** one signal per setup, and one trade at a time per pair.
+
+**Assumptions:** the reference video could not be watched, so values the written brief does not fix are configurable assumptions, under **Settings**:
+* swing strength;
+* touch tolerance;
+* which Fibonacci levels count;
+* zone width and number of reactions;
+* wick and body sizes;
+* how many candles the break check covers;
+* the minimum trendline reactions.
+
+**Money management** (fixed amount only, no martingale or recovery):
+* fixed amount and maximum investment;
+* maximum daily loss;
+* maximum losses in a row;
+* daily trade limit;
+* **Stop / Resume trading**.
+
+When a limit is reached, signals stop.
+
+**Chart** in the panel:
+* candles;
+* the trendline (blue up, pink down) and Fibonacci levels (yellow, dashed);
+* support (green) and resistance (red) zones;
+* ▲▼ signal markers and ✓ ✗ results;
+* the entry price with the seconds left.
+
+Each overlay can be switched off.
+
+**Backtest:** the same rules as live, optionally on every candle timeframe. The report also has a **By expiry** table: the same candles tested at 30 sec, 1 min, 2 min, 3 min and 5 min expiry, so you can compare them directly. Results are shown:
+* overall, and for the older 70% versus the newest 30% of the history;
+* by asset, timeframe, market condition, direction, score and payout.
+
+Each result includes wins, losses, win %, P/L, the longest losing run and the maximum drawdown. The test includes an entry delay (default 2 s: the next candle's open price).
+
+**Limitations:**
+* The payout is the value you set (this connection only reads candles).
+* Live grading uses the signal candle's close as entry.
+* A 30-second trade leaves only a few seconds to enter after the notification.
+* Results on history never guarantee future wins: forward-test on the practice account.
+
 ## ALMA + Chop strategy mode
 The **ALMA + Chop** button switches the app and the background watcher to this exact strategy. It uses **closed 1-minute candles** and a **1-minute expiry**, on forex and OTC pairs (tick the pairs you want).
 

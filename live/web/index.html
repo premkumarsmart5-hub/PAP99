@@ -129,7 +129,7 @@ summary{cursor:pointer;font-weight:700;padding:8px 0}
 </div>
 
 <div id="main" style="display:none">
-  <div id="mkt"><button data-m="fx">Forex &amp; commodities</button><button data-m="otc">OTC</button><button data-m="zz">ZigZag strategy</button><button data-m="al">ALMA + Chop</button></div>
+  <div id="mkt"><button data-m="fx">Forex &amp; commodities</button><button data-m="otc">OTC</button><button data-m="zz">ZigZag strategy</button><button data-m="al">ALMA + Chop</button><button data-m="tf">Trendline + Fib</button></div>
   <div id="seg"></div>
   <button id="notifBtn" style="margin:6px 0 2px"></button>
   <div id="banner"></div>
@@ -142,6 +142,7 @@ summary{cursor:pointer;font-weight:700;padding:8px 0}
   <div id="best"></div>
   <div id="zzpanel"></div>
   <div id="alpanel"></div>
+  <div id="tfpanel"></div>
   <details class="card" style="padding:4px 12px"><summary>Settings and pairs</summary>
   <label class="note"><input type="checkbox" id="auto" checked> Auto analyse at every candle close</label>
   <label class="note"><input type="checkbox" id="mtfreq" checked> Multi-timeframe confirm: every signal must agree with the 15m and 1h trend</label>
@@ -936,6 +937,154 @@ function alBacktest(series,R){
     byPair:Object.fromEntries(Object.entries(byPair).map(([k,v])=>[k,sum(v)])),bySide:{HIGHER:sum(trades.filter(x=>x.side==="CALL")),LOWER:sum(trades.filter(x=>x.side==="PUT"))}};
 }
 
+/* =====================================================================
+   TRENDLINE + FIBONACCI + SUPPORT/RESISTANCE PRICE-ACTION STRATEGY (mode "tf", HIGHER / LOWER, 30-second expiry
+   by default on 5-second candles). Written from the strategy brief: the reference video could not be watched, so
+   every rule the brief does not fix exactly is a documented, configurable ASSUMPTION (TF_DEF below).
+   - Swing points: a candle whose high (low) is the highest (lowest) of `pivot` candles on each side. It is only
+     KNOWN `pivot` candles later (confirmation), so nothing repaints and no future candle is used.
+   - Structure: uptrend = the last two confirmed swing highs AND lows are higher (HH + HL) and price is still above
+     the last swing low; downtrend = lower highs AND lower lows and price still below the last swing high.
+     Anything else = sideways: no signal.
+   - Trendline: through the last two confirmed swing lows (uptrend, positive slope) or highs (downtrend, negative
+     slope). Invalid once a candle CLOSES beyond it by more than the tolerance (decisive break): then no signal.
+     Reactions = swing points on the line (+ separate touches after it); 3+ is reported as a strong line.
+   - Fibonacci: latest completed swing (uptrend: last swing high and the swing low before it; levels from the
+     high toward the low; downtrend mirrored) at 0, 23.6, 38.2, 50, 61.8, 100%. Invalid once price closes beyond 100%.
+   - Support / resistance zones: all confirmed swing prices in the lookback grouped when closer than the zone
+     tolerance; a zone needs >= minZone independent swing reactions.
+   - "Touch" of a level: the low (HIGHER) or high (LOWER) of the confirmation candle or the candle before it comes
+     within the tolerance of the level (a wick through it is allowed) and the candle CLOSES back on the right side.
+   - Candle confirmation (closed candle, closes in the trade direction): engulfing, rejection, long wick
+     rejection or strong close.
+   - Score: trendline touch 25 + Fibonacci touch 25 + S/R zone touch 25 + candle confirmation 25. A signal needs
+     the structure, an intact trendline, candle confirmation, a trendline OR Fibonacci touch, score >= minScore,
+     no decisive break of the level in the last `invLook` candles, and no conflicting direction.
+   - One signal per setup (same direction, same trendline, same Fibonacci swing, no new swing point since).
+   The score counts confluences; it is NOT a probability of winning.
+   Tolerances use the average candle range of the last `rangeLen` candles (a scale, not an extra indicator).
+   ===================================================================== */
+const TF_DEF={pivot:3,tolMult:0.3,fibLevels:[0.382,0.5,0.618],zoneTol:0.5,minZone:2,srLook:300,minTouches:2,wick:2,strongBody:0.6,invLook:3,minScore:75,rangeLen:50};
+const TF_FIB=[0,0.236,0.382,0.5,0.618,1];
+function tfInd(cs,P){
+  P=Object.assign({},TF_DEF,P||{});
+  const n=cs.length,t=cs.map(x=>x.t),o=cs.map(x=>x.o),h=cs.map(x=>x.h),l=cs.map(x=>x.l),c=cs.map(x=>x.c);
+  const rng=new Array(n).fill(NaN),bod=new Array(n).fill(NaN);let sr=0,sb=0;const R=P.rangeLen;
+  for(let i=0;i<n;i++){sr+=h[i]-l[i];sb+=Math.abs(c[i]-o[i]);if(i>=R){sr-=h[i-R]-l[i-R];sb-=Math.abs(c[i-R]-o[i-R]);}if(i>=R-1){rng[i]=sr/R;bod[i]=sb/R;}}
+  const piv=[],L=P.pivot;   // sorted by candle index j; confirmed at j+L
+  for(let j=L;j+L<n;j++){let hi=true,lo=true;
+    for(let q=j-L;q<=j+L&&(hi||lo);q++){if(q===j)continue;if(q<j?h[q]>h[j]:h[q]>=h[j])hi=false;if(q<j?l[q]<l[j]:l[q]<=l[j])lo=false;}
+    if(hi)piv.push({j,at:j+L,type:"H",p:h[j]});if(lo)piv.push({j,at:j+L,type:"L",p:l[j]});}
+  return {n,t,o,h,l,c,rng,bod,piv,P};
+}
+function tfZones(pv,tolZ,minZone){   // group nearby swing prices into zones
+  const s=pv.slice().sort((a,b)=>a.p-b.p),out=[];let g=[];
+  const flush=()=>{if(g.length>=minZone){const ps=g.map(q=>q.p);out.push({lo:Math.min(...ps),hi:Math.max(...ps),mid:ps.reduce((a,b)=>a+b,0)/ps.length,n:g.length,
+    highs:g.filter(q=>q.type==="H").length,lows:g.filter(q=>q.type==="L").length,last:Math.max(...g.map(q=>q.j))});}g=[];};
+  for(const q of s){if(g.length&&q.p-g.reduce((a,x)=>a+x.p,0)/g.length>tolZ)flush();g.push(q);}flush();
+  return out;
+}
+function tfCandle(I,i,d){   // candle confirmation on the CLOSED candle i, in direction d (+1 HIGHER, -1 LOWER)
+  const o=I.o[i],c=I.c[i],h=I.h[i],l=I.l[i],r=h-l,b=Math.abs(c-o),P=I.P,po=I.o[i-1],pc=I.c[i-1];const out=[];
+  if(!(r>0))return out;
+  if(d>0){if(!(c>o))return out;
+    const lw=Math.min(o,c)-l;
+    if(pc<po&&c>=po&&o<=pc)out.push("bullish engulfing");
+    if(lw>=P.wick*b&&lw>=0.5*r)out.push("long lower-wick rejection");
+    else if(lw>=b&&c-l>=0.66*r)out.push("bullish rejection candle");
+    if(b>=P.strongBody*r&&b>=I.bod[i]&&h-c<=0.15*r)out.push("strong bullish close");}
+  else{if(!(c<o))return out;
+    const uw=h-Math.max(o,c);
+    if(pc>po&&c<=po&&o>=pc)out.push("bearish engulfing");
+    if(uw>=P.wick*b&&uw>=0.5*r)out.push("long upper-wick rejection");
+    else if(uw>=b&&h-c>=0.66*r)out.push("bearish rejection candle");
+    if(b>=P.strongBody*r&&b>=I.bod[i]&&c-l<=0.15*r)out.push("strong bearish close");}
+  return out;
+}
+function tfLb(a,j){let lo=0,hi=a.length;while(lo<hi){const m=(lo+hi)>>1;if(a[m].j<j)lo=m+1;else hi=m;}return lo;}
+function tfEval(I,i){
+  const P=I.P,tol=I.rng[i]*P.tolMult,c=I.c,h=I.h,l=I.l,L=P.pivot;
+  const res={i,t:I.t[i],ok:false,side:null,score:0,why:"",structure:"-",trend:0,zones:[],up:null,dn:null};
+  if(!(tol>0)||i<Math.max(P.rangeLen,2*L+2)){res.why="not enough candles yet";return res;}
+  const pv=I.piv.slice(tfLb(I.piv,i-P.srLook),tfLb(I.piv,i-L+1));     // only swing points already confirmed at candle i
+  const H=pv.filter(q=>q.type==="H"),Lw=pv.filter(q=>q.type==="L");
+  res.zones=tfZones(pv,P.zoneTol*I.rng[i],P.minZone);res.ok=true;
+  if(H.length<2||Lw.length<2){res.why="not enough confirmed swing points";return res;}
+  const h1=H[H.length-1],h0=H[H.length-2],l1=Lw[Lw.length-1],l0=Lw[Lw.length-2];
+  const up=h1.p>h0.p&&l1.p>l0.p&&c[i]>l1.p,dn=h1.p<h0.p&&l1.p<l0.p&&c[i]<h1.p;
+  res.trend=up?1:dn?-1:0;res.structure=up?"uptrend (higher highs + higher lows)":dn?"downtrend (lower highs + lower lows)":"sideways / no clear structure";
+  res.swings={h0,h1,l0,l1};
+  const lastAt=pv.reduce((a,q)=>Math.max(a,q.at),0);
+  const side=d=>{
+    const o={d,reasons:[],score:0,tl:null,fib:null,zone:null,candle:[],inval:"",key:""};
+    const lowX=Math.min(l[i],l[i-1]),highX=Math.max(h[i],h[i-1]);
+    const touch=lv=>d>0?(lowX<=lv+tol&&lowX>=lv-3*tol&&c[i]>lv):(highX>=lv-tol&&highX<=lv+3*tol&&c[i]<lv);
+    // 1) trendline
+    const A=d>0?l0:h0,B=d>0?l1:h1,slope=(B.p-A.p)/(B.j-A.j),line=x=>A.p+slope*(x-A.j);
+    if(d>0?slope>0:slope<0){let broken=-1;
+      for(let x=A.j+1;x<i;x++){const tx=I.rng[x]*P.tolMult;if(!(tx>0))continue;if(d>0?c[x]<line(x)-tx:c[x]>line(x)+tx){broken=x;break;}}
+      if(broken<0){let touches=pv.filter(q=>q.type===(d>0?"L":"H")&&Math.abs(q.p-line(q.j))<=tol).length,run=false;
+        for(let x=B.at;x<i-1;x++){const near=d>0?l[x]<=line(x)+tol:h[x]>=line(x)-tol;if(near&&!run)touches++;run=near;}
+        o.tl={A,B,slope,touches,touched:touches>=P.minTouches&&touch(line(i)),at:line(i)};}
+      else o.inval="trendline broken decisively (candle "+broken+") without a valid retest";}
+    else o.inval="no valid "+(d>0?"ascending":"descending")+" trendline";
+    // 2) Fibonacci on the latest completed swing
+    const ext=d>0?h1:l1,base=(d>0?Lw:H).filter(q=>q.j<ext.j).pop();
+    if(base&&(d>0?ext.p>base.p:ext.p<base.p)&&i>ext.at){
+      let bad=false;for(let x=ext.j+1;x<=i;x++)if(d>0?c[x]<base.p:c[x]>base.p){bad=true;break;}
+      if(!bad){const lv=TF_FIB.map(r=>({r,p:ext.p-r*(ext.p-base.p)}));
+        let best=null;for(const q of lv)if(P.fibLevels.includes(q.r)&&touch(q.p)){const dist=Math.abs((d>0?lowX:highX)-q.p);if(!best||dist<best.dist)best={r:q.r,p:q.p,dist};}
+        o.fib={from:base,to:ext,levels:lv,touched:best};}}
+    // 3) support (HIGHER) / resistance (LOWER) zone
+    let bz=null;for(const z of res.zones){const ok=d>0?(lowX<=z.hi+tol&&lowX>=z.lo-3*tol&&c[i]>z.mid):(highX>=z.lo-tol&&highX<=z.hi+3*tol&&c[i]<z.mid);if(ok&&(!bz||z.n>bz.n))bz=z;}
+    o.zone=bz;
+    // 4) candle confirmation
+    o.candle=tfCandle(I,i,d);
+    if(o.tl&&o.tl.touched){o.score+=25;o.reasons.push(`${d>0?"ascending":"descending"} trendline touched (${o.tl.touches} reactions${o.tl.touches>=3?", strong line":""})`);}
+    if(o.fib&&o.fib.touched){o.score+=25;o.reasons.push(`Fibonacci ${(o.fib.touched.r*100).toFixed(1)}% ${d>0?"support":"resistance"} (${o.fib.touched.p.toPrecision(6)})`);}
+    if(bz){o.score+=25;o.reasons.push(`horizontal ${d>0?"support":"resistance"} zone ${bz.lo.toPrecision(6)}-${bz.hi.toPrecision(6)} (${bz.n} reactions)`);}
+    if(o.candle.length){o.score+=25;o.reasons.push(o.candle.join(" + ")+" (closed candle)");}
+    // invalidation: a decisive close beyond the touched level in the last candles (no valid retest)
+    const lev=o.tl&&o.tl.touched?o.tl.at:o.fib&&o.fib.touched?o.fib.touched.p:bz?bz.mid:null;
+    if(!o.inval&&lev!=null)for(let x=Math.max(0,i-P.invLook);x<i;x++){if(d>0?c[x]<lev-tol:c[x]>lev+tol){o.inval=`${d>0?"bearish":"bullish"} close beyond the level ${i-x} candle(s) ago (no valid retest)`;break;}}
+    o.key=[d,lastAt,A.j,B.j,o.fib?o.fib.from.j+"-"+o.fib.to.j:""].join("|");
+    o.pass=!o.inval&&!!o.tl&&o.candle.length>0&&((o.tl&&o.tl.touched)||(o.fib&&o.fib.touched))&&o.score>=P.minScore;
+    return o;};
+  if(up)res.up=side(1);if(dn)res.dn=side(-1);
+  const u=res.up&&res.up.pass,w=res.dn&&res.dn.pass;
+  if(u&&w){res.why="conflicting HIGHER and LOWER conditions";return res;}
+  const s=u?res.up:w?res.dn:null;
+  if(s){res.side=s.d>0?"CALL":"PUT";res.score=s.score;res.reasons=s.reasons;res.key=s.key;res.pick=s;}
+  else{const q=res.up||res.dn;res.score=q?q.score:0;res.pick=q;
+    res.why=!q?"sideways / no clear structure":q.inval?q.inval:!q.candle.length?"no candle confirmation":!(q.tl&&q.tl.touched)&&!(q.fib&&q.fib.touched)?"price is not at the trendline or a Fibonacci level":`score ${q.score} below the minimum ${P.minScore}`;}
+  return res;
+}
+/* Backtest with the same rules. R={tfSec,expSec,delaySec,payout,payouts:[...]} ; one trade at a time per pair,
+   one signal per setup. Entry: the signal candle's close (delay 0) or, with a delay, the next candle's open; the
+   result is the close of the first candle that ends at or after entry + expiry (gaps: trade skipped). */
+function tfBacktest(series,P,R){
+  const tfMs=R.tfSec*1000,expMs=R.expSec*1000,dMs=(R.delaySec||0)*1000,be=1/(1+R.payout),trades=[];let skipped=0;
+  for(const pair in series){const cs=series[pair];if(cs.length<120)continue;const I=tfInd(cs,P),keys=new Set();let busyUntil=0;
+    const med=I.rng.filter(Number.isFinite).sort((a,b)=>a-b),mid=med[med.length>>1];
+    for(let i=60;i<cs.length;i++){const T=I.t[i]+tfMs;if(T<busyUntil)continue;
+      const e=tfEval(I,i);if(!e.side||keys.has(e.key))continue;
+      const k=i+Math.ceil((dMs+expMs)/tfMs);if(k>=cs.length)break;
+      if(I.t[k]-I.t[i]!==(k-i)*tfMs||(dMs&&I.t[i+1]-I.t[i]!==tfMs)){skipped++;continue;}
+      const entry=dMs?I.o[i+1]:I.c[i],exit=I.c[k],upS=e.side==="CALL";keys.add(e.key);busyUntil=T+dMs+expMs;
+      trades.push({pair,t:I.t[i],side:e.side,score:e.score,entry,exit,res:exit===entry?"D":((exit>entry)===upS?"W":"L"),
+        cond:(e.trend>0?"uptrend":"downtrend")+" · "+(I.rng[i]>mid?"higher volatility":"lower volatility"),reasons:e.reasons});}}
+  trades.sort((a,b)=>a.t-b.t);
+  const sum=(a,pay)=>{pay=pay==null?R.payout:pay;let w=0,lo=0,d=0,run=0,mx=0,eq=0,pk=0,dd=0;
+    for(const x of a){if(x.res==="W"){w++;run=0;eq+=pay;}else if(x.res==="L"){lo++;run++;if(run>mx)mx=run;eq-=1;}else d++;if(eq>pk)pk=eq;if(pk-eq>dd)dd=pk-eq;}
+    const n=w+lo;return {trades:a.length,wins:w,losses:lo,draws:d,winPct:n?w/n:0,pl:w*pay-lo,maxLossStreak:mx,maxDD:dd,low:wilsonLow(w,n,2.58)};};
+  const grp=f=>{const g={};for(const x of trades)(g[f(x)]=g[f(x)]||[]).push(x);return Object.fromEntries(Object.entries(g).map(([k,v])=>[k,sum(v)]));};
+  const t0=trades.length?trades[0].t:0,t1=trades.length?trades[trades.length-1].t:0,cut=t0+(t1-t0)*0.7,oos=sum(trades.filter(x=>x.t>cut));
+  const pays=[...new Set([R.payout*100,70,75,80,85,90,95].map(Math.round))].sort((a,b)=>a-b);
+  return {be,all:sum(trades),is:sum(trades.filter(x=>x.t<=cut)),oos,proven:oos.wins+oos.losses>=40&&oos.low>be,skipped,
+    days:Math.max(1/24,(t1-t0)/86400000),byPair:grp(x=>x.pair),byCond:grp(x=>x.cond),bySide:grp(x=>x.side==="CALL"?"HIGHER":"LOWER"),byScore:grp(x=>x.score+"/100"),
+    byPayout:pays.map(p=>Object.assign({payout:p},sum(trades,p/100))),trades:trades.slice(-300)};
+}
+
 /* ---------- live analysis of the last closed candle ---------- */
 function readout(x,i){
   const items=[],add=(k,txt,dir)=>items.push({k,txt,dir});
@@ -1001,6 +1150,7 @@ const NICK={"XAU/USD":"Gold","XAG/USD":"Silver","UKO/USD":"Brent oil","USO/USD":
 const TVSYM={"XAU/USD":"OANDA:XAUUSD","XAG/USD":"OANDA:XAGUSD","UKO/USD":"TVC:UKOIL","USO/USD":"TVC:USOIL","XPT/USD":"OANDA:XPTUSD"};
 const MKTS={fx:{name:"Forex & commodities",list:FXP.concat(CMDP),TFMIN:{5:5,10:5,15:5},KC:{5:1,10:2,15:3},WIN:{5:45,10:90,15:120},EX:[5,10,15],def:["EUR/USD","GBP/USD","USD/JPY"]},
             zz:{name:"ZigZag strategy",list:FXP.concat(OTCP),TFMIN:{2:1,3:1},KC:{2:2,3:3},WIN:{2:20,3:25},EX:[2,3],def:["EUR/USD-OTC","GBP/USD-OTC"]},
+            tf:{name:"Trendline + Fib",list:OTCP.concat(FXP),TFMIN:{},KC:{},WIN:{},EX:[],def:["EUR/USD-OTC","GBP/USD-OTC"]},   // built from the candle timeframe (tfMarket)
             al:{name:"ALMA + Chop",list:FXP.concat(OTCP),TFMIN:{1:1},KC:{1:1},WIN:{1:15},EX:[1],def:["EUR/USD-OTC","GBP/USD-OTC"]},
             otc:{name:"OTC",list:OTCP,TFMIN:{2:1,3:1,5:1},KC:{2:2,3:3,5:5},WIN:{2:20,3:25,5:30},EX:[2,3,5],def:OTCP.slice()}};
 let ALL,TV,TFMIN,KC,WIN,EXS;   // candle size (min), candles ahead, entry window (sec) for the active market
@@ -1010,12 +1160,21 @@ const lbl=p=>NICK[p]?`${NICK[p]} (${p})`:p;
 const CAP=1e9,FOCUS=99;   // local IQ Option server: no credit limits
 let S={key:"",exp:5,pairs:["EUR/USD","GBP/USD","USD/JPY"],strict:true,payout:85,auto:true,mkt:"fx"};
 S.remember=true;
-try{const st=JSON.parse(localStorage.getItem("live_set")||"{}");if(st&&typeof st==="object")for(const k of ["key","exp","pairs","strict","payout","auto","remember","mtf","mkt","pairs_fx","pairs_otc","exp_fx","exp_otc","pairs_zz","exp_zz","pairs_al","exp_al","zz","notify"])if(k in st)S[k]=st[k];}catch(e){}
+try{const st=JSON.parse(localStorage.getItem("live_set")||"{}");if(st&&typeof st==="object")for(const k of ["key","exp","pairs","strict","payout","auto","remember","mtf","mkt","pairs_fx","pairs_otc","exp_fx","exp_otc","pairs_zz","exp_zz","pairs_al","exp_al","pairs_tf","exp_tf","tf","zz","notify"])if(k in st)S[k]=st[k];}catch(e){}
 if(typeof S.key!=="string"||!KEY_RE.test(S.key))S.key="";if(!Array.isArray(S.pairs))S.pairs=[];
 S.exp=+S.exp;S.payout=[75,80,82,85,87,88,90,92,95].includes(+S.payout)?+S.payout:85;S.strict=S.strict!==false;S.auto=S.auto!==false;S.mtf=S.mtf!==false;
 if(!MKTS[S.mkt])S.mkt="fx";S.notify=S.notify!==false;
 S.zz=Object.assign({dev:5,cool:3,maxDay:20,sma:14},S.zz&&typeof S.zz==="object"?S.zz:{});S.zz.sma=14;   // SMA stays 14, as in the strategy prompt
-S.zz.auto=S.zz.auto!==false;   // Auto mode (default): picks the best pairs itself and learns from its results
+S.zz.auto=S.zz.auto!==false;
+/* Trendline + Fib strategy settings (all configurable). Assumed values (not fixed by the brief) are marked in TF_DEF. */
+const TF_SET={tfSec:5,pivot:3,tolMult:0.3,fibLevels:[0.382,0.5,0.618],zoneTol:0.5,minZone:2,srLook:300,minTouches:2,wick:2,strongBody:0.6,invLook:3,minScore:75,delaySec:2,
+  stake:1,maxStake:10,maxDayLoss:10,maxConsec:4,maxDay:30,stop:false,resumeAt:0,show:{tl:true,fib:true,sr:true,mk:true}};
+S.tf=Object.assign({},TF_SET,S.tf&&typeof S.tf==="object"?S.tf:{});S.tf.show=Object.assign({},TF_SET.show,S.tf.show||{});
+if(![5,10,15,30,60].includes(+S.tf.tfSec))S.tf.tfSec=5;if(!Array.isArray(S.tf.fibLevels))S.tf.fibLevels=TF_SET.fibLevels.slice();
+function tfMarket(){   // candle timeframe (seconds) is separate from the expiry; an expiry must be a whole number of candles
+  const M=MKTS.tf,sec=S.tf.tfSec;M.TFMIN={};M.KC={};M.WIN={};M.EX=[0.5,1,2,3,5].filter(e=>e*60>=sec&&(e*60)%sec===0);
+  for(const e of M.EX){M.TFMIN[e]=sec/60;M.KC[e]=e*60/sec;M.WIN[e]=Math.max(5,Math.min(15,sec));}}
+const expLbl=e=>e<1?Math.round(e*60)+" sec":e+" min";   // Auto mode (default): picks the best pairs itself and learns from its results
 /* ---- ZigZag Auto mode state: the chosen pairs/patterns, stopped pairs and what it learned ---- */
 const IS_WATCHER=typeof window!=="undefined"&&!!window.__watcher;
 const ZZA={res:null,busy:false,dirty:false,req:0,msg:"",tuning:false};
@@ -1026,15 +1185,15 @@ function zzAutoApply(){   // auto mode: watch exactly the pairs and patterns it 
   const fz={};for(const g in R.freeze||{}){const F=R.freeze[g];fz[g]=Object.assign({},F,{pairs:F.pairs.filter(p=>!off(p))});}
   S.zz.freeze=fz;const p=(R.pairs||[]).filter(x=>ALL.includes(x)&&!off(x));if(p.length)S.pairs=p;
   return before!==S.pairs.join()+JSON.stringify(S.zz.freeze);}
-function applyMarket(){const M=MKTS[S.mkt];ALL=M.list;TFMIN=M.TFMIN;KC=M.KC;WIN=M.WIN;EXS=M.EX;
+function applyMarket(){tfMarket();const M=MKTS[S.mkt];ALL=M.list;TFMIN=M.TFMIN;KC=M.KC;WIN=M.WIN;EXS=M.EX;
   TV=Object.fromEntries(ALL.map(p=>[p,TVSYM[p]||("FX:"+p.replace("/","").replace("-OTC",""))]));
   if(!Array.isArray(S.pairs))S.pairs=[];S.pairs=S.pairs.filter(p=>ALL.includes(p));if(!S.pairs.length)S.pairs=M.def.slice();if(!TFMIN[S.exp])S.exp=EXS[0];zzAutoApply();}
 applyMarket();
 const save=()=>{try{localStorage.setItem("live_set",JSON.stringify(Object.assign({},S,{key:""})));}catch(e){}
   // the background watcher in Termux follows these settings
   if(typeof window!=="undefined"&&window.document&&window.document.title&&!window.__watcher)try{fetch("api/settings",{method:"POST",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify(zzAutoOn()?{mkt:S.mkt,exp:S.exp,payout:S.payout,strict:S.strict,mtf:S.mtf,zz:Object.assign({},S.zz,{freeze:undefined}),notify:S.notify}   // auto: the watcher picks pairs itself
-      :{mkt:S.mkt,pairs:S.pairs,exp:S.exp,payout:S.payout,strict:S.strict,mtf:S.mtf,zz:S.zz,notify:S.notify})}).catch(()=>{});}catch(e){}};
+    body:JSON.stringify(zzAutoOn()?{mkt:S.mkt,exp:S.exp,payout:S.payout,strict:S.strict,mtf:S.mtf,zz:Object.assign({},S.zz,{freeze:undefined}),tf:S.tf,notify:S.notify}   // auto: the watcher picks pairs itself
+      :{mkt:S.mkt,pairs:S.pairs,exp:S.exp,payout:S.payout,strict:S.strict,mtf:S.mtf,zz:S.zz,tf:S.tf,notify:S.notify})}).catch(()=>{});}catch(e){}};
 let LOG=[];try{LOG=JSON.parse(localStorage.getItem("live_log")||"[]");}catch(e){}
 if(!Array.isArray(LOG))LOG=[];
 LOG=LOG.filter(x=>x&&FXP.concat(CMDP,OTCP).includes(x.pair)&&(x.side==="CALL"||x.side==="PUT")&&Number.isFinite(x.closeT)&&Number.isFinite(x.expiryAt)&&(x.res===null||x.res==="W"||x.res==="L"||x.res==="D"));
@@ -1055,11 +1214,11 @@ const addCredit=()=>{try{localStorage.setItem(dayKey(),used()+1);}catch(e){}};
 const reqTimes=[];
 async function throttle(){return;while(true){const now=Date.now();while(reqTimes.length&&now-reqTimes[0]>62000)reqTimes.shift();
   if(reqTimes.length<6)break;await sleep(reqTimes[0]+62000-now+200);}reqTimes.push(Date.now());}
-function marketClosed(){if(S.mkt==="otc"||S.mkt==="zz"||S.mkt==="al")return false;const d=new Date(),day=d.getUTCDay(),h=d.getUTCHours();return (day===5&&h>=22)||day===6||(day===0&&h<22);}
+function marketClosed(){if(S.mkt==="otc"||S.mkt==="zz"||S.mkt==="al"||S.mkt==="tf")return false;const d=new Date(),day=d.getUTCDay(),h=d.getUTCHours();return (day===5&&h>=22)||day===6||(day===0&&h<22);}
 
 async function fetchSeries(pair,size){
   await throttle();addCredit();
-  const u=`api/candles?symbol=${encodeURIComponent(pair.replace("/",""))}&interval=${tfm()}min&outputsize=${size}`;
+  const u=`api/candles?symbol=${encodeURIComponent(pair.replace("/",""))}&interval=${tfm()<1?Math.round(tfm()*60)+"sec":tfm()+"min"}&outputsize=${size}`;
   let r;try{r=await fetch(u,{cache:"no-store"});}catch(e){throw new Error("Termux server not reachable: open Termux and run the server");}
   let j;try{j=await r.json();}catch(e){throw new Error("Bad response from data service ("+r.status+")");}
   if(!j||typeof j!=="object")throw new Error("Bad response from data service");
@@ -1369,6 +1528,143 @@ function renderAL(){
     ${recent?`<small style="margin-top:6px"><b>Latest signals</b></small>${recent}`:""}</div>${bt}`;
   alDrawChart();
 }
+/* ---- Trendline + Fibonacci + S/R price-action strategy: live signal on the newly closed candle, with risk limits.
+   Signals only: this app never places orders. ---- */
+const TFS={bt:null,busy:false,pair:null,all:false,msg:""};
+const tfP=()=>({pivot:+S.tf.pivot,tolMult:+S.tf.tolMult,fibLevels:S.tf.fibLevels.map(Number),zoneTol:+S.tf.zoneTol,minZone:+S.tf.minZone,srLook:+S.tf.srLook,
+  minTouches:+S.tf.minTouches,wick:+S.tf.wick,strongBody:+S.tf.strongBody,invLook:+S.tf.invLook,minScore:+S.tf.minScore});
+function tfTrades(day){return AnalystAgent.paper.filter(q=>q.mode==="tf"&&(!day||zzDay(q.closeT)===day));}
+function tfMoney(q){const st=q.cfg&&q.cfg.stake!=null?q.cfg.stake:S.tf.stake,pay=(q.cfg&&q.cfg.payout||S.payout)/100;return q.res==="W"?st*pay:q.res==="L"?-st:0;}
+function tfRisk(){   // the money-management limits (signals stop when one is reached). Fixed amount only: no martingale or recovery.
+  const R=S.tf,T=tfTrades(zzToday()),pl=T.reduce((a,q)=>a+tfMoney(q),0);
+  if(R.stop)return "trading stopped by you (tap Resume)";
+  if(+R.stake>+R.maxStake)return `the fixed amount ${R.stake} is above your maximum investment ${R.maxStake}`;
+  if(T.length>=R.maxDay)return `daily trade limit of ${R.maxDay} reached`;
+  if(-pl>=R.maxDayLoss)return `maximum daily loss of ${R.maxDayLoss} reached (today ${pl.toFixed(2)})`;
+  let run=0;for(const q of T.filter(q=>q.closeT>(R.resumeAt||0)).reverse()){if(q.res==="L")run++;else if(q.res==="W")break;}
+  if(run>=R.maxConsec)return `${run} losses in a row (limit ${R.maxConsec}): stopped for today, or tap Resume`;
+  return "";}
+function processTF(pair,cs,tf,expected,mk){
+  const last=cs[cs.length-1],closeT=last.t+tf,stale=Date.now()-last.t>Math.max(20*60000,4*tf),fresh=last.t>=expected;
+  const scan=ScannerAgent.inspect(pair,cs,tf);AnalystAgent.resolve(pair,cs,tf);
+  const w=cs.slice(-Math.max(600,+S.tf.srLook+150)),I=tfInd(w,tfP()),e=tfEval(I,I.n-1);let why="";
+  let gaps=0;for(let i=Math.max(1,w.length-60);i<w.length;i++)if(w[i].t-w[i-1].t!==tf)gaps++;   // cs holds CLOSED candles only
+  if(gaps)why=`market data unreliable: ${gaps} missing candle(s) in the last 60, waiting for complete data`;
+  else if(!e.ok)why=e.why;
+  else if(e.side){const mine=tfTrades().filter(q=>q.pair===pair);
+    if(mine.some(q=>q.closeT===closeT))why="already signalled on this candle";
+    else if(mine.some(q=>q.cfg&&q.cfg.key===e.key))why="already signalled for this setup (waiting for a new swing point)";
+    else if(mine.some(q=>!q.res&&q.expiryAt>closeT))why="a trade on this pair is still running";
+    else{const r=tfRisk();if(r)why="risk limit: "+r;}}
+  state[pair]={mk,t:last.t,price:last.c,tfv:Object.assign({},e,{why:gaps?why:why||(e.side?"":e.why),blocked:!!(e.side&&why)}),scan,stale,fresh,closeT,at:Date.now()};
+  const v=verdict(pair);
+  if(v.kind==="signal"&&!logged[pair+closeT]){
+    logged[pair+closeT]=1;Orchestrator.decisions++;
+    AnalystAgent.open(pair,e.side,closeT,last.c,[{src:"Trendline + Fib",wr:v.win||0.5,n:0,dir:e.side==="CALL"?1:-1}]);
+    addLog(pair,e.side,"TF",["Trendline + Fib"],null,closeT,true,last.c);beep();
+    alog("Orchestrator",`TRENDLINE+FIB SIGNAL ${pair} ${e.side==="CALL"?"HIGHER":"LOWER"} ${expLbl(S.exp)} - score ${e.score}/100: ${e.reasons.join("; ")}`);
+  }
+}
+function tfFetch(pair,sec,size){return fetch(`api/candles?symbol=${encodeURIComponent(pair.replace("/",""))}&interval=${sec<60?sec+"sec":sec/60+"min"}&outputsize=${size}`,{cache:"no-store"}).then(r=>r.json()).then(j=>{
+  if(!j||!Array.isArray(j.values))throw new Error(j&&j.message||"no candles");return j.values.map(v=>({t:Date.parse(v.datetime.replace(" ","T")+"Z"),o:+v.open,h:+v.high,l:+v.low,c:+v.close})).filter(c=>[c.t,c.o,c.h,c.l,c.c].every(Number.isFinite)).reverse();});}
+async function tfRunBacktest(){
+  if(TFS.busy)return;TFS.busy=true;renderTF();
+  try{const secs=TFS.all?[5,10,15,30,60].filter(x=>S.exp*60>=x&&(S.exp*60)%x===0):[+S.tf.tfSec],out={},byTf={},byExp={};let pairs=[];
+    for(const sec of secs){const ser={};
+      for(const p of S.pairs){TFS.msg=`Downloading ${p} ${sec}-second candles...`;renderTF();
+        try{const c=closedOf(await tfFetch(p,sec,sec===+S.tf.tfSec?HIST:8000),sec*1000);if(c.length>=200)ser[p]=c;}catch(e){}}
+      TFS.msg=`Testing ${sec}-second candles...`;renderTF();await sleep(20);
+      const B=tfBacktest(ser,tfP(),{tfSec:sec,expSec:Math.round(S.exp*60),delaySec:+S.tf.delaySec,payout:S.payout/100});out[sec]=B;byTf[sec+" sec candles"]=B.all;pairs=Object.keys(ser);
+      if(sec===+S.tf.tfSec)for(const ex of [30,60,120,180,300]){if(ex%sec)continue;   // same candles, other expiries
+        byExp[expLbl(ex/60)+" expiry"]=ex===Math.round(S.exp*60)?B.all:tfBacktest(ser,tfP(),{tfSec:sec,expSec:ex,delaySec:+S.tf.delaySec,payout:S.payout/100}).all;}}
+    const main=out[+S.tf.tfSec]||out[secs[0]];
+    TFS.bt={B:main,byTf,byExp,at:Date.now(),tfSec:+S.tf.tfSec,expSec:Math.round(S.exp*60),payout:S.payout,delay:+S.tf.delaySec,stake:+S.tf.stake,pairs,cfg:JSON.stringify(tfP())};
+    alog("Analyst",`Trendline + Fib backtest: ${main.all.trades} signals, ${(main.all.winPct*100).toFixed(1)}% wins, P/L ${main.all.pl.toFixed(1)} units`);}
+  finally{TFS.busy=false;TFS.msg="";renderTF();render();}
+}
+/* chart: candles, trendline, Fibonacci levels, S/R zones, signal markers, entry price + countdown, WIN/LOSS markers */
+function tfDrawChart(){
+  const cv=$("tfCv");if(IS_WATCHER||!cv||!cv.getContext)return;const pair=TFS.pair&&S.pairs.includes(TFS.pair)?TFS.pair:S.pairs[0],h0=pair&&hist[pair+"|"+tfm()];
+  const W=cv.clientWidth||340,H=320,dpr=window.devicePixelRatio||1;cv.width=W*dpr;cv.height=H*dpr;const g=cv.getContext("2d");if(!g)return;g.scale(dpr,dpr);g.clearRect(0,0,W,H);
+  g.font="11px system-ui";g.fillStyle="#94a3b8";if(!h0){g.fillText("Waiting for candles...",10,20);return;}
+  const tfMs=TF(),all=closedOf(h0,tfMs).slice(-Math.max(600,+S.tf.srLook+150)),I=tfInd(all,tfP()),n=all.length,L=n-1,N=Math.min(80,n),i0=n-N,padR=56,ph=H-18;
+  if(n<70){g.fillText("Collecting candles...",10,20);return;}
+  const e=tfEval(I,L),q=e.pick,sh=S.tf.show;
+  let hi=-Infinity,lo=Infinity;for(let i=i0;i<n;i++){hi=Math.max(hi,all[i].h);lo=Math.min(lo,all[i].l);}
+  const rg=(hi-lo)||1e-9;hi+=rg*0.1;lo-=rg*0.1;const cw=(W-padR)/N,X=i=>(i-i0+0.5)*cw,Y=v=>6+(hi-v)/(hi-lo)*(ph-12),inY=v=>v>=lo&&v<=hi;
+  g.strokeStyle="#1e293b";g.strokeRect(0.5,0.5,W-padR,ph);
+  if(sh.sr)for(const z of e.zones.filter(z=>inY(z.mid)).sort((a,b)=>b.n-a.n).slice(0,6)){const sup=z.mid<all[L].c,y1=Y(z.hi+rg*0.01),y2=Y(z.lo-rg*0.01);
+    g.fillStyle=sup?"rgba(34,197,94,0.13)":"rgba(239,68,68,0.13)";g.fillRect(0,y1,W-padR,Math.max(3,y2-y1));g.fillStyle=sup?"#4ade80":"#f87171";g.fillText(`${sup?"S":"R"} ×${z.n}`,W-padR+3,Y(z.mid)+4);}
+  if(sh.fib&&q&&q.fib){g.setLineDash([5,4]);g.lineWidth=1;const x0=Math.max(0,X(Math.max(i0,q.fib.from.j)));
+    for(const lv of q.fib.levels){if(!inY(lv.p))continue;const act=q.fib.touched&&q.fib.touched.r===lv.r;g.strokeStyle=act?"#facc15":"rgba(250,204,21,0.55)";g.lineWidth=act?2:1;
+      g.beginPath();g.moveTo(x0,Y(lv.p));g.lineTo(W-padR,Y(lv.p));g.stroke();g.fillStyle="#facc15";g.fillText((lv.r*100).toFixed(1)+"%",W-padR+3,Y(lv.p)+4);}g.setLineDash([]);}
+  for(let i=i0;i<n;i++){const c=all[i],up=c.c>=c.o;g.strokeStyle=g.fillStyle=up?"#22c55e":"#ef4444";g.lineWidth=1;
+    g.beginPath();g.moveTo(X(i),Y(c.h));g.lineTo(X(i),Y(c.l));g.stroke();const y1=Y(Math.max(c.o,c.c)),y2=Y(Math.min(c.o,c.c));g.fillRect(X(i)-cw*0.32,y1,cw*0.64,Math.max(1,y2-y1));}
+  if(sh.tl&&q&&q.tl){const t=q.tl,a=Math.max(i0,t.A.j),f=x=>t.A.p+t.slope*(x-t.A.j);g.strokeStyle=q.d>0?"#38bdf8":"#f472b6";g.lineWidth=2;
+    g.beginPath();g.moveTo(X(a),Y(f(a)));g.lineTo(X(L),Y(f(L)));g.stroke();for(const pt of [t.A,t.B])if(pt.j>=i0){g.fillStyle=g.strokeStyle;g.beginPath();g.arc(X(pt.j),Y(pt.p),3,0,7);g.fill();}}
+  if(sh.mk){const keys=new Set();let busyUntil=0;const expMs=Math.round(S.exp*60)*1000;
+    for(let i=Math.max(60,i0-200);i<n;i++){const T=all[i].t+tfMs;if(T<busyUntil)continue;const ev=tfEval(I,i);if(!ev.side||keys.has(ev.key))continue;keys.add(ev.key);busyUntil=T+expMs;
+      if(i<i0)continue;const up=ev.side==="CALL";g.fillStyle=up?"#22c55e":"#ef4444";g.font="bold 15px system-ui";g.fillText(up?"▲":"▼",X(i)-6,up?Math.min(ph-2,Y(all[i].l)+16):Math.max(14,Y(all[i].h)-5));}
+    g.font="bold 13px system-ui";
+    for(const tr of tfTrades().filter(x=>x.pair===pair)){const k=all.findIndex(c=>c.t+tfMs===tr.expiryAt),j=all.findIndex(c=>c.t+tfMs===tr.closeT);
+      if(!tr.res&&j>=i0){g.strokeStyle="#fbbf24";g.setLineDash([2,2]);g.beginPath();g.moveTo(X(j),Y(tr.entry));g.lineTo(W-padR,Y(tr.entry));g.stroke();g.setLineDash([]);
+        g.fillStyle="#fbbf24";g.fillText(`entry ${fpx(pair,tr.entry)} · ${Math.max(0,Math.ceil((tr.expiryAt-Date.now())/1000))}s`,4,Math.max(12,Y(tr.entry)-4));}
+      if(tr.res&&k>=i0&&tr.res!=="D"){g.fillStyle=tr.res==="W"?"#4ade80":"#f87171";g.fillText(tr.res==="W"?"✓":"✗",X(k)-4,Math.max(12,Y(all[k].h)-18));}}}
+  g.font="11px system-ui";g.fillStyle="#94a3b8";g.fillText(fpx(pair,hi),W-padR+3,12);g.fillText(fpx(pair,lo),W-padR+3,ph-2);g.fillText(uS(all[i0].t),2,H-3);g.fillText(uS(all[L].t),W-padR-50,H-3);
+  g.fillStyle="#cbd5e1";g.fillText(e.structure,4,ph-6);
+}
+function tfSel(k,vals,fmt){const cur=S.tf[k];if(!vals.some(v=>+v===+cur))vals=vals.concat([cur]).sort((a,b)=>a-b);return `<select data-tfk="${k}" style="width:auto;padding:7px;margin:2px 4px 2px 0">${vals.map(v=>`<option value="${v}" ${+v===+cur?"selected":""}>${fmt?fmt(v):v}</option>`).join("")}</select>`;}
+function tfNum(k,step){return `<input type="number" data-tfk="${k}" value="${S.tf[k]}" min="0" step="${step||1}" style="width:80px;padding:7px;margin:2px 4px 2px 0">`;}
+function renderTF(){
+  const el=$("tfpanel");if(!el||IS_WATCHER)return;if(S.mkt!=="tf"){el.innerHTML="";return;}
+  if(el.contains(document.activeElement)&&document.activeElement.tagName==="INPUT")return;   // do not disturb typing
+  const T=tfTrades(zzToday()),W=T.filter(q=>q.res==="W").length,L=T.filter(q=>q.res==="L").length,D=T.filter(q=>q.res==="D").length,P=T.filter(q=>!q.res).length,n=W+L;
+  const money=T.reduce((a,q)=>a+tfMoney(q),0),risk=tfRisk(),pair=TFS.pair&&S.pairs.includes(TFS.pair)?TFS.pair:S.pairs[0],sh=S.tf.show;
+  const open=tfTrades().filter(q=>!q.res&&q.expiryAt>Date.now()-5000);
+  const recent=tfTrades().slice(-8).reverse().map(q=>`<div class="bg"><span class="r" style="color:${q.res==="W"?"#6fdc8c":q.res==="L"?"#ff8a8a":q.res==="D"?"#cbd5e1":"#fbbf24"}">${q.res==="W"?"WIN":q.res==="L"?"LOSS":q.res==="D"?"DRAW":`<span data-until="${q.expiryAt}">${mmss(Math.max(0,Math.ceil((q.expiryAt-Date.now())/1000)))}</span> left`}</span>
+    <b style="color:${q.side==="CALL"?"#22c55e":"#ef4444"}">${q.side==="CALL"?"▲ HIGHER":"▼ LOWER"}</b> <b>${esc(q.pair)}</b> · ${q.cfg?q.cfg.tfSec+"s candles":""} · entry ${fpx(q.pair,q.entry)} at ${uS(q.closeT)} · expiry ${expLbl(q.exp)} (${uS(q.expiryAt)})${q.exit!=null?" → "+fpx(q.pair,q.exit):""} · payout ${q.cfg?q.cfg.payout:S.payout}%
+    ${q.cfg&&q.cfg.reasons?`<br><small>Score ${q.cfg.score}/100: ${q.cfg.reasons.map(esc).join(" · ")}</small>`:""}</div>`).join("");
+  let bt="";const Bx=TFS.bt;
+  if(Bx){const m=Bx.B,row=(k,x)=>`<tr><td>${esc(k)}</td><td>${x.trades}</td><td>${x.wins}</td><td>${x.losses}</td><td class="${x.wins+x.losses&&x.winPct>m.be?"g":""}">${x.wins+x.losses?(x.winPct*100).toFixed(1)+"%":"-"}</td><td>${x.pl>=0?"+":""}${x.pl.toFixed(1)}</td><td>${x.maxLossStreak}</td><td>${x.maxDD.toFixed(1)}</td></tr>`,
+      hdr=`<tr><th></th><th>Signals</th><th>Win</th><th>Loss</th><th>Win %</th><th>P/L</th><th>Loss run</th><th>Max DD</th></tr>`,tbl=(title,o)=>`<small style="margin-top:8px"><b>${title}</b></small><table class="bt" style="font-size:11px">${hdr}${Object.entries(o).map(([k,v])=>row(k,v)).join("")||"<tr><td>none</td></tr>"}</table>`;
+    bt=PMIN.tfbt?`<div class="card">${panelHead("tfbt","Trendline + Fib backtest")}</div>`:`<div class="card">${panelHead("tfbt",`Trendline + Fib backtest · ${Bx.tfSec}s candles · ${expLbl(Bx.expSec/60)} expiry`)}
+      ${Bx.cfg!==JSON.stringify(tfP())?'<small class="bad">Settings changed since this backtest: run it again.</small>':""}
+      <small>${Bx.pairs.length} pair(s), ${m.days.toFixed(1)} days of closed candles. Same rules as live, one trade at a time per pair, one signal per setup. Entry ${Bx.delay?`${Bx.delay}s after the candle close (next candle's open price)`:"at the candle close"}; result = close of the candle that ends at or after entry + ${Bx.expSec}s. Payout ${Bx.payout}% (break-even ${(m.be*100).toFixed(1)}%). P/L and drawdown in units of the fixed amount (${Bx.stake}).${m.skipped?` ${m.skipped} signal(s) skipped (missing candles).`:""}</small>
+      <table class="bt" style="font-size:11px">${hdr}${row("All",m.all)}${row("Older 70%",m.is)}${row("Newest 30% (unseen check)",m.oos)}</table>
+      <div style="margin:6px 0;padding:8px;border-radius:9px;background:${m.proven?"#123522":"#3a2a12"};color:${m.proven?"#a7f3c0":"#fcd38d"}"><b>${m.proven?"Newest 30%: above break-even even in the worst case":"NOT shown to beat break-even on the newest 30%"}</b>. This is history only: forward-test on the practice account before trusting it.</div>
+      ${tbl("By asset",m.byPair)}${Bx.byExp&&Object.keys(Bx.byExp).length>1?tbl("By expiry (same "+Bx.tfSec+"s candles)",Bx.byExp):""}${Object.keys(Bx.byTf).length>1?tbl("By candle timeframe",Bx.byTf):""}${tbl("By market condition",m.byCond)}${tbl("By direction",m.bySide)}${tbl("By score",m.byScore)}
+      <small style="margin-top:8px"><b>By payout</b> (same trades)</small><table class="bt"><tr><th>Payout</th><th>Break-even</th><th>P/L</th><th>Max DD</th></tr>${m.byPayout.map(x=>`<tr><td>${x.payout}%</td><td>${(100/(1+x.payout/100)).toFixed(1)}%</td><td>${x.pl>=0?"+":""}${x.pl.toFixed(1)}</td><td>${x.maxDD.toFixed(1)}</td></tr>`).join("")}</table>
+      <small>The score counts confluences; it is not a probability. Past results never guarantee future wins.</small></div>`;}
+  const fibChk=[0.236,0.382,0.5,0.618].map(r=>`<label style="margin-right:8px"><input type="checkbox" data-tffib="${r}" ${S.tf.fibLevels.includes(r)?"checked":""}> ${(r*100).toFixed(1)}%</label>`).join("");
+  el.innerHTML=`<div class="card"><b>Trendline + Fibonacci + S/R price action</b>
+    <small>Signals on the CLOSED ${S.tf.tfSec}-second candle, expiry ${expLbl(S.exp)} (expiry buttons above). <b style="color:#22c55e">HIGHER ▲</b>: uptrend (higher highs + higher lows), price touches the ascending trendline or a Fibonacci support, ideally at a horizontal support zone, and a bullish confirmation candle closes. <b style="color:#ef4444">LOWER ▼</b>: the mirror image. Score = trendline 25 + Fibonacci 25 + support/resistance 25 + candle 25, minimum ${S.tf.minScore}. The score is not a win probability. <b>Signals only</b>: nothing is traded for you, so a signal is never an order.</small>
+    <small class="bad">The reference video could not be watched here. These are explicit rules from your written brief; values it does not fix (swing strength, touch tolerance, which Fibonacci levels count, zone grouping, wick sizes) are assumptions you can change under Settings.</small>
+    <div style="margin-top:6px;padding:8px;border-radius:9px;background:${risk?"#3a2a12":"#123522"};color:${risk?"#fcd38d":"#a7f3c0"}"><b>${risk?"⏸ Not signalling: "+esc(risk):"✅ Risk limits OK: signals active"}</b>
+      <br><small>Today: ${T.length}/${S.tf.maxDay} trades · ${W} win · ${L} loss${D?` · ${D} draw`:""}${P?` · ${P} running`:""} · win rate ${n?(W/n*100).toFixed(1)+"%":"-"} · P/L ${money>=0?"+":""}${money.toFixed(2)} (fixed amount ${S.tf.stake}, payout ${S.payout}%) · max daily loss ${S.tf.maxDayLoss}</small></div>
+    <button data-tfstop="1" style="background:${S.tf.stop||risk?"#15803d":"#991b1b"}">${S.tf.stop||risk?"▶ Resume trading":"⏹ Stop trading"}</button>
+    ${open.length?open.map(q=>`<small class="ok">Running: ${q.side==="CALL"?"▲ HIGHER":"▼ LOWER"} ${esc(q.pair)} · entry ${fpx(q.pair,q.entry)} · <b><span data-until="${q.expiryAt}">${mmss(Math.max(0,Math.ceil((q.expiryAt-Date.now())/1000)))}</span></b> to expiry</small>`).join(""):""}
+    <div style="margin-top:6px">Chart <select data-tfpair="1" style="width:auto;padding:7px">${S.pairs.map(p=>`<option value="${p}" ${p===pair?"selected":""}>${lbl(p)}</option>`).join("")}</select></div>
+    <div style="font-size:12px">${[["tl","Trendline","#38bdf8"],["fib","Fibonacci","#facc15"],["sr","S/R zones","#4ade80"],["mk","Markers","#cbd5e1"]].map(([k,t,c])=>`<label style="margin-right:8px;color:${c}"><input type="checkbox" data-tfshow="${k}" ${sh[k]?"checked":""}> ${t}</label>`).join("")}</div>
+    <canvas id="tfCv" style="width:100%;height:320px;display:block;margin-top:6px;background:#0b1220;border-radius:8px"></canvas>
+    <small>Solid line = trendline (blue up, pink down) · dashed yellow = Fibonacci (bright = the touched level) · shaded bands = support (green) / resistance (red) zones · ▲▼ = signals the rules gave · ✓ ✗ = your graded signals · dotted = entry price with seconds left.</small>
+    <details style="margin-top:6px"><summary style="cursor:pointer;color:var(--mut);padding:6px 0">Settings (strategy and risk)</summary>
+      <small><b>Candles and signal</b></small>
+      <div>Candle ${tfSel("tfSec",[5,10,15,30,60],v=>v+" s")} Min score ${tfSel("minScore",[50,75,100])} Entry delay (backtest) ${tfSel("delaySec",[0,1,2,3,5],v=>v+" s")}</div>
+      <small><b>Assumptions</b> (not fixed by the brief)</small>
+      <div>Swing strength ${tfSel("pivot",[2,3,4,5,8],v=>v+" candles each side")} Touch tolerance ${tfSel("tolMult",[0.1,0.2,0.3,0.5,0.75],v=>"x"+v+" avg range")}</div>
+      <div>Zone width ${tfSel("zoneTol",[0.25,0.5,0.75,1],v=>"x"+v+" avg range")} Zone reactions ${tfSel("minZone",[2,3,4],v=>"min "+v)} Lookback ${tfSel("srLook",[150,300,500],v=>v+" candles")}</div>
+      <div>Trendline reactions ${tfSel("minTouches",[2,3],v=>"min "+v)} Wick ${tfSel("wick",[1.5,2,3],v=>"x"+v+" body")} Strong body ${tfSel("strongBody",[0.5,0.6,0.7],v=>Math.round(v*100)+"% of range")} Break check ${tfSel("invLook",[2,3,5],v=>v+" candles")}</div>
+      <div style="font-size:13px">Fibonacci levels that count: ${fibChk}</div>
+      <small><b>Money management</b> (fixed amount, no martingale, no recovery)</small>
+      <div style="font-size:13px">Fixed amount ${tfNum("stake",0.5)} Max investment ${tfNum("maxStake",0.5)} Max daily loss ${tfNum("maxDayLoss",1)}</div>
+      <div style="font-size:13px">Max losses in a row ${tfNum("maxConsec",1)} Daily trade limit ${tfNum("maxDay",1)}</div>
+      <small>Payout: the IQ Option connection here only reads candles, so the payout is the value you set at the top (${S.payout}%). Check it on IQ Option.</small>
+    </details>
+    <label style="font-size:13px;display:block;margin-top:6px"><input type="checkbox" data-tfall="1" ${TFS.all?"checked":""}> also test the other candle timeframes</label>
+    <button data-tfbt="1" ${TFS.busy?"disabled":""} style="background:#6d28d9">${TFS.busy?esc(TFS.msg||"Backtesting..."):"Backtest on history (same rules)"}</button>
+    ${recent?`<small style="margin-top:6px"><b>Latest signals</b></small>${recent}`:""}</div>${bt}`;
+  tfDrawChart();
+}
 /* ---- signals the background watcher sent as notifications (same values as the notification) ---- */
 let BGS=[],HEART=null,BGALIVE=false,BGCHK=false;
 async function loadBg(){try{const j=await (await fetch("api/signals",{cache:"no-store"})).json();if(j&&Array.isArray(j.signals)){BGS=j.signals;renderBg();}}catch(e){}
@@ -1378,7 +1674,7 @@ async function loadBg(){try{const j=await (await fetch("api/signals",{cache:"no-
     // the watcher's choice is the one in use (it may also change between tunes, when it stops a losing pair)
     if(a.res&&a.res.freeze&&(!ZZA.res||a.res.at>ZZA.res.at||(BGALIVE&&JSON.stringify(a.res)!==JSON.stringify(ZZA.res)))){ZZA.res=a.res;try{localStorage.setItem("zz_auto",JSON.stringify(a.res));}catch(e){}
       if(zzAutoApply()){resetAll();drawChips();render();refreshNow();}}}catch(e){}
-  if(S.mkt==="zz")renderZZ();if(S.mkt==="al")renderAL();}
+  if(S.mkt==="zz")renderZZ();if(S.mkt==="al")renderAL();if(S.mkt==="tf")renderTF();}
 function drawNotif(){const b=$("notifBtn");if(!b)return;b.className=S.notify?"on":"off";
   b.textContent=S.notify?"🔔 Notifications ON · tap to turn off":"🔕 Notifications OFF · tap to turn on (signals still show here)";}
 function renderHeart(st){const el=$("bghead");if(!el)return;const h=st&&st.heartbeat,age=h?Math.round((Date.now()-h.at)/1000):null;
@@ -1391,7 +1687,7 @@ function renderBg(){
   el.innerHTML=rows.map(x=>{const open=!x.res&&now<x.until,up=x.side==="CALL";
     const st=x.res?`<span class="r" style="color:${x.res==="W"?"#6fdc8c":x.res==="L"?"#ff8a8a":"#cbd5e1"}">${x.res==="W"?"WIN":x.res==="L"?"LOSS":"DRAW"}</span>`
       :open?`<span class="r" style="color:#fbbf24">ENTER NOW · before ${uS(x.until)}</span>`:`<span class="r" style="color:var(--mut)">waiting · ${uM(x.expiryAt)}</span>`;
-    return `<div class="bg ${open?"open":""}">${st}<b class="${up?"callt":"putt"}">${esc(x.label||x.side)} ${up?"▲":"▼"}</b> <b>${esc(x.pair)}</b> · ${x.exp} min · ${uM(x.closeT)} → ${uM(x.expiryAt)}
+    return `<div class="bg ${open?"open":""}">${st}<b class="${up?"callt":"putt"}">${esc(x.label||x.side)} ${up?"▲":"▼"}</b> <b>${esc(x.pair)}</b> · ${expLbl(+x.exp)} · ${(x.exp<1?uS:uM)(x.closeT)} → ${(x.exp<1?uS:uM)(x.expiryAt)}
       <br>Entry ${x.entry!=null?fpx(x.pair,x.entry):"-"}${x.exit!=null?" → "+fpx(x.pair,x.exit):""}${x.conf!=null?" · confidence "+x.conf+"%":""}${x.info?"<br>"+esc(x.info):""}</div>`;}).join("");
 }
 function renderZZ(){
@@ -1489,7 +1785,7 @@ const AnalystAgent={
   open(pair,side,closeT,entry,stats){
     if(this.paper.some(x=>x.pair===pair&&x.closeT===closeT&&x.exp===S.exp))return;
     const zf=S.mkt==="zz"&&S.zz.freeze&&S.zz.freeze[pair.endsWith("-OTC")?"otc":"fx"];
-    this.paper.push({mode:S.mkt,pair,side,exp:S.exp,closeT,expiryAt:closeT+S.exp*60000,entry,cfg:S.mkt==="zz"?{dev:zf?zf.dev:S.zz.dev,cool:zf?zf.cool:S.zz.cool,frozen:!!zf}:null,
+    this.paper.push({mode:S.mkt,pair,side,exp:S.exp,closeT,expiryAt:closeT+S.exp*60000,entry,cfg:S.mkt==="zz"?{dev:zf?zf.dev:S.zz.dev,cool:zf?zf.cool:S.zz.cool,frozen:!!zf}:S.mkt==="tf"&&state[pair]&&state[pair].tfv?{tfSec:S.tf.tfSec,key:state[pair].tfv.key,score:state[pair].tfv.score,reasons:state[pair].tfv.reasons,payout:S.payout,stake:S.tf.stake}:null,
       al:S.mkt==="al"&&state[pair]&&state[pair].al?{fast:state[pair].al.fast,slow:state[pair].al.slow,chop:state[pair].al.chop}:undefined,srcs:stats.map(q=>({src:q.src,wr:q.wr})),res:null});this.save();
     alog("Analyst",`${pair} ${side} recorded at ${fpx(pair,entry)} - result checked automatically at ${uM(closeT+S.exp*60000)}`);
   },
@@ -1521,7 +1817,7 @@ const AnalystAgent={
     }
     if(changed){this.save();renderAgents();}
   },
-  record(exp){const zm=S.mkt==="zz"||S.mkt==="al";const r=this.paper.filter(q=>(exp==null||q.exp===exp)&&ALL.includes(q.pair)&&(zm?q.mode===S.mkt:q.mode!=="zz"&&q.mode!=="al")&&(q.res==="W"||q.res==="L"));const w=r.filter(q=>q.res==="W").length;return {n:r.length,w};}
+  record(exp){const zm=S.mkt==="zz"||S.mkt==="al"||S.mkt==="tf";const r=this.paper.filter(q=>(exp==null||q.exp===exp)&&ALL.includes(q.pair)&&(zm?q.mode===S.mkt:q.mode!=="zz"&&q.mode!=="al"&&q.mode!=="tf")&&(q.res==="W"||q.res==="L"));const w=r.filter(q=>q.res==="W").length;return {n:r.length,w};}
 };
 
 /* 4. OTC Pattern agent: hunts for the OTC generator's statistical fingerprints across all OTC assets */
@@ -1594,6 +1890,7 @@ async function processPair(pair){
   if(!cs||cs.length<300)throw new Error("Not enough candle data");
   if(S.mkt==="zz")return processZZ(pair,cs,tf,expected,mk);
   if(S.mkt==="al")return processAL(pair,cs,tf,expected,mk);
+  if(S.mkt==="tf")return processTF(pair,cs,tf,expected,mk);
   let m=models[mk];
   if(!m||Date.now()-m.at>3*3600e3){
     state[pair]=Object.assign({},state[pair],{busy:"Training AI model (background)..."});render();
@@ -1662,7 +1959,7 @@ async function runAll(){
   PatternAgent.refresh().catch(()=>{});
   zzAutoTick().catch(e=>{ZZA.busy=false;alog("Orchestrator","Auto mode check failed: "+String(e&&e.message||e).slice(0,80));});
 }
-function schedule(){clearTimeout(timer);if(!S.auto)return;const tf=TF(),now=Date.now(),next=Math.ceil(now/tf)*tf+3000;   // IQ Option feed: closed candle is ready within seconds
+function schedule(){clearTimeout(timer);if(!S.auto)return;const tf=TF(),now=Date.now(),next=Math.ceil(now/tf)*tf+(tf<60000?1200:3000);   // IQ Option feed: closed candle is ready within seconds
   timer=setTimeout(async()=>{await runAll();schedule();},next-now);}
 function refreshNow(){clearTimeout(timer);clearTimeout(pend);
   pend=setTimeout(async function go(){if(busy){pend=setTimeout(go,1500);return;}await runAll();schedule();},300);}
@@ -1707,8 +2004,8 @@ const PMIN={};   // minimized result panels
 function panelHead(key,title){return `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px"><b>${title}</b><span style="white-space:nowrap">
   <button class="mini" data-pmin="${key}" style="margin:0;background:#27324a">${PMIN[key]?"▸ Expand":"▾ Minimize"}</button><button class="mini" data-pclose="${key}" style="margin:0 0 0 4px;background:#4b1d1d" title="Close">✕</button></span></div>`;}
 document.addEventListener("click",e=>{const m=e.target.closest("[data-pmin]"),c=e.target.closest("[data-pclose]");if(!m&&!c)return;const k=(m||c).dataset[m?"pmin":"pclose"];
-  if(m)PMIN[k]=!PMIN[k];else{PMIN[k]=false;if(k==="best")bestRes=null;if(k==="bt")ZZS.bt=null;if(k==="opt")ZZS.opt=null;if(k==="pat")ZZS.pat=null;if(k==="live")ZZS.live=null;if(k==="albt")ALS.bt=null;}
-  if(k==="best")renderBest();else{renderZZ();renderAL();}});
+  if(m)PMIN[k]=!PMIN[k];else{PMIN[k]=false;if(k==="best")bestRes=null;if(k==="bt")ZZS.bt=null;if(k==="opt")ZZS.opt=null;if(k==="pat")ZZS.pat=null;if(k==="live")ZZS.live=null;if(k==="albt")ALS.bt=null;if(k==="tfbt")TFS.bt=null;}
+  if(k==="best")renderBest();else{renderZZ();renderAL();renderTF();}});
 function renderBest(){
   const out=$("best"),r=bestRes;if(!r){out.innerHTML="";return;}
   if(PMIN.best){out.innerHTML=`<div class="card">${panelHead("best","Find best expiry results")}</div>`;return;}
@@ -1729,6 +2026,20 @@ function verdict(p){
   const s=state[p],now=Date.now();
   if(!s)return {p,kind:"init",rank:-1};
   if(s.err)return {p,s,kind:"err",rank:-2};
+  if(S.mkt==="tf"){
+    if(!s.tfv)return {p,s,kind:"busy",rank:-1};
+    const z=s.tfv,q=z.pick,open=s.fresh&&!s.stale&&now<=s.closeT+WIN[S.exp]*1000,dir=z.side?(z.side==="CALL"?1:-1):(z.trend||1),side=dir>0?"CALL":"PUT";
+    const parts=[{k:"Trendline",v:q&&q.tl&&q.tl.touched?dir:0,w:1,note:q&&q.tl?(q.tl.touched?"touched":"not at the line")+" · "+q.tl.touches+" reactions":"none / broken"},
+      {k:"Fibonacci",v:q&&q.fib&&q.fib.touched?dir:0,w:1,note:q&&q.fib&&q.fib.touched?(q.fib.touched.r*100).toFixed(1)+"%":"no level touched"},
+      {k:"Support/resistance",v:q&&q.zone?dir:0,w:1,note:q&&q.zone?q.zone.n+" reactions":"no zone"},
+      {k:"Candle confirmation",v:q&&q.candle.length?dir:0,w:1,note:q&&q.candle.length?q.candle.join(", "):"none"}];
+    const bt=TFS.bt&&TFS.bt.payout===S.payout&&TFS.bt.cfg===JSON.stringify(tfP())?TFS.bt.B:null,po=bt&&bt.byPair[p];
+    const win=po&&po.wins+po.losses>=10?po.winPct:bt&&bt.all.wins+bt.all.losses?bt.all.winPct:null;
+    const kind=s.stale?"closed":z.side&&!z.blocked&&open?"signal":z.side&&z.blocked&&open?"weak":"wait";
+    const d={tier:"TF",srcs:[`Trendline + Fib · score ${z.score}/100 · ${z.structure}`],p:null,side:z.side};
+    return {p,s,d,v:null,parts,side,dir,conf:z.score,win,winSrc:win==null?"run the backtest":"backtest",kind,open,skipWhy:z.why,tfx:z,
+      rank:({signal:3,weak:1,wait:1,closed:0}[kind])*1000+z.score+(win?win*10:0)};
+  }
   if(S.mkt==="al"){
     if(!s.al)return {p,s,kind:"busy",rank:-1};
     const z=s.al,open=s.fresh&&!s.stale&&now<=s.closeT+WIN[S.exp]*1000,dir=z.side?(z.side==="CALL"?1:-1):(z.fast>=z.slow?1:-1),side=dir>0?"CALL":"PUT";
@@ -1802,7 +2113,11 @@ function fpLine(x){
   const list=f.reps.length?`<br>${f.reps.map(q=>`${q.dir>0?"▲":"▼"} ${esc(q.src.replace("OTC pattern: ",""))} (${pct(q.wr)} unseen)`).join("<br>")}`:"";
   return `<div class="st" style="margin-top:8px;background:#2a1d12;color:#fdba74">${head}${list}</div>`;
 }
-const sideLbl=sd=>S.mkt==="zz"||S.mkt==="al"?(sd==="CALL"?"HIGHER":"LOWER"):sd;   // the ZigZag strategy speaks IQ Option's HIGHER / LOWER
+const sideLbl=sd=>S.mkt==="zz"||S.mkt==="al"||S.mkt==="tf"?(sd==="CALL"?"HIGHER":"LOWER"):sd;   // the ZigZag strategy speaks IQ Option's HIGHER / LOWER
+function tfLine(x){const z=x.tfx;if(!z)return "";
+  const txt=z.side&&!z.blocked?`<b style="color:${z.side==="CALL"?"#22c55e":"#ef4444"}">${z.side==="CALL"?"▲ HIGHER":"▼ LOWER"}</b> · score ${z.score}/100 · ${z.reasons.map(esc).join(" · ")}`
+    :`WAIT · ${esc(z.why||"no setup")}${z.score?" · score "+z.score+"/100":""}`;
+  return `<div class="st" style="margin-top:8px">Trendline + Fib: ${txt}${z.why===z.structure?"":" · "+esc(z.structure)} · ${S.tf.tfSec}s candle ${uS(x.s.t)} UAE · entry ${fpx(x.p,x.s.price)} · expiry ${expLbl(S.exp)}</div>`;}
 function alLine(x){const z=x.alv;if(!z)return "";
   const txt=!z.ok?(z.why||"not enough closed candles yet"):z.side?`<b style="color:${z.side==="CALL"?"#22c55e":"#ef4444"}">${z.side==="CALL"?"▲ HIGHER":"▼ LOWER"}</b> · confirmed crossover on the closed candle`
     :z.crossUp||z.crossDn?`WAIT · crossover ${z.crossUp?"up":"down"} but Choppiness ${z.chop.toFixed(1)} is not below 38.2${z.chop>AL.hi?" (choppy)":""}`:"WAIT · no fresh ALMA crossover";
@@ -1831,7 +2146,7 @@ function cardHtml(x,idx){
    <div class="mt"><div><div class="lb">Confidence <b>${x.conf}%</b></div><div class="bar"><i data-s="${(x.conf/100).toFixed(3)}"></i></div></div>
      <div><div class="lb">Win analytics <b>${x.win?pct(x.win):"–"}</b></div><div class="bar w"><i data-s="${x.win?Math.max(0,(x.win-0.4)/0.35).toFixed(3):0}"></i></div></div></div>
    <div class="pp" style="margin-top:3px">${x.win?x.winSrc:"not proven on this pair yet"}</div>
-   <div class="bd">${bars}</div>${fpLine(x)}${st}${S.mkt==="zz"?zzLine(x):S.mkt==="al"?alLine(x):detailsHtml(x)}`;
+   <div class="bd">${bars}</div>${fpLine(x)}${st}${S.mkt==="zz"?zzLine(x):S.mkt==="al"?alLine(x):S.mkt==="tf"?tfLine(x):detailsHtml(x)}`;
 }
 const cards={},lastSide={};
 const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -1860,7 +2175,7 @@ function renderPairs(){
     if(Math.abs(dy)>2)el.animate([{transform:`translateY(${dy}px)`},{transform:"none"}],{duration:600,easing:"cubic-bezier(.2,.8,.2,1)"});});
 }
 function reasonsFor(x){const r=[];
-  if(S.mkt==="zz"||S.mkt==="al"){x.parts.forEach(q=>{if(q.v===x.dir)r.push(q.k+" "+q.note);});return r;}
+  if(S.mkt==="zz"||S.mkt==="al"||S.mkt==="tf"){x.parts.forEach(q=>{if(q.v===x.dir)r.push(q.k+" "+q.note);});return r;}
   x.d.ro.pats.forEach(q=>{if(q[1]===x.dir)r.push(q[0]);});x.d.ro.hp.forEach(q=>{if(q[1]===x.dir)r.push("15m "+q[0]);});
   x.d.ro.items.forEach(q=>{if(q.dir===x.dir)r.push(q.k+" "+q.txt);});return r;}
 let heroKey="";
@@ -2024,6 +2339,16 @@ function logHtml(){
   $("log").innerHTML=rows.length?rows.map(x=>`<div class="lg"><div>${uM(x.closeT)} | ${x.pair} <b class="${x.side.toLowerCase()}t">${x.side}</b> | ${x.exp}m | ${x.validated?"validated "+(x.tier||""):"demo"} | exp ${uM(x.expiryAt)}</div>
    <div>${x.res?`<span class="res ${x.res==="D"?"":x.res}" data-flip="${x.id}" title="tap to correct">${x.res==="W"?"WIN":x.res==="L"?"LOSS":"DRAW"}${x.auto?" · auto":""}</span>`:x.entry!=null&&Date.now()<x.expiryAt+3*TF()?`<span class="res" style="background:#27324a">waiting · ${uM(x.expiryAt)}</span>`:`<button data-id="${x.id}" data-r="W" class="mini w">Win</button><button data-id="${x.id}" data-r="L" class="mini l">Loss</button>`}</div></div>`).join(""):"No trades logged yet.";
 }
+$("tfpanel").onchange=e=>{const t=e.target;
+  if(t.dataset.tfpair){TFS.pair=t.value;tfDrawChart();return;}
+  if(t.dataset.tfshow){S.tf.show[t.dataset.tfshow]=t.checked;save();tfDrawChart();return;}
+  if(t.dataset.tfall){TFS.all=t.checked;return;}
+  if(t.dataset.tffib){const r=+t.dataset.tffib;S.tf.fibLevels=t.checked?[...new Set(S.tf.fibLevels.concat([r]))].sort():S.tf.fibLevels.filter(x=>x!==r);save();resetAll();renderTF();refreshNow();return;}
+  const k=t.dataset.tfk;if(!k)return;const v=+t.value;if(!Number.isFinite(v)||v<0)return;S.tf[k]=v;
+  if(k==="tfSec"){applyMarket();drawSeg();}save();resetAll();t.blur();render();renderTF();if(["tfSec","pivot","tolMult","zoneTol","minZone","srLook","minTouches","wick","strongBody","invLook","minScore"].includes(k))refreshNow();};
+$("tfpanel").onclick=e=>{if(e.target.closest("[data-tfbt]"))tfRunBacktest();
+  if(e.target.closest("[data-tfstop]")){const was=S.tf.stop||!!tfRisk();if(was){S.tf.stop=false;S.tf.resumeAt=Date.now();}else S.tf.stop=true;save();renderTF();
+    alog("Orchestrator",was?"Trendline + Fib: trading resumed by you":"Trendline + Fib: trading stopped by you");}};
 $("alpanel").onchange=e=>{const t=e.target.closest("[data-alpair]");if(t){ALS.pair=t.value;alDrawChart();}};
 $("alpanel").onclick=e=>{if(e.target.closest("[data-albt]"))alRunBacktest();};
 $("zzpanel").onchange=e=>{const t=e.target.closest("[data-zz]");if(!t)return;S.zz[t.dataset.zz]=+t.value;save();resetAll();ZZS.bt=null;render();refreshNow();};
@@ -2039,11 +2364,11 @@ function render(){
   renderPairs();
   $("credit").textContent="Candles from IQ Option (Termux server). No daily limits.";
   document.querySelectorAll("#seg button").forEach(b=>b.classList.toggle("on",+b.dataset.e===S.exp));
-  bannerHtml();logHtml();renderAgents();if(S.mkt==="zz")renderZZ();if(S.mkt==="al")renderAL();
+  bannerHtml();logHtml();renderAgents();if(S.mkt==="zz")renderZZ();if(S.mkt==="al")renderAL();if(S.mkt==="tf")renderTF();
 }
 function tick(){
   const tf=TF(),now=Date.now(),nxt=Math.ceil(now/tf)*tf,left=Math.ceil((nxt-now)/1000);
-  $("clock").innerHTML=`UAE <b>${uS(now)}</b> | next ${tfm()}m candle opens <b>${uS(nxt)}</b> in ${mmss(left)}`;bannerHtml();
+  $("clock").innerHTML=`UAE <b>${uS(now)}</b> | next ${tfm()<1?Math.round(tfm()*60)+"s":tfm()+"m"} candle opens <b>${uS(nxt)}</b> in ${mmss(left)}`;bannerHtml();
   if(now%10000<1000)loadBg();else if(BGS.some(x=>!x.res))renderBg();
   document.querySelectorAll("[data-until]").forEach(e=>{const l=Math.max(0,Math.ceil((+e.dataset.until-now)/1000));e.textContent=mmss(l);});
   if(now%5000<1000)renderPairs();
@@ -2079,10 +2404,10 @@ $("wipe").onclick=()=>{if(!confirm("Remove the trade log and all saved Premamulu
   try{localStorage.clear();sessionStorage.clear();}catch(e){}LOG=[];AnalystAgent.paper=[];AnalystAgent.learn={};stop();
   try{caches.keys().then(k=>k.forEach(n=>caches.delete(n)));}catch(e){}alert("All saved data removed from this phone.");};
 $("start").onclick=start;$("bestBtn").onclick=findBest;$("stop").onclick=stop;$("refresh").onclick=refreshNow;
-function drawSeg(){$("seg").innerHTML=EXS.map(e=>`<button data-e="${e}">${e} min</button>`).join("");
+function drawSeg(){$("seg").innerHTML=EXS.map(e=>`<button data-e="${e}">${expLbl(e)}</button>`).join("");
   document.querySelectorAll("#seg button").forEach(b=>b.onclick=()=>{S.exp=+b.dataset.e;save();resetAll();setChart();render();refreshNow();PatternAgent.res=null;});
   document.querySelectorAll("#mkt button").forEach(b=>b.classList.toggle("on",b.dataset.m===S.mkt));
-  $("bestBtn").style.display=S.mkt==="zz"||S.mkt==="al"?"none":"";renderZZ();renderAL();
+  $("bestBtn").style.display=S.mkt==="zz"||S.mkt==="al"||S.mkt==="tf"?"none":"";renderZZ();renderAL();renderTF();
   $("bestBtn").textContent=`Find best expiry (tests ${EXS.join(", ")} min on all pairs)`;}
 document.querySelectorAll("#mkt button").forEach(b=>b.onclick=()=>{if(b.dataset.m===S.mkt)return;
   S["pairs_"+S.mkt]=S.pairs.slice();S["exp_"+S.mkt]=S.exp;S.mkt=b.dataset.m;S.pairs=(S["pairs_"+S.mkt]||[]).slice();S.exp=S["exp_"+S.mkt]||0;

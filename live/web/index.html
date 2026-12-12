@@ -1828,9 +1828,9 @@ function renderHeart(st){const el=$("bghead");if(!el)return;const h=st&&st.heart
   el.innerHTML=!st.watcher?'<span style="color:#fcd38d">Background watcher is NOT running: no notifications. Restart the server in Termux (needs: pkg install nodejs termux-api).</span>'
     :!h||age>150?'<span style="color:#fcd38d">Background watcher started but not reporting yet'+(age?` (last report ${age}s ago)`:"")+'.</span>'
     :`<span style="color:#6fdc8c">Background watcher OK</span> · notifications ${h.notify===false?'<b style="color:#fcd38d">OFF</b>':"ON"} · ${esc(MKTS[h.mkt]?MKTS[h.mkt].name:h.mkt)} · ${h.pairs} pair(s) · ${h.exp} min · last check ${uS(h.last||h.at)} · today ${h.today} signal(s)${h.limit?` · <b style="color:#fcd38d">daily limit ${h.maxDay} reached</b>`:""}${h.mkt!==S.mkt||h.exp!==S.exp?' · <b style="color:#fcd38d">different settings from this screen, syncing...</b>':""}`;}
-function renderBg(){
-  const el=$("bgsig");if(!el)return;const now=Date.now(),rows=BGS.slice(-10).reverse();
-  if(!rows.length){el.innerHTML='<p class="note">No background signals yet. They appear here with their results once the watcher sends a notification.</p>';return;}
+function renderBg(){   // only the selected strategy's signals (All 3: those three)
+  const el=$("bgsig");if(!el)return;const now=Date.now(),mine=S.mkt==="combo"?["zz","tf","bb"]:[S.mkt],rows=BGS.filter(x=>mine.includes(x.mode||"fx")).slice(-10).reverse();
+  if(!rows.length){el.innerHTML=`<p class="note">No background signals for ${esc(MKTS[S.mkt].name)} yet. They appear here with their results once the watcher sends a notification.</p>`;return;}
   el.innerHTML=rows.map(x=>{const open=!x.res&&now<x.until,up=x.side==="CALL";
     const st=x.res?`<span class="r" style="color:${x.res==="W"?"#6fdc8c":x.res==="L"?"#ff8a8a":"#cbd5e1"}">${x.res==="W"?"WIN":x.res==="L"?"LOSS":"DRAW"}</span>`
       :open?`<span class="r" style="color:#fbbf24">ENTER NOW · before ${uS(x.until)}</span>`:`<span class="r" style="color:var(--mut)">waiting · ${uM(x.expiryAt)}</span>`;
@@ -2571,7 +2571,7 @@ function drawSeg(){$("seg").innerHTML=EXS.map(e=>`<button data-e="${e}">${expLbl
   $("bestBtn").textContent=`Find best expiry (tests ${EXS.join(", ")} min on all pairs)`;}
 document.querySelectorAll("#mkt button").forEach(b=>b.onclick=()=>{if(b.dataset.m===S.mkt)return;
   S["pairs_"+S.mkt]=S.pairs.slice();S["exp_"+S.mkt]=S.exp;S.mkt=b.dataset.m;S.pairs=(S["pairs_"+S.mkt]||[]).slice();S.exp=S["exp_"+S.mkt]||0;
-  applyMarket();save();resetAll();bestRes=null;renderBest();drawSeg();drawChips();setChart();render();refreshNow();
+  applyMarket();save();resetAll();bestRes=null;renderBest();drawSeg();drawChips();setChart();render();refreshNow();renderBg();
   alog("Orchestrator",`Market switched to ${MKTS[S.mkt].name}: ${S.pairs.length} pairs, expiries ${EXS.join("/")} min`);});
 drawSeg();
 $("mtfreq").checked=S.mtf;$("mtfreq").onchange=e=>{S.mtf=e.target.checked;save();render();};

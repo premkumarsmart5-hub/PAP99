@@ -191,7 +191,7 @@ async function syncSettings(first) {
   log("starting background analysis...");
   await syncSettings(true);
   vm.runInThisContext("S.auto=true;getWorker();refreshNow();");
-  notify(MODE ? "Premamulu Live is watching · " + MODE_NAME + " (All 3 mode)" : "Premamulu Live is watching", "Background analysis is running. You will get a notification for every approved signal and its WIN/LOSS result.", { id: 99 });
+  notify(MODE ? "Premamulu Live is watching · " + MODE_NAME + " (All 3 mode)" : "Premamulu Live is watching · " + vm.runInThisContext("MKTS[S.mkt].name") + " only", "Background analysis is running. You will get a notification for every approved signal and its WIN/LOSS result.", { id: 99 });
   setInterval(async () => {
     if (await syncSettings(false)) vm.runInThisContext("refreshNow();");
     // Auto mode: "Check again now" in the app

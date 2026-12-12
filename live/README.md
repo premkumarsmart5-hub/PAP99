@@ -206,7 +206,7 @@ When a limit is reached, signals stop.
 
 Each overlay can be switched off.
 
-**Backtest:** the same rules as live, optionally on every candle timeframe. Results are shown:
+**Backtest:** the same rules as live, optionally on every candle timeframe. The report also has a **By expiry** table: the same candles tested at 30 sec, 1 min, 2 min, 3 min and 5 min expiry, so you can compare them directly. Results are shown:
 * overall, and for the older 70% versus the newest 30% of the history;
 * by asset, timeframe, market condition, direction, score and payout.
 

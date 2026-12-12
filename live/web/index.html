@@ -1569,14 +1569,16 @@ function tfFetch(pair,sec,size){return fetch(`api/candles?symbol=${encodeURIComp
   if(!j||!Array.isArray(j.values))throw new Error(j&&j.message||"no candles");return j.values.map(v=>({t:Date.parse(v.datetime.replace(" ","T")+"Z"),o:+v.open,h:+v.high,l:+v.low,c:+v.close})).filter(c=>[c.t,c.o,c.h,c.l,c.c].every(Number.isFinite)).reverse();});}
 async function tfRunBacktest(){
   if(TFS.busy)return;TFS.busy=true;renderTF();
-  try{const secs=TFS.all?[5,10,15,30,60].filter(x=>S.exp*60>=x&&(S.exp*60)%x===0):[+S.tf.tfSec],out={},byTf={};let pairs=[];
+  try{const secs=TFS.all?[5,10,15,30,60].filter(x=>S.exp*60>=x&&(S.exp*60)%x===0):[+S.tf.tfSec],out={},byTf={},byExp={};let pairs=[];
     for(const sec of secs){const ser={};
       for(const p of S.pairs){TFS.msg=`Downloading ${p} ${sec}-second candles...`;renderTF();
         try{const c=closedOf(await tfFetch(p,sec,sec===+S.tf.tfSec?HIST:8000),sec*1000);if(c.length>=200)ser[p]=c;}catch(e){}}
       TFS.msg=`Testing ${sec}-second candles...`;renderTF();await sleep(20);
-      const B=tfBacktest(ser,tfP(),{tfSec:sec,expSec:Math.round(S.exp*60),delaySec:+S.tf.delaySec,payout:S.payout/100});out[sec]=B;byTf[sec+" sec candles"]=B.all;pairs=Object.keys(ser);}
+      const B=tfBacktest(ser,tfP(),{tfSec:sec,expSec:Math.round(S.exp*60),delaySec:+S.tf.delaySec,payout:S.payout/100});out[sec]=B;byTf[sec+" sec candles"]=B.all;pairs=Object.keys(ser);
+      if(sec===+S.tf.tfSec)for(const ex of [30,60,120,180,300]){if(ex%sec)continue;   // same candles, other expiries
+        byExp[expLbl(ex/60)+" expiry"]=ex===Math.round(S.exp*60)?B.all:tfBacktest(ser,tfP(),{tfSec:sec,expSec:ex,delaySec:+S.tf.delaySec,payout:S.payout/100}).all;}}
     const main=out[+S.tf.tfSec]||out[secs[0]];
-    TFS.bt={B:main,byTf,at:Date.now(),tfSec:+S.tf.tfSec,expSec:Math.round(S.exp*60),payout:S.payout,delay:+S.tf.delaySec,stake:+S.tf.stake,pairs,cfg:JSON.stringify(tfP())};
+    TFS.bt={B:main,byTf,byExp,at:Date.now(),tfSec:+S.tf.tfSec,expSec:Math.round(S.exp*60),payout:S.payout,delay:+S.tf.delaySec,stake:+S.tf.stake,pairs,cfg:JSON.stringify(tfP())};
     alog("Analyst",`Trendline + Fib backtest: ${main.all.trades} signals, ${(main.all.winPct*100).toFixed(1)}% wins, P/L ${main.all.pl.toFixed(1)} units`);}
   finally{TFS.busy=false;TFS.msg="";renderTF();render();}
 }
@@ -1630,7 +1632,7 @@ function renderTF(){
       <small>${Bx.pairs.length} pair(s), ${m.days.toFixed(1)} days of closed candles. Same rules as live, one trade at a time per pair, one signal per setup. Entry ${Bx.delay?`${Bx.delay}s after the candle close (next candle's open price)`:"at the candle close"}; result = close of the candle that ends at or after entry + ${Bx.expSec}s. Payout ${Bx.payout}% (break-even ${(m.be*100).toFixed(1)}%). P/L and drawdown in units of the fixed amount (${Bx.stake}).${m.skipped?` ${m.skipped} signal(s) skipped (missing candles).`:""}</small>
       <table class="bt" style="font-size:11px">${hdr}${row("All",m.all)}${row("Older 70%",m.is)}${row("Newest 30% (unseen check)",m.oos)}</table>
       <div style="margin:6px 0;padding:8px;border-radius:9px;background:${m.proven?"#123522":"#3a2a12"};color:${m.proven?"#a7f3c0":"#fcd38d"}"><b>${m.proven?"Newest 30%: above break-even even in the worst case":"NOT shown to beat break-even on the newest 30%"}</b>. This is history only: forward-test on the practice account before trusting it.</div>
-      ${tbl("By asset",m.byPair)}${Object.keys(Bx.byTf).length>1?tbl("By candle timeframe",Bx.byTf):""}${tbl("By market condition",m.byCond)}${tbl("By direction",m.bySide)}${tbl("By score",m.byScore)}
+      ${tbl("By asset",m.byPair)}${Bx.byExp&&Object.keys(Bx.byExp).length>1?tbl("By expiry (same "+Bx.tfSec+"s candles)",Bx.byExp):""}${Object.keys(Bx.byTf).length>1?tbl("By candle timeframe",Bx.byTf):""}${tbl("By market condition",m.byCond)}${tbl("By direction",m.bySide)}${tbl("By score",m.byScore)}
       <small style="margin-top:8px"><b>By payout</b> (same trades)</small><table class="bt"><tr><th>Payout</th><th>Break-even</th><th>P/L</th><th>Max DD</th></tr>${m.byPayout.map(x=>`<tr><td>${x.payout}%</td><td>${(100/(1+x.payout/100)).toFixed(1)}%</td><td>${x.pl>=0?"+":""}${x.pl.toFixed(1)}</td><td>${x.maxDD.toFixed(1)}</td></tr>`).join("")}</table>
       <small>The score counts confluences; it is not a probability. Past results never guarantee future wins.</small></div>`;}
   const fibChk=[0.236,0.382,0.5,0.618].map(r=>`<label style="margin-right:8px"><input type="checkbox" data-tffib="${r}" ${S.tf.fibLevels.includes(r)?"checked":""}> ${(r*100).toFixed(1)}%</label>`).join("");

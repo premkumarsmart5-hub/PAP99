@@ -71,6 +71,12 @@ ok("Every signal has candle confirmation and score >= 75",su.concat(sd).every(x=
  const B0=tfBacktest({X:cs},{},{tfSec:5,expSec:30,delaySec:0,payout:0.85}),B2=tfBacktest({X:cs},{},{tfSec:5,expSec:30,delaySec:2,payout:0.85});
  ok("Expiry 30 s on 5 s candles, no delay: entry = signal close, result = close 6 candles later",B0.trades.length>0&&B0.trades.every(x=>{const i=idx.get(x.t);return x.entry===cs[i].c&&x.exit===cs[i+6].c;}),`(${B0.all.trades} trades)`);
  ok("With a 2 s delay: entry = next candle open, result = close of the candle ending at or after entry + 30 s (7 candles)",B2.trades.every(x=>{const i=idx.get(x.t);return x.entry===cs[i+1].o&&x.exit===cs[i+7].c;}));
+ for(const [ex,kc] of [[60,12],[120,24]]){const E0=tfBacktest({X:cs},{},{tfSec:5,expSec:ex,delaySec:0,payout:0.85}),E2=tfBacktest({X:cs},{},{tfSec:5,expSec:ex,delaySec:2,payout:0.85});
+  ok(`Expiry ${ex/60} min on 5 s candles: entry = signal close, result = close ${kc} candles later; with 2 s delay: next open -> close ${kc+1} candles later`,
+   E0.trades.length>0&&E0.trades.every(x=>{const i=idx.get(x.t);return x.entry===cs[i].c&&x.exit===cs[i+kc].c;})&&E2.trades.every(x=>{const i=idx.get(x.t);return x.entry===cs[i+1].o&&x.exit===cs[i+kc+1].c;}),`(${E0.all.trades} trades)`);
+  ok(`Expiry ${ex/60} min: one trade at a time (next signal at least ${ex} s later)`,E0.trades.every((x,k)=>k===0||x.t-E0.trades[k-1].t>=ex*1000));
+  const W=E0.trades.filter(x=>x.res==="W").length,L=E0.trades.filter(x=>x.res==="L").length;
+  ok(`Expiry ${ex/60} min: every WIN/LOSS matches the exit vs entry price`,E0.trades.every(x=>x.res===(x.exit===x.entry?"D":((x.exit>x.entry)===(x.side==="CALL")?"W":"L")))&&E0.all.wins===W&&E0.all.losses===L&&Math.abs(E0.all.pl-(W*0.85-L))<1e-9);}
  ok("One trade at a time per pair: no signal while the previous trade is running",B0.trades.every((x,k)=>k===0||x.t-B0.trades[k-1].t>=30000));
  // 8) duplicates
  const I=tfInd(cs,{}),seen=new Set();let dup=0;for(const x of B0.trades){const e=tfEval(I,idx.get(x.t));if(seen.has(e.key))dup++;seen.add(e.key);}

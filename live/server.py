@@ -454,7 +454,7 @@ def clean_auto(r):
 def clean_settings(v):
     """Only accept known keys with sane values (the background watcher reads these)."""
     out = {}
-    if v.get("mkt") in ("fx", "otc", "zz", "tf", "bb", "combo"):
+    if v.get("mkt") in ("fx", "otc", "zz", "tf", "bb", "rs", "combo"):
         out["mkt"] = v["mkt"]
     names = {k[:3] + "/" + k[3:] if "-OTC" not in k else k[:3] + "/" + k[3:] for k in ASSETS}
     if isinstance(v.get("pairs"), list):
@@ -512,6 +512,9 @@ def clean_settings(v):
     b = v.get("bb")
     if isinstance(b, dict) and isinstance(b.get("cool"), int) and not isinstance(b.get("cool"), bool) and 0 <= b["cool"] <= 60:
         out["bb"] = {"cool": b["cool"]}  # Bollinger + EMA 200: cooldown candles after each signal
+    b = v.get("rs")
+    if isinstance(b, dict) and isinstance(b.get("cool"), int) and not isinstance(b.get("cool"), bool) and 0 <= b["cool"] <= 60:
+        out["rs"] = {"cool": b["cool"]}  # RSI + BB snap-back: cooldown candles after each signal
     return out
 
 
@@ -735,7 +738,7 @@ def sync_watchers():
                 procs[k] = subprocess.Popen([node, os.path.join(HERE, "watcher.js"), "--port", str(port)] + (["--mode", k] if k else []), cwd=HERE)
                 if not k:
                     WATCH["mkt"] = mkt
-                    log("Background watcher now follows: " + {"fx": "Forex & commodities", "otc": "OTC", "zz": "ZigZag", "tf": "Trendline + Fib", "bb": "Bollinger + EMA 200"}.get(mkt, mkt) + " only.")
+                    log("Background watcher now follows: " + {"fx": "Forex & commodities", "otc": "OTC", "zz": "ZigZag", "tf": "Trendline + Fib", "bb": "Bollinger + EMA 200", "rs": "RSI + BB snap-back"}.get(mkt, mkt) + " only.")
                 else:
                     log("All 3 mode: background watcher for " + {"zz": "ZigZag", "tf": "Trendline + Fib", "bb": "Bollinger + EMA 200"}[k] + " started.")
 

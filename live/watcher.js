@@ -106,18 +106,19 @@ vm.runInThisContext(`
     AnalystAgent.open=function(pair,side,closeT,entry,stats){
       const had=this.paper.length;open0(pair,side,closeT,entry,stats);if(this.paper.length===had)return;__hour.signals++;
       const v=verdict(pair),exp=closeT+S.exp*60000,until=closeT+WIN[S.exp]*1000,call=side==="CALL";
-      const tfm_=S.mkt==="tf",tv=tfm_&&state[pair]&&state[pair].tfv,zzm=S.mkt==="zz"||tfm_,zv=S.mkt==="zz"&&state[pair]&&state[pair].zz,bbm=S.mkt==="bb",bv=bbm&&state[pair]&&state[pair].bb;
-      __notify((zzm?(call?"🟢 HIGHER ▲ ":"🔴 LOWER ▼ "):(call?"🟢 CALL ▲ ":"🔴 PUT ▼ "))+pair+" · "+expLbl(S.exp)+(tfm_?" · Trendline + Fib · score "+(tv?tv.score:"-"):zzm?" · ZigZag strategy":bbm?" · Bollinger + EMA 200":""),
+      const tfm_=S.mkt==="tf",tv=tfm_&&state[pair]&&state[pair].tfv,zzm=S.mkt==="zz"||tfm_,zv=S.mkt==="zz"&&state[pair]&&state[pair].zz,rsm=S.mkt==="rs",rv=rsm&&state[pair]&&state[pair].rs,bbm=S.mkt==="bb"||rsm,bv=S.mkt==="bb"&&state[pair]&&state[pair].bb;
+      __notify((zzm?(call?"🟢 HIGHER ▲ ":"🔴 LOWER ▼ "):(call?"🟢 CALL ▲ ":"🔴 PUT ▼ "))+pair+" · "+expLbl(S.exp)+(tfm_?" · Trendline + Fib · score "+(tv?tv.score:"-"):zzm?" · ZigZag strategy":rsm?" · RSI + BB snap-back":bbm?" · Bollinger + EMA 200":""),
         (bbm?"Enter at the START of the next 1-minute candle ("+uS(closeT)+" UAE): tap "+(call?"HIGHER (CALL)":"LOWER (PUT)")+", expiry 5 min → "+uM(exp)+" UAE (enter before "+uS(until)+")\\n":
         "Enter now on IQ Option: tap "+(call?"HIGHER":"LOWER")+", expiry "+(tfm_?uS(exp):uM(exp))+" UAE (enter before "+uS(until)+")\\n")+
         (bv?"EMA 200 "+fmtP(pair,bv.ema)+" · BB upper "+fmtP(pair,bv.up)+" · middle "+fmtP(pair,bv.mid)+" · lower "+fmtP(pair,bv.lo)+"\\nConfirmation candle "+uM(bv.t)+" UAE: O "+fmtP(pair,bv.open)+" C "+fmtP(pair,bv.close)+" ("+(call?"bullish, previous close below the lower band":"bearish, previous close above the upper band")+")\\n":"")+
+        (rv&&rv.ext?"RSI "+rv.rsi.toFixed(1)+" · BB upper "+fmtP(pair,rv.up)+" · middle "+fmtP(pair,rv.mid)+" · lower "+fmtP(pair,rv.lo)+"\\nExtreme candle "+uM(rv.ext.t)+" UAE: RSI "+rv.ext.rsi.toFixed(1)+", close "+fmtP(pair,rv.ext.close)+" "+(call?"below the lower":"above the upper")+" band · confirmation candle "+uM(rv.t)+" UAE: O "+fmtP(pair,rv.open)+" C "+fmtP(pair,rv.close)+" ("+(call?"bullish":"bearish")+", back inside)\\n":"")+
         (tv?tv.reasons.join(" · ")+"\\n":"")+
         (zv?"5/5 conditions · RSI "+zv.rsi.toFixed(1)+" · SMA "+fmtP(pair,zv.sma)+" · Supertrend "+(zv.st>0?"bullish":"bearish")+" · ZigZag "+(zv.zz>0?"up":"down")+" · backtest "+(v.win?pct(v.win):"not run")+"\\n":
-        (tv||bv?"":"Confidence "+v.conf+"% · win analytics "+(v.win?pct(v.win):"-")+" · quality "+(v.d&&v.d.tier||"-")+"\\n"))+
+        (tv||bv||rv?"":"Confidence "+v.conf+"% · win analytics "+(v.win?pct(v.win):"-")+" · quality "+(v.d&&v.d.tier||"-")+"\\n"))+
         (bbm?"Entry reference: open of the next candle (≈ "+fmtP(pair,entry)+")":"Entry price "+fmtP(pair,entry)+(zzm?"":" · "+(v.d&&v.d.srcs||[]).slice(0,3).join(" + "))),
         {alert:true,color:call?"00ff00":"ff0000",id:__nid(7000,pair+closeT,(closeT/60000)%1000)});
       __post({id:pair+"|"+closeT+"|"+S.exp+__sfx,pair,side,label:zzm?(call?"HIGHER":"LOWER"):side,mode:S.mkt,exp:S.exp,closeT,expiryAt:exp,until,entry,conf:v.conf,
-        info:bv?"EMA 200 "+fmtP(pair,bv.ema)+" · BB "+fmtP(pair,bv.lo)+" / "+fmtP(pair,bv.mid)+" / "+fmtP(pair,bv.up):tv?"Score "+tv.score+"/100 · "+tv.reasons.join(" · "):zv?"5/5 · RSI "+zv.rsi.toFixed(1)+" · SMA "+fmtP(pair,zv.sma)+" · Supertrend "+(zv.st>0?"bullish":"bearish")+" · ZigZag "+(zv.zz>0?"up":"down"):(v.d&&v.d.srcs||[]).slice(0,2).join(" + ")});
+        info:rv?"RSI "+rv.rsi.toFixed(1)+" · BB "+fmtP(pair,rv.lo)+" / "+fmtP(pair,rv.mid)+" / "+fmtP(pair,rv.up):bv?"EMA 200 "+fmtP(pair,bv.ema)+" · BB "+fmtP(pair,bv.lo)+" / "+fmtP(pair,bv.mid)+" / "+fmtP(pair,bv.up):tv?"Score "+tv.score+"/100 · "+tv.reasons.join(" · "):zv?"5/5 · RSI "+zv.rsi.toFixed(1)+" · SMA "+fmtP(pair,zv.sma)+" · Supertrend "+(zv.st>0?"bullish":"bearish")+" · ZigZag "+(zv.zz>0?"up":"down"):(v.d&&v.d.srcs||[]).slice(0,2).join(" + ")});
     };
     // 2) WIN / LOSS at expiry from the real candle close
     const res0=AnalystAgent.resolve.bind(AnalystAgent);
@@ -126,7 +127,7 @@ vm.runInThisContext(`
       for(const x of open){if(!x.res||x.res==="X")continue;if(x.res==="W")__hour.wins++;else if(x.res==="L")__hour.losses++;
         const r=this.record(x.exp),win=x.res==="W";
         const sideTxt=x.mode==="zz"||x.mode==="tf"?(x.side==="CALL"?"HIGHER":"LOWER"):x.side;
-        __notify((win?"✅ WIN ":x.res==="L"?"❌ LOSS ":"➖ DRAW ")+x.pair+" "+sideTxt+" · "+expLbl(x.exp)+(x.mode==="zz"?" · ZigZag strategy":x.mode==="tf"?" · Trendline + Fib":x.mode==="bb"?" · Bollinger + EMA 200":""),
+        __notify((win?"✅ WIN ":x.res==="L"?"❌ LOSS ":"➖ DRAW ")+x.pair+" "+sideTxt+" · "+expLbl(x.exp)+(x.mode==="zz"?" · ZigZag strategy":x.mode==="tf"?" · Trendline + Fib":x.mode==="bb"?" · Bollinger + EMA 200":x.mode==="rs"?" · RSI + BB snap-back":""),
           "Entry "+fmtP(x.pair,x.entry)+" at "+(x.exp<1?uS:uM)(x.closeT)+" → expiry "+fmtP(x.pair,x.exit)+" at "+(x.exp<1?uS:uM)(x.expiryAt)+" UAE\\n"+
           "Live record "+expLbl(x.exp)+": "+(r.n?r.w+"/"+r.n+" wins ("+Math.round(100*r.w/r.n)+"%)":"-"),
           {alert:false,id:__nid(8000,x.pair+x.closeT,(x.closeT/60000)%1000)});
@@ -141,7 +142,7 @@ vm.runInThisContext(`
       __lastCycle=Date.now();return r;};}
     // 3b) count every newly analysed candle for the hourly status
     const pp0=processPair,lastT={};globalThis.processPair=async function(p){const r=await pp0(p);__lastCycle=Date.now();const s=state[p];if(s&&s.t&&s.t!==lastT[p]){lastT[p]=s.t;__hour.candles++;}return r;};
-    globalThis.__heart=function(){const zz=S.mkt==="zz",today=zz?zzTrades(zzToday()).length:S.mkt==="tf"?tfTrades(zzToday()).length:S.mkt==="bb"?bbTrades(zzToday()).length:AnalystAgent.paper.filter(q=>q.mode===S.mkt&&new Date(q.closeT+4*3600e3).toISOString().slice(0,10)===new Date(Date.now()+4*3600e3).toISOString().slice(0,10)).length;
+    globalThis.__heart=function(){const zz=S.mkt==="zz",today=zz?zzTrades(zzToday()).length:S.mkt==="tf"?tfTrades(zzToday()).length:S.mkt==="bb"?bbTrades(zzToday()).length:S.mkt==="rs"?rsTrades(zzToday()).length:AnalystAgent.paper.filter(q=>q.mode===S.mkt&&new Date(q.closeT+4*3600e3).toISOString().slice(0,10)===new Date(Date.now()+4*3600e3).toISOString().slice(0,10)).length;
       return {at:Date.now(),last:__lastCycle||null,notify:S.notify!==false,mkt:S.mkt,exp:S.exp,pairs:S.pairs.length,today,maxDay:zz?S.zz.maxDay:null,limit:zz&&today>=S.zz.maxDay,dev:zz?S.zz.dev:null,sma:zz?(S.zz.sma||14):null,cool:zz?S.zz.cool:null};};
     globalThis.__status=function(){
       let strat=0,pats=0,ai=0;const tops=[];
@@ -149,7 +150,7 @@ vm.runInThisContext(`
         const sp=(v.rules||[]).filter(r=>r.pass&&!AnalystAgent.suspended(p,S.exp,r.name,r.wr)).length,pp=(v.pats||[]).filter(q=>q.pass&&!AnalystAgent.suspended(p,S.exp,q.name,q.wr)).length;
         strat+=sp;pats+=pp;if(v.edge)ai++;if(sp||pp||v.edge)tops.push(p+": "+(sp+pp+(v.edge?1:0)));}
       const fp=PatternAgent.res&&PatternAgent.res.k===KC[S.exp]?PatternAgent.res.rules.length:null,r=AnalystAgent.record(S.exp);
-      return {mkt:MKTS[S.mkt].name+(S.mkt==="zz"?" (ZigZag "+S.zz.dev+"%)":""),zz:S.mkt==="zz"||S.mkt==="tf"||S.mkt==="bb",exp:S.exp,pairs:S.pairs.length,strat,pats,ai,fp,tops,rec:r,closed:marketClosed()};
+      return {mkt:MKTS[S.mkt].name+(S.mkt==="zz"?" (ZigZag "+S.zz.dev+"%)":""),zz:S.mkt==="zz"||S.mkt==="tf"||S.mkt==="bb"||S.mkt==="rs",exp:S.exp,pairs:S.pairs.length,strat,pats,ai,fp,tops,rec:r,closed:marketClosed()};
     };
     // graded signals -> server (kept across restarts for the live results analysis)
     globalThis.__rec=x=>({id:x.pair+"|"+x.closeT+"|"+x.exp+__sfx,mode:x.mode||"fx",pair:x.pair,side:x.side,exp:x.exp,closeT:x.closeT,res:x.res,dev:x.cfg?x.cfg.dev:null,cool:x.cfg?x.cfg.cool:null,frozen:x.cfg?!!x.cfg.frozen:false});
@@ -159,13 +160,14 @@ vm.runInThisContext(`
     globalThis.__applySettings=function(v){
       if(!v||typeof v!=="object")return false;let ch=false;
       if(__MODE){const mo=v.modes&&v.modes[__MODE]||{};v=Object.assign({},v,{mkt:__MODE,pairs:mo.pairs,exp:mo.exp});}   // All 3 mode: this watcher's own strategy, pairs and expiry
-      if((v.mkt==="fx"||v.mkt==="otc"||v.mkt==="zz"||v.mkt==="tf"||v.mkt==="bb")&&v.mkt!==S.mkt){S.mkt=v.mkt;S.pairs=[];ch=true;}
+      if((v.mkt==="fx"||v.mkt==="otc"||v.mkt==="zz"||v.mkt==="tf"||v.mkt==="bb"||v.mkt==="rs")&&v.mkt!==S.mkt){S.mkt=v.mkt;S.pairs=[];ch=true;}
       if(v.zz&&typeof v.zz.auto==="boolean"&&v.zz.auto!==(S.zz.auto!==false)){S.zz.auto=v.zz.auto;ch=true;__log("ZigZag Auto mode turned "+(v.zz.auto?"ON":"OFF")+" from the app");}
       const auto=zzAutoOn()||(v.mkt==="zz"&&S.zz.auto!==false);   // Auto mode: pairs and patterns are chosen here, not taken from settings
       if(!auto&&v.zz&&typeof v.zz==="object"&&v.zz.freeze&&typeof v.zz.freeze==="object"&&JSON.stringify(v.zz.freeze)!==JSON.stringify(S.zz.freeze||{})){S.zz.freeze=v.zz.freeze;ch=true;__log("frozen ZigZag pattern(s) updated: "+(Object.keys(v.zz.freeze).join(", ")||"none"));}
       if(v.zz&&typeof v.zz==="object"){for(const k of ["dev","cool","maxDay","sma"])if(typeof v.zz[k]==="number"&&v.zz[k]!==S.zz[k]){S.zz[k]=v.zz[k];ch=true;}}
       if(v.tf&&typeof v.tf==="object"){for(const k in v.tf)if(k in S.tf&&JSON.stringify(v.tf[k])!==JSON.stringify(S.tf[k])){S.tf[k]=v.tf[k];if(k!=="show"&&k!=="stop"&&k!=="resumeAt"&&k!=="stake"&&k!=="maxStake"&&k!=="maxDayLoss"&&k!=="maxConsec"&&k!=="maxDay")ch=true;}}
       if(v.bb&&typeof v.bb==="object"&&typeof v.bb.cool==="number"&&v.bb.cool!==S.bb.cool){S.bb.cool=v.bb.cool;__log("Bollinger + EMA 200 cooldown: "+v.bb.cool+" candle(s)");}
+      if(v.rs&&typeof v.rs==="object"&&typeof v.rs.cool==="number"&&v.rs.cool!==S.rs.cool){S.rs.cool=v.rs.cool;__log("RSI + BB snap-back cooldown: "+v.rs.cool+" candle(s)");}
       applyMarket();
       if(!auto&&Array.isArray(v.pairs)){const p=v.pairs.filter(x=>ALL.includes(x));if(p.length&&p.join()!==S.pairs.join()){S.pairs=p;ch=true;}}
       if(v.exp&&TFMIN[v.exp]&&v.exp!==S.exp){S.exp=v.exp;ch=true;}

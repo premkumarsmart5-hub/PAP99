@@ -183,6 +183,50 @@ The server fetches each pair and candle size from IQ Option **once per candle** 
 
 **Screen off:** Chrome pauses this page in the background, but the three background watchers keep checking and keep sending notifications.
 
+## RSI + Bollinger snap-back strategy mode (5-minute expiry)
+
+**RSI + Bollinger snap-back** is a separate button that runs **on its own**. It is not part of the All 3 mode. When it is selected, only this strategy sends signals and notifications.
+
+**Signals:** CALL / PUT on **closed** 1-minute candles, with a **5-minute expiry**. The strategy uses only RSI 14 on close (levels 30 / 70) and Bollinger Bands 20 / 2.5 on close.
+
+**CALL ▲ (all must be true):**
+1. A candle with RSI below 30 closes below the lower band. This is the extreme candle.
+2. Within the next 5 candles, the first candle to close back above the lower band:
+   * closes inside the bands, and
+   * is bullish.
+
+**PUT ▼** is the mirror image:
+1. A candle with RSI above 70 closes above the upper band.
+2. The first candle to close back below the upper band, within the next 5 candles:
+   * closes inside the bands, and
+   * is bearish.
+
+**Entry and expiry:** the entry reference is the open of the next 1-minute candle, so enter right at its start. Expiry is 5 minutes.
+
+**When there is no signal:**
+* missing data;
+* the same extreme already gave a signal;
+* during the cooldown (5 candles by default, changeable in the panel);
+* the confirmation never comes.
+
+**How the rules are read** (the prompt does not fix these exactly):
+* The confirmation is the **first** candle back inside after the extreme. If that candle has the wrong colour, or closes outside the other band, the setup is cancelled.
+* If extreme candles follow each other, the event counts from the latest one.
+
+**The panel shows:**
+* a chart with the bands, RSI and the extreme candles boxed;
+* every signal with:
+  * the RSI value;
+  * the upper / middle / lower band;
+  * the extreme candle and the confirmation candle;
+  * ACTIVE / EXPIRED with WIN / LOSS;
+* the live record: CALL / PUT / overall win rate, per asset, per trading session, longest losing run and payout-adjusted net expectancy;
+* a **backtest** with the same statistics, including a check on the newest 30% of history, plus CSV downloads.
+
+Signals only. Nothing is traded for you, and there is no martingale. No win rate is promised: only the backtest and the live record show how it does.
+
+Test: `node live/tests/rsi_bb_snapback_test.js`
+
 ## Bollinger + EMA 200 strategy mode (5-minute expiry)
 The **Bollinger + EMA 200** button switches the app and the background watcher to this strategy. It uses **closed 1-minute candles** with a **5-minute expiry**, on each pair separately. It gives **signals only**: no auto-trading, no martingale and no stake management.
 

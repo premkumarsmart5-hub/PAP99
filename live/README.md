@@ -150,6 +150,49 @@ Premamulu Live therefore downloads **20,000 candles per pair** from IQ Option:
 
 The first download takes about 20 requests per pair, so give it a minute or two. Training runs in the background, at roughly 15 seconds per pair on a phone.
 
+## Bollinger + EMA 200 strategy mode (5-minute expiry)
+The **Bollinger + EMA 200** button switches the app and the background watcher to this strategy. It uses **closed 1-minute candles** with a **5-minute expiry**, on each pair separately. It gives **signals only**: no auto-trading, no martingale and no stake management.
+
+**Settings:** Bollinger Bands 20 / 2.0 on close, and EMA 200 on close. Nothing else is used.
+
+**CALL ▲** needs all of these:
+* the confirmation candle closes above EMA 200;
+* the candle before it closed below the lower band;
+* the confirmation candle closes back inside the bands (above the lower band);
+* the confirmation candle is bullish.
+
+**PUT ▼** is the mirror image: below EMA 200, the previous close above the upper band, back inside, and a bearish candle.
+
+**Entry and expiry:**
+* The entry reference is the **open of the next 1-minute candle**, so enter right at its start. The notification says by when.
+* The expiry is 5 minutes after that.
+* Results are graded from the real candles: entry at the next candle's open, exit at the close 5 minutes later.
+
+**Filters:**
+* closed candles only;
+* no signal until EMA 200 has 200 candles;
+* no signal with missing candles;
+* never CALL and PUT at once;
+* one signal per setup;
+* a **cooldown** after each signal (default 5 candles, changeable in the panel).
+
+**How the rules are read** (the prompt does not say exactly):
+* "a subsequent candle" = the very next candle;
+* "current price" = the confirmation candle's close;
+* the standard deviation and EMA are calculated the way TradingView does.
+
+**Signal details:** each signal shows the asset, CALL/PUT, time, entry reference, expiry, EMA 200, the three band values, the confirmation candle, and ACTIVE / EXPIRED (WIN / LOSS).
+
+**Live record:** every live signal, wins and losses, is kept on the phone. It is shown by asset and by trading session, and can be downloaded as CSV.
+
+**Backtest:** the same rules on history. It shows:
+* totals, CALL, PUT, wins, losses and win %;
+* results by asset and by session (Asia, London, London + New York, New York, late);
+* the newest 30% as an unseen check;
+* every signal, with a CSV download.
+
+No win rate is promised: only the backtest on your own candles and practice-account results show how it does.
+
 ## Trendline + Fib strategy mode (price action)
 The **Trendline + Fib** button switches the app and the background watcher to a price-action strategy. It works on **closed seconds-candles**: 5 s by default, with 10, 15, 30 or 60 s selectable. The **expiry** is separate: **30 sec** by default, with 1, 2, 3 or 5 min selectable, and it must be a whole number of candles. It runs on OTC pairs (and forex). It gives **signals only**: nothing is traded for you.
 

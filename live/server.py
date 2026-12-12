@@ -417,7 +417,7 @@ def clean_auto(r):
 def clean_settings(v):
     """Only accept known keys with sane values (the background watcher reads these)."""
     out = {}
-    if v.get("mkt") in ("fx", "otc", "zz", "al", "tf"):
+    if v.get("mkt") in ("fx", "otc", "zz", "al", "tf", "bb"):
         out["mkt"] = v["mkt"]
     names = {k[:3] + "/" + k[3:] if "-OTC" not in k else k[:3] + "/" + k[3:] for k in ASSETS}
     if isinstance(v.get("pairs"), list):
@@ -457,6 +457,9 @@ def clean_settings(v):
             zz["auto"] = z["auto"]
         if zz:
             out["zz"] = zz
+    b = v.get("bb")
+    if isinstance(b, dict) and isinstance(b.get("cool"), int) and not isinstance(b.get("cool"), bool) and 0 <= b["cool"] <= 60:
+        out["bb"] = {"cool": b["cool"]}  # Bollinger + EMA 200: cooldown candles after each signal
     return out
 
 

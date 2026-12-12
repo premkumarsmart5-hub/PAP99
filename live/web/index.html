@@ -129,7 +129,7 @@ summary{cursor:pointer;font-weight:700;padding:8px 0}
 </div>
 
 <div id="main" style="display:none">
-  <div id="mkt"><button data-m="fx">Forex &amp; commodities</button><button data-m="otc">OTC</button><button data-m="zz">ZigZag strategy</button><button data-m="al">ALMA + Chop</button><button data-m="tf">Trendline + Fib</button></div>
+  <div id="mkt"><button data-m="fx">Forex &amp; commodities</button><button data-m="otc">OTC</button><button data-m="zz">ZigZag strategy</button><button data-m="al">ALMA + Chop</button><button data-m="tf">Trendline + Fib</button><button data-m="bb">Bollinger + EMA 200</button></div>
   <div id="seg"></div>
   <button id="notifBtn" style="margin:6px 0 2px"></button>
   <div id="banner"></div>
@@ -143,6 +143,7 @@ summary{cursor:pointer;font-weight:700;padding:8px 0}
   <div id="zzpanel"></div>
   <div id="alpanel"></div>
   <div id="tfpanel"></div>
+  <div id="bbpanel"></div>
   <details class="card" style="padding:4px 12px"><summary>Settings and pairs</summary>
   <label class="note"><input type="checkbox" id="auto" checked> Auto analyse at every candle close</label>
   <label class="note"><input type="checkbox" id="mtfreq" checked> Multi-timeframe confirm: every signal must agree with the 15m and 1h trend</label>
@@ -938,6 +939,82 @@ function alBacktest(series,R){
 }
 
 /* =====================================================================
+   BOLLINGER BANDS + EMA 200 STRATEGY (mode "bb", CALL / PUT, closed 1-minute candles, 5-minute expiry).
+   Exact, fixed parameters from the strategy prompt (nothing else is used):
+     Bollinger Bands: period 20, standard deviation 2.0, close      EMA: period 200, close
+   CALL (all on CLOSED candles): the confirmation candle closes ABOVE EMA 200; the candle before it closed BELOW the
+     lower band; the confirmation candle closes back INSIDE the bands (above the lower band, below the upper band)
+     and is bullish (close > open).
+   PUT: the mirror image (below EMA 200, previous close above the upper band, back inside, bearish).
+   Entry reference = open of the next 1-minute candle; expiry = 5 minutes after that (close of the 5th candle).
+   Filters: closed candles only; no signal without a full EMA 200 (200 closes) and 21 consecutive candles;
+     CALL and PUT can never both fire; a configurable cooldown (default 5 candles) after every signal; one signal
+     per setup (the outside candle).
+   Interpretations (the prompt does not fix them), stated so they can be checked:
+     - "a subsequent candle" = the very next candle after the outside close (the classic reading);
+     - "current market price above EMA 200" = the confirmation candle's close vs EMA 200 on that candle;
+     - standard deviation = population (TradingView ta.stdev); EMA seeded with the SMA of its first 200 closes
+       (TradingView ta.ema). Each band value is the one of the candle being tested.
+   ===================================================================== */
+const BB={len:20,mult:2,ema:200,tf:60000,expC:5,cool:5};
+function bbEmaArr(src,len){   // TradingView ta.ema: seeded with the simple average of the first `len` values
+  const n=src.length,out=new Array(n).fill(NaN),a=2/(len+1);if(n<len)return out;let s=0;for(let i=0;i<len;i++)s+=src[i];let e=s/len;out[len-1]=e;
+  for(let i=len;i<n;i++){e=a*src[i]+(1-a)*e;out[i]=e;}return out;}
+function bbInd(cs){
+  const c=cs.map(x=>x.c),o=cs.map(x=>x.o),h=cs.map(x=>x.h),l=cs.map(x=>x.l),t=cs.map(x=>x.t),n=cs.length,run=new Array(n).fill(0);
+  for(let i=1;i<n;i++)run[i]=t[i]-t[i-1]===BB.tf?run[i-1]+1:0;   // consecutive 1-minute steps ending at each candle
+  const mid=new Array(n).fill(NaN),up=new Array(n).fill(NaN),lo=new Array(n).fill(NaN);
+  for(let i=BB.len-1;i<n;i++){let s=0;for(let k=i-BB.len+1;k<=i;k++)s+=c[k];const m=s/BB.len;let v=0;for(let k=i-BB.len+1;k<=i;k++)v+=(c[k]-m)*(c[k]-m);
+    const sd=Math.sqrt(v/BB.len);mid[i]=m;up[i]=m+BB.mult*sd;lo[i]=m-BB.mult*sd;}
+  return {n,t,o,h,l,c,run,mid,up,lo,ema:bbEmaArr(c,BB.ema)};}
+function bbEval(I,i){
+  const r={i,t:I.t[i],open:I.o[i],high:I.h[i],low:I.l[i],close:I.c[i],ema:I.ema[i],up:I.up[i],mid:I.mid[i],lo:I.lo[i],
+    pc:I.c[i-1],pUp:I.up[i-1],pLo:I.lo[i-1],pt:I.t[i-1],side:null,ok:false,why:""};
+  if(!Number.isFinite(r.ema)){r.why="EMA 200 not available yet (needs 200 closed candles)";return r;}
+  if(!(I.run[i]>=BB.len)){r.why="missing candles in the last 21 minutes: waiting for complete data";return r;}
+  if(![r.up,r.lo,r.pUp,r.pLo].every(Number.isFinite)){r.why="Bollinger Bands not available yet";return r;}
+  r.ok=true;
+  r.aboveEma=r.close>r.ema;r.belowEma=r.close<r.ema;
+  r.prevBelow=r.pc<r.pLo;r.prevAbove=r.pc>r.pUp;
+  r.inside=r.close>r.lo&&r.close<r.up;
+  r.bull=r.close>r.open;r.bear=r.close<r.open;
+  const call=r.aboveEma&&r.prevBelow&&r.inside&&r.close>r.lo&&r.bull,put=r.belowEma&&r.prevAbove&&r.inside&&r.close<r.up&&r.bear;
+  if(call&&put){r.why="CALL and PUT at once: no signal";return r;}   // cannot happen (EMA side), kept as a guard
+  r.side=call?"CALL":put?"PUT":null;r.key=r.side?r.side+"|"+r.pt:null;   // the setup = its outside candle
+  if(!r.side){
+    const cd=[];   // the nearest side: say which condition is missing
+    if(r.prevBelow){if(!r.aboveEma)cd.push("price is not above EMA 200");if(!r.inside)cd.push("did not close back inside the bands");if(!r.bull)cd.push("confirmation candle is not bullish");
+      r.why="CALL setup (previous close below the lower band) but "+cd.join(", ");}
+    else if(r.prevAbove){if(!r.belowEma)cd.push("price is not below EMA 200");if(!r.inside)cd.push("did not close back inside the bands");if(!r.bear)cd.push("confirmation candle is not bearish");
+      r.why="PUT setup (previous close above the upper band) but "+cd.join(", ");}
+    else r.why="no close outside the Bollinger Bands on the previous candle";}
+  return r;}
+/* trading sessions by the UTC hour of the entry (UAE = UTC+4) */
+function bbSession(t){const h=new Date(t).getUTCHours();
+  return h<7?"Asia (04:00-11:00 UAE)":h<12?"London (11:00-16:00 UAE)":h<16?"London + New York (16:00-20:00 UAE)":h<21?"New York (20:00-01:00 UAE)":"Late / quiet (01:00-04:00 UAE)";}
+/* backtest: same rules, closed candles. Entry = open of the next candle, result = close of the 5th candle after the
+   signal (entry + 5 minutes). Cooldown counts candles after each generated signal. R={payout,cool} */
+function bbBacktest(series,R){
+  const be=1/(1+R.payout),cool=R.cool==null?BB.cool:R.cool,trades=[];let gapSkip=0,cooled=0;
+  for(const pair in series){const cs=series[pair];if(cs.length<BB.ema+2)continue;const I=bbInd(cs),seen=new Set();let lastSig=-1e9;
+    for(let i=1;i<cs.length;i++){const e=bbEval(I,i);if(!e.side||seen.has(e.key))continue;
+      if(i-lastSig<=cool){cooled++;continue;}
+      const k=i+BB.expC;if(k>=cs.length)break;
+      lastSig=i;seen.add(e.key);
+      if(I.t[k]-I.t[i]!==BB.expC*BB.tf){gapSkip++;continue;}   // entry or expiry candle missing: cannot grade
+      const entry=I.o[i+1],exit=I.c[k],up=e.side==="CALL";
+      trades.push({pair,t:I.t[i],signalAt:I.t[i]+BB.tf,side:e.side,entry,exit,res:exit===entry?"D":((exit>entry)===up?"W":"L"),session:bbSession(I.t[i]+BB.tf),
+        ema:e.ema,up:e.up,mid:e.mid,lo:e.lo,cO:e.open,cH:e.high,cL:e.low,cC:e.close});}}
+  trades.sort((a,b)=>a.t-b.t);
+  const sum=a=>{let w=0,lo=0,d=0,run=0,mx=0;for(const x of a){if(x.res==="W"){w++;run=0;}else if(x.res==="L"){lo++;run++;if(run>mx)mx=run;}else d++;}
+    const n=w+lo;return {trades:a.length,calls:a.filter(x=>x.side==="CALL").length,puts:a.filter(x=>x.side==="PUT").length,wins:w,losses:lo,draws:d,winPct:n?w/n:0,maxLossStreak:mx,pl:w*R.payout-lo,low:wilsonLow(w,n,2.58)};};
+  const grp=f=>{const g={};for(const x of trades)(g[f(x)]=g[f(x)]||[]).push(x);return Object.fromEntries(Object.entries(g).map(([k,v])=>[k,sum(v)]));};
+  const t0=trades.length?trades[0].t:0,t1=trades.length?trades[trades.length-1].t:0,cut=t0+(t1-t0)*0.7,oos=sum(trades.filter(x=>x.t>cut));
+  return {be,all:sum(trades),is:sum(trades.filter(x=>x.t<=cut)),oos,proven:oos.wins+oos.losses>=40&&oos.low>be,days:Math.max(1/1440,(t1-t0)/86400000),gapSkip,cooled,cool,
+    byPair:grp(x=>x.pair),bySide:{CALL:sum(trades.filter(x=>x.side==="CALL")),PUT:sum(trades.filter(x=>x.side==="PUT"))},bySession:grp(x=>x.session),trades};
+}
+
+/* =====================================================================
    TRENDLINE + FIBONACCI + SUPPORT/RESISTANCE PRICE-ACTION STRATEGY (mode "tf", HIGHER / LOWER, 30-second expiry
    by default on 5-second candles). Written from the strategy brief: the reference video could not be watched, so
    every rule the brief does not fix exactly is a documented, configurable ASSUMPTION (TF_DEF below).
@@ -1151,6 +1228,7 @@ const TVSYM={"XAU/USD":"OANDA:XAUUSD","XAG/USD":"OANDA:XAGUSD","UKO/USD":"TVC:UK
 const MKTS={fx:{name:"Forex & commodities",list:FXP.concat(CMDP),TFMIN:{5:5,10:5,15:5},KC:{5:1,10:2,15:3},WIN:{5:45,10:90,15:120},EX:[5,10,15],def:["EUR/USD","GBP/USD","USD/JPY"]},
             zz:{name:"ZigZag strategy",list:FXP.concat(OTCP),TFMIN:{2:1,3:1},KC:{2:2,3:3},WIN:{2:20,3:25},EX:[2,3],def:["EUR/USD-OTC","GBP/USD-OTC"]},
             tf:{name:"Trendline + Fib",list:OTCP.concat(FXP),TFMIN:{},KC:{},WIN:{},EX:[],def:["EUR/USD-OTC","GBP/USD-OTC"]},   // built from the candle timeframe (tfMarket)
+            bb:{name:"Bollinger + EMA 200",list:OTCP.concat(FXP),TFMIN:{5:1},KC:{5:5},WIN:{5:15},EX:[5],def:["EUR/USD-OTC","GBP/USD-OTC"]},
             al:{name:"ALMA + Chop",list:FXP.concat(OTCP),TFMIN:{1:1},KC:{1:1},WIN:{1:15},EX:[1],def:["EUR/USD-OTC","GBP/USD-OTC"]},
             otc:{name:"OTC",list:OTCP,TFMIN:{2:1,3:1,5:1},KC:{2:2,3:3,5:5},WIN:{2:20,3:25,5:30},EX:[2,3,5],def:OTCP.slice()}};
 let ALL,TV,TFMIN,KC,WIN,EXS;   // candle size (min), candles ahead, entry window (sec) for the active market
@@ -1160,12 +1238,13 @@ const lbl=p=>NICK[p]?`${NICK[p]} (${p})`:p;
 const CAP=1e9,FOCUS=99;   // local IQ Option server: no credit limits
 let S={key:"",exp:5,pairs:["EUR/USD","GBP/USD","USD/JPY"],strict:true,payout:85,auto:true,mkt:"fx"};
 S.remember=true;
-try{const st=JSON.parse(localStorage.getItem("live_set")||"{}");if(st&&typeof st==="object")for(const k of ["key","exp","pairs","strict","payout","auto","remember","mtf","mkt","pairs_fx","pairs_otc","exp_fx","exp_otc","pairs_zz","exp_zz","pairs_al","exp_al","pairs_tf","exp_tf","tf","zz","notify"])if(k in st)S[k]=st[k];}catch(e){}
+try{const st=JSON.parse(localStorage.getItem("live_set")||"{}");if(st&&typeof st==="object")for(const k of ["key","exp","pairs","strict","payout","auto","remember","mtf","mkt","pairs_fx","pairs_otc","exp_fx","exp_otc","pairs_zz","exp_zz","pairs_al","exp_al","pairs_tf","exp_tf","tf","pairs_bb","exp_bb","bb","zz","notify"])if(k in st)S[k]=st[k];}catch(e){}
 if(typeof S.key!=="string"||!KEY_RE.test(S.key))S.key="";if(!Array.isArray(S.pairs))S.pairs=[];
 S.exp=+S.exp;S.payout=[75,80,82,85,87,88,90,92,95].includes(+S.payout)?+S.payout:85;S.strict=S.strict!==false;S.auto=S.auto!==false;S.mtf=S.mtf!==false;
 if(!MKTS[S.mkt])S.mkt="fx";S.notify=S.notify!==false;
 S.zz=Object.assign({dev:5,cool:3,maxDay:20,sma:14},S.zz&&typeof S.zz==="object"?S.zz:{});S.zz.sma=14;   // SMA stays 14, as in the strategy prompt
 S.zz.auto=S.zz.auto!==false;
+S.bb=Object.assign({cool:5},S.bb&&typeof S.bb==="object"?S.bb:{});if(!(+S.bb.cool>=0&&+S.bb.cool<=60))S.bb.cool=5;S.bb.cool=Math.round(+S.bb.cool);   // Bollinger + EMA 200: cooldown candles
 /* Trendline + Fib strategy settings (all configurable). Assumed values (not fixed by the brief) are marked in TF_DEF. */
 const TF_SET={tfSec:5,pivot:3,tolMult:0.3,fibLevels:[0.382,0.5,0.618],zoneTol:0.5,minZone:2,srLook:300,minTouches:2,wick:2,strongBody:0.6,invLook:3,minScore:75,delaySec:2,
   stake:1,maxStake:10,maxDayLoss:10,maxConsec:4,maxDay:30,stop:false,resumeAt:0,show:{tl:true,fib:true,sr:true,mk:true}};
@@ -1192,8 +1271,8 @@ applyMarket();
 const save=()=>{try{localStorage.setItem("live_set",JSON.stringify(Object.assign({},S,{key:""})));}catch(e){}
   // the background watcher in Termux follows these settings
   if(typeof window!=="undefined"&&window.document&&window.document.title&&!window.__watcher)try{fetch("api/settings",{method:"POST",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify(zzAutoOn()?{mkt:S.mkt,exp:S.exp,payout:S.payout,strict:S.strict,mtf:S.mtf,zz:Object.assign({},S.zz,{freeze:undefined}),tf:S.tf,notify:S.notify}   // auto: the watcher picks pairs itself
-      :{mkt:S.mkt,pairs:S.pairs,exp:S.exp,payout:S.payout,strict:S.strict,mtf:S.mtf,zz:S.zz,tf:S.tf,notify:S.notify})}).catch(()=>{});}catch(e){}};
+    body:JSON.stringify(zzAutoOn()?{mkt:S.mkt,exp:S.exp,payout:S.payout,strict:S.strict,mtf:S.mtf,zz:Object.assign({},S.zz,{freeze:undefined}),tf:S.tf,bb:S.bb,notify:S.notify}   // auto: the watcher picks pairs itself
+      :{mkt:S.mkt,pairs:S.pairs,exp:S.exp,payout:S.payout,strict:S.strict,mtf:S.mtf,zz:S.zz,tf:S.tf,bb:S.bb,notify:S.notify})}).catch(()=>{});}catch(e){}};
 let LOG=[];try{LOG=JSON.parse(localStorage.getItem("live_log")||"[]");}catch(e){}
 if(!Array.isArray(LOG))LOG=[];
 LOG=LOG.filter(x=>x&&FXP.concat(CMDP,OTCP).includes(x.pair)&&(x.side==="CALL"||x.side==="PUT")&&Number.isFinite(x.closeT)&&Number.isFinite(x.expiryAt)&&(x.res===null||x.res==="W"||x.res==="L"||x.res==="D"));
@@ -1214,7 +1293,7 @@ const addCredit=()=>{try{localStorage.setItem(dayKey(),used()+1);}catch(e){}};
 const reqTimes=[];
 async function throttle(){return;while(true){const now=Date.now();while(reqTimes.length&&now-reqTimes[0]>62000)reqTimes.shift();
   if(reqTimes.length<6)break;await sleep(reqTimes[0]+62000-now+200);}reqTimes.push(Date.now());}
-function marketClosed(){if(S.mkt==="otc"||S.mkt==="zz"||S.mkt==="al"||S.mkt==="tf")return false;const d=new Date(),day=d.getUTCDay(),h=d.getUTCHours();return (day===5&&h>=22)||day===6||(day===0&&h<22);}
+function marketClosed(){if(S.mkt==="otc"||S.mkt==="zz"||S.mkt==="al"||S.mkt==="tf"||S.mkt==="bb")return false;const d=new Date(),day=d.getUTCDay(),h=d.getUTCHours();return (day===5&&h>=22)||day===6||(day===0&&h<22);}
 
 async function fetchSeries(pair,size){
   await throttle();addCredit();
@@ -1528,6 +1607,123 @@ function renderAL(){
     ${recent?`<small style="margin-top:6px"><b>Latest signals</b></small>${recent}`:""}</div>${bt}`;
   alDrawChart();
 }
+/* ---- Bollinger Bands + EMA 200 strategy: live CALL / PUT on the newly closed 1-minute candle, 5-minute expiry.
+   Exact rules (bbEval), nothing added. Signals only: this app never places orders. ---- */
+const BBS={bt:null,busy:false,pair:null,showAll:false,btAll:false};
+let BBLOG=[];try{BBLOG=JSON.parse(localStorage.getItem("bb_log")||"[]");if(!Array.isArray(BBLOG))BBLOG=[];}catch(e){BBLOG=[];}
+function bbTrades(day){return AnalystAgent.paper.filter(q=>q.mode==="bb"&&(!day||zzDay(q.closeT)===day));}
+function bbSync(){   // every live signal is kept in its own list (wins AND losses, never removed automatically)
+  let ch=false;for(const q of bbTrades()){const id=q.pair+"|"+q.closeT,o=BBLOG.find(x=>x.id===id),v={id,pair:q.pair,side:q.side,closeT:q.closeT,expiryAt:q.expiryAt,entry:q.entry,entryFinal:!(q.bb&&q.bb.entryNext),exit:q.exit==null?null:q.exit,res:q.res||null,bb:q.bb||null};
+    if(!o){BBLOG.push(v);ch=true;}else if(JSON.stringify(o)!==JSON.stringify(v)){Object.assign(o,v);ch=true;}}
+  if(ch){BBLOG.sort((a,b)=>a.closeT-b.closeT);BBLOG=BBLOG.slice(-5000);try{localStorage.setItem("bb_log",JSON.stringify(BBLOG));}catch(e){}}}
+function bbStatus(q,now){now=now||Date.now();
+  if(q.res==="W"||q.res==="L"||q.res==="D")return {txt:"EXPIRED · "+(q.res==="W"?"WIN":q.res==="L"?"LOSS":"DRAW"),col:q.res==="W"?"#6fdc8c":q.res==="L"?"#ff8a8a":"#cbd5e1"};
+  if(q.res==="X")return {txt:"EXPIRED · not graded (no candle data)",col:"#94a3b8"};
+  if(now<q.expiryAt)return {txt:"ACTIVE",col:"#fbbf24",until:q.expiryAt};
+  return {txt:"EXPIRED · grading...",col:"#cbd5e1"};}
+function processBB(pair,cs,tf,expected,mk){
+  const last=cs[cs.length-1],closeT=last.t+tf,stale=Date.now()-last.t>Math.max(20*60000,4*tf),fresh=last.t>=expected;
+  const scan=ScannerAgent.inspect(pair,cs,tf);AnalystAgent.resolve(pair,cs,tf);bbSync();
+  const I=bbInd(cs.slice(-1500)),e=bbEval(I,I.n-1);let why=e.side?"":e.why;   // cs holds CLOSED candles only
+  if(e.side){const prev=bbTrades().filter(q=>q.pair===pair&&q.closeT<=closeT),lp=prev[prev.length-1],cool=+S.bb.cool;
+    if(prev.some(q=>q.closeT===closeT))why="already signalled on this candle";
+    else if(lp&&lp.bb&&lp.bb.key===e.key)why="already signalled for this setup";
+    else if(lp&&(closeT-lp.closeT)/tf<=cool)why=`cooldown: ${Math.round((closeT-lp.closeT)/tf)} of ${cool} candle(s) since the last signal`;}
+  state[pair]={mk,t:last.t,price:last.c,bb:Object.assign({},e,{why}),scan,stale,fresh,closeT,at:Date.now()};
+  const v=verdict(pair);
+  if(v.kind==="signal"&&!logged[pair+closeT]){
+    logged[pair+closeT]=1;Orchestrator.decisions++;
+    AnalystAgent.open(pair,e.side,closeT,last.c,[{src:"Bollinger + EMA 200",wr:v.win||0.5,n:0,dir:e.side==="CALL"?1:-1}]);bbSync();
+    addLog(pair,e.side,"BB",["Bollinger + EMA 200"],null,closeT,true,last.c);beep();
+    alog("Orchestrator",`BOLLINGER + EMA 200 SIGNAL ${pair} ${e.side} 5m - previous close ${e.side==="CALL"?"below the lower":"above the upper"} band, back inside, ${e.side==="CALL"?"bullish":"bearish"} candle, close ${e.side==="CALL"?"above":"below"} EMA 200 ${fpx(pair,e.ema)}`);
+  }
+}
+function bbSeries(){const tf=TF(),o={};for(const p of S.pairs){const h=hist[p+"|"+tfm()];if(h){const c=closedOf(h,tf);if(c.length>=BB.ema+10)o[p]=c;}}return o;}
+async function bbRunBacktest(){
+  if(BBS.busy)return;BBS.busy=true;renderBB();
+  try{for(const p of S.pairs){const hk=p+"|"+tfm();if(!hist[hk]||hist[hk].length<HIST/2){try{hist[hk]=await fetchSeries(p,HIST);}catch(e){}}}
+    await sleep(20);const ser=bbSeries(),B=bbBacktest(ser,{payout:S.payout/100,cool:+S.bb.cool});
+    BBS.bt={B,at:Date.now(),payout:S.payout,cool:+S.bb.cool,pairs:Object.keys(ser),from:Math.min(...Object.values(ser).map(c=>c[0].t)),to:Math.max(...Object.values(ser).map(c=>c[c.length-1].t))};BBS.btAll=false;
+    alog("Analyst",`Bollinger + EMA 200 backtest: ${B.all.trades} signals (${B.all.calls} CALL, ${B.all.puts} PUT), ${(B.all.winPct*100).toFixed(1)}% wins`);}
+  finally{BBS.busy=false;renderBB();render();}
+}
+function bbCsv(rows,name){   // backtesting-compatible signal list (every signal, wins and losses)
+  const h="asset,direction,strategy,signal_time_utc,entry_reference,expiry_min,ema200,bb_upper,bb_middle,bb_lower,confirm_open,confirm_high,confirm_low,confirm_close,exit_price,result,session";
+  const f=v=>v==null||v===""?"":String(v);
+  const lines=rows.map(r=>[r.pair,r.side,"Bollinger Bands + EMA 200",new Date(r.signalAt).toISOString(),f(r.entry),5,f(r.ema),f(r.up),f(r.mid),f(r.lo),f(r.cO),f(r.cH),f(r.cL),f(r.cC),f(r.exit),f(r.res),r.session].join(","));
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([h+"\n"+lines.join("\n")+"\n"],{type:"text/csv"}));a.download=name;document.body.appendChild(a);a.click();
+  setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);}
+const bbLiveRows=()=>BBLOG.map(q=>{const b=q.bb||{};return {pair:q.pair,side:q.side,signalAt:q.closeT,entry:q.entryFinal?q.entry:"",ema:b.ema,up:b.up,mid:b.mid,lo:b.lo,cO:b.open,cH:b.high,cL:b.low,cC:b.close,exit:q.exit,res:q.res||"",session:bbSession(q.closeT)};});
+/* chart: closed 1-minute candles, Bollinger Bands 20/2, EMA 200, signal arrows on the confirmation candle */
+function bbDrawChart(){
+  const cv=$("bbCv");if(IS_WATCHER||!cv||!cv.getContext)return;const pair=BBS.pair&&S.pairs.includes(BBS.pair)?BBS.pair:S.pairs[0];const h0=pair&&hist[pair+"|"+tfm()];
+  const W=cv.clientWidth||340,H=280,dpr=window.devicePixelRatio||1;cv.width=W*dpr;cv.height=H*dpr;const g=cv.getContext("2d");if(!g)return;g.scale(dpr,dpr);g.clearRect(0,0,W,H);
+  g.font="11px system-ui";g.fillStyle="#94a3b8";if(!h0){g.fillText("Waiting for candles...",10,20);return;}
+  const all=closedOf(h0,TF()).slice(-1500),I=bbInd(all),N=Math.min(70,all.length),i0=all.length-N,ph=H-18,padR=56,L=all.length-1;
+  let hi=-Infinity,lo=Infinity;for(let i=i0;i<all.length;i++)for(const v of [all[i].h,all[i].l,I.up[i],I.lo[i],I.ema[i]])if(Number.isFinite(v)){hi=Math.max(hi,v);lo=Math.min(lo,v);}
+  const rg=(hi-lo)||1e-9;hi+=rg*0.08;lo-=rg*0.08;const cw=(W-padR)/N,X=i=>(i-i0+0.5)*cw,Y=v=>6+(hi-v)/(hi-lo)*(ph-12);
+  g.strokeStyle="#1e293b";g.lineWidth=1;g.strokeRect(0.5,0.5,W-padR,ph);
+  g.fillStyle="rgba(56,189,248,0.07)";g.beginPath();let st=false;for(let i=i0;i<all.length;i++){if(!Number.isFinite(I.up[i]))continue;st?g.lineTo(X(i),Y(I.up[i])):g.moveTo(X(i),Y(I.up[i]));st=true;}
+  for(let i=all.length-1;i>=i0;i--){if(Number.isFinite(I.lo[i]))g.lineTo(X(i),Y(I.lo[i]));}g.fill();
+  const line=(arr,col,w,dash)=>{g.strokeStyle=col;g.lineWidth=w;g.setLineDash(dash||[]);g.beginPath();let s=false;for(let i=i0;i<all.length;i++){if(!Number.isFinite(arr[i])){s=false;continue;}s?g.lineTo(X(i),Y(arr[i])):g.moveTo(X(i),Y(arr[i]));s=true;}g.stroke();g.setLineDash([]);};
+  line(I.up,"#38bdf8",1.3);line(I.lo,"#38bdf8",1.3);line(I.mid,"#94a3b8",1,[4,3]);line(I.ema,"#f59e0b",1.8);
+  for(let i=i0;i<all.length;i++){const c=all[i],up=c.c>=c.o;g.strokeStyle=g.fillStyle=up?"#22c55e":"#ef4444";g.lineWidth=1;
+    g.beginPath();g.moveTo(X(i),Y(c.h));g.lineTo(X(i),Y(c.l));g.stroke();const y1=Y(Math.max(c.o,c.c)),y2=Y(Math.min(c.o,c.c));g.fillRect(X(i)-cw*0.32,y1,cw*0.64,Math.max(1,y2-y1));}
+  for(let i=Math.max(i0,1);i<all.length;i++){const e=bbEval(I,i);if(!e.side)continue;const up=e.side==="CALL";g.fillStyle=up?"#22c55e":"#ef4444";g.font="bold 15px system-ui";
+    g.fillText(up?"▲":"▼",X(i)-6,up?Math.min(ph-2,Y(all[i].l)+16):Math.max(14,Y(all[i].h)-5));}
+  for(const q of bbTrades().filter(q=>q.pair===pair)){const i=all.findIndex(c=>c.t+TF()===q.closeT);if(i<i0||i<0)continue;
+    if(q.res==="W"||q.res==="L"){g.fillStyle=q.res==="W"?"#6fdc8c":"#ff8a8a";g.font="bold 12px system-ui";g.fillText(q.res==="W"?"✓":"✗",X(Math.min(L,i+BB.expC))-4,14);}}
+  g.font="11px system-ui";const fv=v=>Number.isFinite(v)?fpx(pair,v):"-";
+  g.fillStyle="#f59e0b";g.fillText("EMA 200 "+fv(I.ema[L]),4,ph+14);g.fillStyle="#38bdf8";g.fillText("BB "+fv(I.lo[L])+" / "+fv(I.up[L]),130,ph+14);
+  g.fillStyle="#94a3b8";g.fillText(fpx(pair,hi),W-padR+2,12);g.fillText(fpx(pair,lo),W-padR+2,ph-2);g.fillText(uM(all[L].t),W-padR+2,ph+14);
+}
+function renderBB(){
+  const el=$("bbpanel");if(!el||IS_WATCHER)return;if(S.mkt!=="bb"){el.innerHTML="";return;}
+  if(el.contains(document.activeElement)&&document.activeElement.tagName==="INPUT")return;
+  bbSync();const T=bbTrades(zzToday()),W=T.filter(q=>q.res==="W").length,L=T.filter(q=>q.res==="L").length,D=T.filter(q=>q.res==="D").length,P=T.filter(q=>!q.res).length,n=W+L;
+  const pair=BBS.pair&&S.pairs.includes(BBS.pair)?BBS.pair:S.pairs[0],now=Date.now();
+  const hdr=`<tr><th></th><th>Total</th><th>CALL</th><th>PUT</th><th>Win</th><th>Loss</th><th>Win %</th></tr>`;
+  const row=(k,x,be)=>`<tr><td>${esc(k)}</td><td>${x.trades}</td><td>${x.calls}</td><td>${x.puts}</td><td>${x.wins}</td><td>${x.losses}</td><td class="${x.wins+x.losses&&x.winPct>be?"g":""}">${x.wins+x.losses?(x.winPct*100).toFixed(1)+"%":"-"}</td></tr>`;
+  const tbl=(title,o,be)=>`<small style="margin-top:8px"><b>${title}</b></small><table class="bt" style="font-size:11px">${hdr}${Object.entries(o).map(([k,v])=>row(k,v,be)).join("")||"<tr><td>none</td></tr>"}</table>`;
+  const lstats=a=>{const w=a.filter(q=>q.res==="W").length,l=a.filter(q=>q.res==="L").length;return {trades:a.length,calls:a.filter(q=>q.side==="CALL").length,puts:a.filter(q=>q.side==="PUT").length,wins:w,losses:l,winPct:w+l?w/(w+l):0};};
+  const grpL=f=>{const g={};for(const q of BBLOG)(g[f(q)]=g[f(q)]||[]).push(q);return Object.fromEntries(Object.entries(g).map(([k,v])=>[k,lstats(v)]));};
+  const be=1/(1+S.payout/100);
+  const sigRow=q=>{const b=q.bb||{},s=bbStatus(q,now);return `<div class="bg"><span class="r" style="color:${s.col}">${s.until?`ACTIVE · <span data-until="${s.until}">${mmss(Math.max(0,Math.ceil((s.until-now)/1000)))}</span> left`:s.txt}</span>
+    <b style="color:${q.side==="CALL"?"#22c55e":"#ef4444"}">${q.side==="CALL"?"▲ CALL":"▼ PUT"}</b> <b>${esc(q.pair)}</b> · Bollinger + EMA 200 · signal ${uS(q.closeT)} UAE · expiry 5 min (${uM(q.expiryAt)})
+    <br><small>Entry reference ${q.entryFinal?fpx(q.pair,q.entry)+" (open of the next candle)":"= open of the next candle (≈ "+fpx(q.pair,q.entry)+")"}${q.exit!=null?" → expiry close "+fpx(q.pair,q.exit):""}
+    ${b.ema!=null?`<br>EMA 200 ${fpx(q.pair,b.ema)} · BB upper ${fpx(q.pair,b.up)} · middle ${fpx(q.pair,b.mid)} · lower ${fpx(q.pair,b.lo)}
+    <br>Confirmation candle ${uM(b.t)} UAE: O ${fpx(q.pair,b.open)} H ${fpx(q.pair,b.high)} L ${fpx(q.pair,b.low)} C ${fpx(q.pair,b.close)} (${b.close>b.open?"bullish":"bearish"}) · previous close ${fpx(q.pair,b.pc)} ${q.side==="CALL"?"below lower":"above upper"} band ${fpx(q.pair,q.side==="CALL"?b.pLo:b.pUp)}`:""}</small></div>`;};
+  const liveAll=BBLOG.slice().reverse(),liveShown=BBS.showAll?liveAll:liveAll.slice(0,10);
+  let bt="";const Bx=BBS.bt;
+  if(Bx){const m=Bx.B;const tr=m.trades.slice().reverse(),shown=BBS.btAll?tr:tr.slice(0,30);
+    bt=PMIN.bbbt?`<div class="card">${panelHead("bbbt","Bollinger + EMA 200 backtest")}</div>`:`<div class="card">${panelHead("bbbt",`Bollinger + EMA 200 backtest · 1-min candles · 5 min expiry · payout ${Bx.payout}%`)}
+      <small>${Bx.pairs.length} pair(s), closed 1-minute IQ Option candles from ${uM(Bx.from)} (${zzDay(Bx.from)}) to ${uM(Bx.to)} (${zzDay(Bx.to)}) UAE, ${m.days.toFixed(1)} days. Same rules as live. Entry = open of the candle after the confirmation candle; result = close 5 minutes later. Cooldown ${Bx.cool} candle(s)${m.cooled?` (${m.cooled} setup(s) skipped by it)`:""}${m.gapSkip?` · ${m.gapSkip} signal(s) not graded (missing candles)`:""}. Break-even at ${Bx.payout}%: ${(m.be*100).toFixed(1)}%.</small>
+      <table class="bt" style="font-size:11px">${hdr}${row("All",m.all,m.be)}${row("CALL",m.bySide.CALL,m.be)}${row("PUT",m.bySide.PUT,m.be)}${row("Older 70%",m.is,m.be)}${row("Newest 30% (unseen check)",m.oos,m.be)}</table>
+      <small>${m.all.draws?`${m.all.draws} draw(s), not counted in win % · `:""}longest losing run ${m.all.maxLossStreak} · P/L ${m.all.pl>=0?"+":""}${m.all.pl.toFixed(1)} units (1 unit per signal)</small>
+      <div style="margin:6px 0;padding:8px;border-radius:9px;background:${m.proven?"#123522":"#3a2a12"};color:${m.proven?"#a7f3c0":"#fcd38d"}"><b>${m.proven?"Newest 30%: above break-even even in the worst case":"NOT shown to beat break-even on the newest 30%"}</b>. A win rate is only what this history shows, not a promise.</div>
+      ${tbl("By asset",m.byPair,m.be)}${tbl("By trading session (signal time)",m.bySession,m.be)}
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px"><small><b>Every signal</b> (newest first, losses included): ${m.trades.length}</small><button class="mini" data-bbcsv="bt" style="margin:0;background:#27324a">Download CSV</button></div>
+      <div style="max-height:320px;overflow:auto"><table class="bt" style="font-size:11px"><tr><th>Time UAE</th><th>Asset</th><th>Dir</th><th>Entry</th><th>Exit</th><th>Result</th></tr>
+      ${shown.map(x=>`<tr><td>${zzDay(x.signalAt).slice(5)} ${uM(x.signalAt)}</td><td>${esc(x.pair.replace("-OTC"," OTC"))}</td><td style="color:${x.side==="CALL"?"#22c55e":"#ef4444"}">${x.side}</td><td>${fpx(x.pair,x.entry)}</td><td>${fpx(x.pair,x.exit)}</td><td style="color:${x.res==="W"?"#6fdc8c":x.res==="L"?"#ff8a8a":"#cbd5e1"}">${x.res==="W"?"WIN":x.res==="L"?"LOSS":"DRAW"}</td></tr>`).join("")}</table></div>
+      ${tr.length>30?`<button class="mini" data-bbbtall="1" style="background:#27324a">${BBS.btAll?"Show the newest 30":"Show all "+tr.length}</button>`:""}</div>`;}
+  el.innerHTML=`<div class="card"><b>Bollinger Bands + EMA 200 · 5 minute expiry</b>
+    <small><b>Exact rules on CLOSED 1-minute candles.</b> Bollinger Bands 20 / 2.0 on close, EMA 200 on close.
+    <b style="color:#22c55e">CALL ▲</b>: price above EMA 200, the previous candle closed below the lower band, the confirmation candle closes back inside the bands and is bullish.
+    <b style="color:#ef4444">PUT ▼</b>: price below EMA 200, the previous candle closed above the upper band, the confirmation candle closes back inside and is bearish.
+    Entry reference = open of the next 1-minute candle (enter right at its start); expiry 5 minutes. No signal without 200 candles for EMA 200, with missing candles, during the cooldown, or twice for the same setup. Signals only: nothing is traded for you, no martingale. No win rate is promised: check the backtest.</small>
+    <small style="color:#94a3b8">Reading of the rules (not fixed by the prompt): "a subsequent candle" = the very next candle; "current price" = the confirmation candle's close; standard deviation and EMA as TradingView calculates them.</small>
+    <div style="margin-top:6px">Chart <select data-bbpair="1" style="width:auto;padding:8px">${S.pairs.map(p=>`<option value="${p}" ${p===pair?"selected":""}>${lbl(p)}</option>`).join("")}</select>
+      <span style="font-size:12px"><b style="color:#38bdf8">— BB 20/2</b> <b style="color:#94a3b8">-- middle</b> <b style="color:#f59e0b">— EMA 200</b></span></div>
+    <canvas id="bbCv" style="width:100%;height:280px;display:block;margin-top:6px;background:#0b1220;border-radius:8px"></canvas>
+    <div style="margin-top:6px;font-size:13px">Cooldown after each signal <input type="number" data-bbcool="1" value="${S.bb.cool}" min="0" max="60" step="1" style="width:70px;padding:7px"> candle(s)</div>
+    ${HEART&&HEART.mkt==="bb"?`<small class="ok">Background watcher: last check ${uS(HEART.last||HEART.at)} · today ${HEART.today} notification signal(s)</small>`:""}
+    <button data-bbbt="1" ${BBS.busy?"disabled":""} style="background:#6d28d9">${BBS.busy?"Backtesting...":"Backtest this strategy on history (report)"}</button>
+    <small><b>Today (UAE)</b>: ${T.length} signal(s) · ${W} win · ${L} loss${D?` · ${D} draw`:""}${P?` · ${P} active`:""} · win rate ${n?(W/n*100).toFixed(1)+"%":"-"}</small>
+    ${BBLOG.length?`${tbl(`Live record, all ${BBLOG.length} signal(s) on this phone, by asset`,grpL(q=>q.pair),be)}${tbl("Live record by trading session",grpL(q=>bbSession(q.closeT)),be)}
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px"><small><b>Live signals</b> (newest first, losses included)</small><button class="mini" data-bbcsv="live" style="margin:0;background:#27324a">Download CSV</button></div>
+      ${liveShown.map(sigRow).join("")}${liveAll.length>10?`<button class="mini" data-bbliveall="1" style="background:#27324a">${BBS.showAll?"Show the newest 10":"Show all "+liveAll.length}</button>`:""}`:`<small>No live signal yet.</small>`}</div>${bt}`;
+  bbDrawChart();
+}
 /* ---- Trendline + Fibonacci + S/R price-action strategy: live signal on the newly closed candle, with risk limits.
    Signals only: this app never places orders. ---- */
 const TFS={bt:null,busy:false,pair:null,all:false,msg:""};
@@ -1674,7 +1870,7 @@ async function loadBg(){try{const j=await (await fetch("api/signals",{cache:"no-
     // the watcher's choice is the one in use (it may also change between tunes, when it stops a losing pair)
     if(a.res&&a.res.freeze&&(!ZZA.res||a.res.at>ZZA.res.at||(BGALIVE&&JSON.stringify(a.res)!==JSON.stringify(ZZA.res)))){ZZA.res=a.res;try{localStorage.setItem("zz_auto",JSON.stringify(a.res));}catch(e){}
       if(zzAutoApply()){resetAll();drawChips();render();refreshNow();}}}catch(e){}
-  if(S.mkt==="zz")renderZZ();if(S.mkt==="al")renderAL();if(S.mkt==="tf")renderTF();}
+  if(S.mkt==="zz")renderZZ();if(S.mkt==="al")renderAL();if(S.mkt==="tf")renderTF();if(S.mkt==="bb")renderBB();}
 function drawNotif(){const b=$("notifBtn");if(!b)return;b.className=S.notify?"on":"off";
   b.textContent=S.notify?"🔔 Notifications ON · tap to turn off":"🔕 Notifications OFF · tap to turn on (signals still show here)";}
 function renderHeart(st){const el=$("bghead");if(!el)return;const h=st&&st.heartbeat,age=h?Math.round((Date.now()-h.at)/1000):null;
@@ -1786,6 +1982,7 @@ const AnalystAgent={
     if(this.paper.some(x=>x.pair===pair&&x.closeT===closeT&&x.exp===S.exp))return;
     const zf=S.mkt==="zz"&&S.zz.freeze&&S.zz.freeze[pair.endsWith("-OTC")?"otc":"fx"];
     this.paper.push({mode:S.mkt,pair,side,exp:S.exp,closeT,expiryAt:closeT+S.exp*60000,entry,cfg:S.mkt==="zz"?{dev:zf?zf.dev:S.zz.dev,cool:zf?zf.cool:S.zz.cool,frozen:!!zf}:S.mkt==="tf"&&state[pair]&&state[pair].tfv?{tfSec:S.tf.tfSec,key:state[pair].tfv.key,score:state[pair].tfv.score,reasons:state[pair].tfv.reasons,payout:S.payout,stake:S.tf.stake}:null,
+      bb:S.mkt==="bb"&&state[pair]&&state[pair].bb?(({key,t,open,high,low,close,ema,up,mid,lo,pc,pUp,pLo})=>({key,t,open,high,low,close,ema,up,mid,lo,pc,pUp,pLo,entryNext:true}))(state[pair].bb):undefined,
       al:S.mkt==="al"&&state[pair]&&state[pair].al?{fast:state[pair].al.fast,slow:state[pair].al.slow,chop:state[pair].al.chop}:undefined,srcs:stats.map(q=>({src:q.src,wr:q.wr})),res:null});this.save();
     alog("Analyst",`${pair} ${side} recorded at ${fpx(pair,entry)} - result checked automatically at ${uM(closeT+S.exp*60000)}`);
   },
@@ -1807,6 +2004,8 @@ const AnalystAgent={
       l.res=o.res;l.exit=o.exit;l.auto=true;logCh=true;alog("Analyst",`My trades: ${l.pair} ${l.side} ${uM(l.closeT)} marked ${o.res==="W"?"WIN":o.res==="L"?"LOSS":"DRAW"} automatically`);}
     if(logCh){saveLog();logHtml();}
     for(const x of this.paper){if(x.res||x.pair!==pair)continue;
+      if(x.bb&&x.bb.entryNext){const ec=cs.find(q=>q.t===x.closeT);   // Bollinger + EMA 200: entry reference = open of the next candle
+        if(!ec){if(Date.now()>x.expiryAt+6*3600e3){x.res="X";changed=true;}continue;}x.entry=ec.o;x.bb.entryNext=false;changed=true;}
       const c=cs.find(q=>q.t+tf===x.expiryAt);if(!c){if(Date.now()>x.expiryAt+6*3600e3){x.res="X";changed=true;}continue;}
       x.exit=c.c;x.res=c.c===x.entry?"D":((x.side==="CALL")===(c.c>x.entry)?"W":"L");changed=true;
       alog("Analyst",`${x.pair} ${x.side} ${uM(x.closeT)} -> ${x.res==="W"?"WIN":x.res==="L"?"LOSS":"DRAW"} (entry ${fpx(x.pair,x.entry)}, expiry ${fpx(x.pair,x.exit)})`);
@@ -1817,7 +2016,7 @@ const AnalystAgent={
     }
     if(changed){this.save();renderAgents();}
   },
-  record(exp){const zm=S.mkt==="zz"||S.mkt==="al"||S.mkt==="tf";const r=this.paper.filter(q=>(exp==null||q.exp===exp)&&ALL.includes(q.pair)&&(zm?q.mode===S.mkt:q.mode!=="zz"&&q.mode!=="al"&&q.mode!=="tf")&&(q.res==="W"||q.res==="L"));const w=r.filter(q=>q.res==="W").length;return {n:r.length,w};}
+  record(exp){const zm=S.mkt==="zz"||S.mkt==="al"||S.mkt==="tf"||S.mkt==="bb";const r=this.paper.filter(q=>(exp==null||q.exp===exp)&&ALL.includes(q.pair)&&(zm?q.mode===S.mkt:q.mode!=="zz"&&q.mode!=="al"&&q.mode!=="tf"&&q.mode!=="bb")&&(q.res==="W"||q.res==="L"));const w=r.filter(q=>q.res==="W").length;return {n:r.length,w};}
 };
 
 /* 4. OTC Pattern agent: hunts for the OTC generator's statistical fingerprints across all OTC assets */
@@ -1891,6 +2090,7 @@ async function processPair(pair){
   if(S.mkt==="zz")return processZZ(pair,cs,tf,expected,mk);
   if(S.mkt==="al")return processAL(pair,cs,tf,expected,mk);
   if(S.mkt==="tf")return processTF(pair,cs,tf,expected,mk);
+  if(S.mkt==="bb")return processBB(pair,cs,tf,expected,mk);
   let m=models[mk];
   if(!m||Date.now()-m.at>3*3600e3){
     state[pair]=Object.assign({},state[pair],{busy:"Training AI model (background)..."});render();
@@ -2004,8 +2204,8 @@ const PMIN={};   // minimized result panels
 function panelHead(key,title){return `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px"><b>${title}</b><span style="white-space:nowrap">
   <button class="mini" data-pmin="${key}" style="margin:0;background:#27324a">${PMIN[key]?"▸ Expand":"▾ Minimize"}</button><button class="mini" data-pclose="${key}" style="margin:0 0 0 4px;background:#4b1d1d" title="Close">✕</button></span></div>`;}
 document.addEventListener("click",e=>{const m=e.target.closest("[data-pmin]"),c=e.target.closest("[data-pclose]");if(!m&&!c)return;const k=(m||c).dataset[m?"pmin":"pclose"];
-  if(m)PMIN[k]=!PMIN[k];else{PMIN[k]=false;if(k==="best")bestRes=null;if(k==="bt")ZZS.bt=null;if(k==="opt")ZZS.opt=null;if(k==="pat")ZZS.pat=null;if(k==="live")ZZS.live=null;if(k==="albt")ALS.bt=null;if(k==="tfbt")TFS.bt=null;}
-  if(k==="best")renderBest();else{renderZZ();renderAL();renderTF();}});
+  if(m)PMIN[k]=!PMIN[k];else{PMIN[k]=false;if(k==="best")bestRes=null;if(k==="bt")ZZS.bt=null;if(k==="opt")ZZS.opt=null;if(k==="pat")ZZS.pat=null;if(k==="live")ZZS.live=null;if(k==="albt")ALS.bt=null;if(k==="tfbt")TFS.bt=null;if(k==="bbbt")BBS.bt=null;}
+  if(k==="best")renderBest();else{renderZZ();renderAL();renderTF();renderBB();}});
 function renderBest(){
   const out=$("best"),r=bestRes;if(!r){out.innerHTML="";return;}
   if(PMIN.best){out.innerHTML=`<div class="card">${panelHead("best","Find best expiry results")}</div>`;return;}
@@ -2039,6 +2239,22 @@ function verdict(p){
     const d={tier:"TF",srcs:[`Trendline + Fib · score ${z.score}/100 · ${z.structure}`],p:null,side:z.side};
     return {p,s,d,v:null,parts,side,dir,conf:z.score,win,winSrc:win==null?"run the backtest":"backtest",kind,open,skipWhy:z.why,tfx:z,
       rank:({signal:3,weak:1,wait:1,closed:0}[kind])*1000+z.score+(win?win*10:0)};
+  }
+  if(S.mkt==="bb"){
+    if(!s.bb)return {p,s,kind:"busy",rank:-1};
+    const z=s.bb,open=s.fresh&&!s.stale&&now<=s.closeT+WIN[S.exp]*1000;
+    const dir=z.side?(z.side==="CALL"?1:-1):z.prevBelow?1:z.prevAbove?-1:(z.aboveEma?1:-1),side=dir>0?"CALL":"PUT",up=dir>0;
+    const parts=z.ok?[{k:"EMA 200",v:(up?z.aboveEma:z.belowEma)?dir:0,w:1,note:`close ${up?(z.aboveEma?"above":"not above"):(z.belowEma?"below":"not below")} ${fpx(p,z.ema)}`},
+      {k:up?"Previous close below lower band":"Previous close above upper band",v:(up?z.prevBelow:z.prevAbove)?dir:0,w:1,note:fpx(p,z.pc)+" vs "+fpx(p,up?z.pLo:z.pUp)},
+      {k:"Closed back inside the bands",v:z.inside?dir:0,w:1,note:fpx(p,z.lo)+" - "+fpx(p,z.up)},
+      {k:up?"Bullish confirmation candle":"Bearish confirmation candle",v:(up?z.bull:z.bear)?dir:0,w:1,note:"O "+fpx(p,z.open)+" C "+fpx(p,z.close)}]:[];
+    const met=parts.filter(q=>q.v===dir).length;
+    const bt=BBS.bt&&BBS.bt.payout===S.payout?BBS.bt.B:null,po=bt&&bt.byPair[p];
+    const win=po&&po.wins+po.losses>=10?po.winPct:bt&&bt.all.wins+bt.all.losses?bt.all.winPct:null;
+    const kind=s.stale?"closed":z.side&&!z.why&&open?"signal":z.side&&z.why&&open?"weak":"wait";
+    const d={tier:"BB",srcs:[`Bollinger + EMA 200 · EMA 200 ${Number.isFinite(z.ema)?fpx(p,z.ema):"-"} · BB ${Number.isFinite(z.lo)?fpx(p,z.lo):"-"} / ${Number.isFinite(z.up)?fpx(p,z.up):"-"}`],p:null,side:z.side};
+    return {p,s,d,v:null,parts,side,dir,conf:Math.round(100*met/4),win,winSrc:win==null?"run the backtest":"backtest",kind,open,skipWhy:z.why,bbv:z,
+      rank:({signal:3,weak:1,wait:1,closed:0}[kind])*1000+met*10+(win?win*10:0)};
   }
   if(S.mkt==="al"){
     if(!s.al)return {p,s,kind:"busy",rank:-1};
@@ -2118,6 +2334,10 @@ function tfLine(x){const z=x.tfx;if(!z)return "";
   const txt=z.side&&!z.blocked?`<b style="color:${z.side==="CALL"?"#22c55e":"#ef4444"}">${z.side==="CALL"?"▲ HIGHER":"▼ LOWER"}</b> · score ${z.score}/100 · ${z.reasons.map(esc).join(" · ")}`
     :`WAIT · ${esc(z.why||"no setup")}${z.score?" · score "+z.score+"/100":""}`;
   return `<div class="st" style="margin-top:8px">Trendline + Fib: ${txt}${z.why===z.structure?"":" · "+esc(z.structure)} · ${S.tf.tfSec}s candle ${uS(x.s.t)} UAE · entry ${fpx(x.p,x.s.price)} · expiry ${expLbl(S.exp)}</div>`;}
+function bbLine(x){const z=x.bbv;if(!z)return "";
+  const txt=!z.ok?esc(z.why):z.side&&!z.why?`<b style="color:${z.side==="CALL"?"#22c55e":"#ef4444"}">${z.side==="CALL"?"▲ CALL":"▼ PUT"}</b> · all 4 conditions on the closed candle · enter at the open of the next candle`
+    :z.side?`WAIT · ${z.side} conditions met but ${esc(z.why)}`:`WAIT · ${esc(z.why)}`;
+  return `<div class="st" style="margin-top:8px">Bollinger + EMA 200: <b>${txt}</b> · candle ${uM(x.s.t)} UAE · EMA 200 ${Number.isFinite(z.ema)?fpx(x.p,z.ema):"-"} · BB ${Number.isFinite(z.lo)?fpx(x.p,z.lo)+" / "+fpx(x.p,z.mid)+" / "+fpx(x.p,z.up):"-"} · expiry 5 min</div>`;}
 function alLine(x){const z=x.alv;if(!z)return "";
   const txt=!z.ok?(z.why||"not enough closed candles yet"):z.side?`<b style="color:${z.side==="CALL"?"#22c55e":"#ef4444"}">${z.side==="CALL"?"▲ HIGHER":"▼ LOWER"}</b> · confirmed crossover on the closed candle`
     :z.crossUp||z.crossDn?`WAIT · crossover ${z.crossUp?"up":"down"} but Choppiness ${z.chop.toFixed(1)} is not below 38.2${z.chop>AL.hi?" (choppy)":""}`:"WAIT · no fresh ALMA crossover";
@@ -2146,7 +2366,7 @@ function cardHtml(x,idx){
    <div class="mt"><div><div class="lb">Confidence <b>${x.conf}%</b></div><div class="bar"><i data-s="${(x.conf/100).toFixed(3)}"></i></div></div>
      <div><div class="lb">Win analytics <b>${x.win?pct(x.win):"–"}</b></div><div class="bar w"><i data-s="${x.win?Math.max(0,(x.win-0.4)/0.35).toFixed(3):0}"></i></div></div></div>
    <div class="pp" style="margin-top:3px">${x.win?x.winSrc:"not proven on this pair yet"}</div>
-   <div class="bd">${bars}</div>${fpLine(x)}${st}${S.mkt==="zz"?zzLine(x):S.mkt==="al"?alLine(x):S.mkt==="tf"?tfLine(x):detailsHtml(x)}`;
+   <div class="bd">${bars}</div>${fpLine(x)}${st}${S.mkt==="zz"?zzLine(x):S.mkt==="al"?alLine(x):S.mkt==="tf"?tfLine(x):S.mkt==="bb"?bbLine(x):detailsHtml(x)}`;
 }
 const cards={},lastSide={};
 const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -2175,7 +2395,7 @@ function renderPairs(){
     if(Math.abs(dy)>2)el.animate([{transform:`translateY(${dy}px)`},{transform:"none"}],{duration:600,easing:"cubic-bezier(.2,.8,.2,1)"});});
 }
 function reasonsFor(x){const r=[];
-  if(S.mkt==="zz"||S.mkt==="al"||S.mkt==="tf"){x.parts.forEach(q=>{if(q.v===x.dir)r.push(q.k+" "+q.note);});return r;}
+  if(S.mkt==="zz"||S.mkt==="al"||S.mkt==="tf"||S.mkt==="bb"){x.parts.forEach(q=>{if(q.v===x.dir)r.push(q.k+" "+q.note);});return r;}
   x.d.ro.pats.forEach(q=>{if(q[1]===x.dir)r.push(q[0]);});x.d.ro.hp.forEach(q=>{if(q[1]===x.dir)r.push("15m "+q[0]);});
   x.d.ro.items.forEach(q=>{if(q.dir===x.dir)r.push(q.k+" "+q.txt);});return r;}
 let heroKey="";
@@ -2349,6 +2569,11 @@ $("tfpanel").onchange=e=>{const t=e.target;
 $("tfpanel").onclick=e=>{if(e.target.closest("[data-tfbt]"))tfRunBacktest();
   if(e.target.closest("[data-tfstop]")){const was=S.tf.stop||!!tfRisk();if(was){S.tf.stop=false;S.tf.resumeAt=Date.now();}else S.tf.stop=true;save();renderTF();
     alog("Orchestrator",was?"Trendline + Fib: trading resumed by you":"Trendline + Fib: trading stopped by you");}};
+$("bbpanel").onchange=e=>{const t=e.target;if(t.dataset.bbpair){BBS.pair=t.value;bbDrawChart();return;}
+  if(t.dataset.bbcool){const v=Math.round(+t.value);if(v>=0&&v<=60){S.bb.cool=v;save();}t.blur();renderBB();}};
+$("bbpanel").onclick=e=>{if(e.target.closest("[data-bbbt]"))bbRunBacktest();
+  const c=e.target.closest("[data-bbcsv]");if(c){if(c.dataset.bbcsv==="bt"&&BBS.bt)bbCsv(BBS.bt.B.trades,"bollinger_ema200_backtest.csv");else bbCsv(bbLiveRows(),"bollinger_ema200_live.csv");}
+  if(e.target.closest("[data-bbliveall]")){BBS.showAll=!BBS.showAll;renderBB();}if(e.target.closest("[data-bbbtall]")){BBS.btAll=!BBS.btAll;renderBB();}};
 $("alpanel").onchange=e=>{const t=e.target.closest("[data-alpair]");if(t){ALS.pair=t.value;alDrawChart();}};
 $("alpanel").onclick=e=>{if(e.target.closest("[data-albt]"))alRunBacktest();};
 $("zzpanel").onchange=e=>{const t=e.target.closest("[data-zz]");if(!t)return;S.zz[t.dataset.zz]=+t.value;save();resetAll();ZZS.bt=null;render();refreshNow();};
@@ -2364,7 +2589,7 @@ function render(){
   renderPairs();
   $("credit").textContent="Candles from IQ Option (Termux server). No daily limits.";
   document.querySelectorAll("#seg button").forEach(b=>b.classList.toggle("on",+b.dataset.e===S.exp));
-  bannerHtml();logHtml();renderAgents();if(S.mkt==="zz")renderZZ();if(S.mkt==="al")renderAL();if(S.mkt==="tf")renderTF();
+  bannerHtml();logHtml();renderAgents();if(S.mkt==="zz")renderZZ();if(S.mkt==="al")renderAL();if(S.mkt==="tf")renderTF();if(S.mkt==="bb")renderBB();
 }
 function tick(){
   const tf=TF(),now=Date.now(),nxt=Math.ceil(now/tf)*tf,left=Math.ceil((nxt-now)/1000);
@@ -2407,7 +2632,7 @@ $("start").onclick=start;$("bestBtn").onclick=findBest;$("stop").onclick=stop;$(
 function drawSeg(){$("seg").innerHTML=EXS.map(e=>`<button data-e="${e}">${expLbl(e)}</button>`).join("");
   document.querySelectorAll("#seg button").forEach(b=>b.onclick=()=>{S.exp=+b.dataset.e;save();resetAll();setChart();render();refreshNow();PatternAgent.res=null;});
   document.querySelectorAll("#mkt button").forEach(b=>b.classList.toggle("on",b.dataset.m===S.mkt));
-  $("bestBtn").style.display=S.mkt==="zz"||S.mkt==="al"||S.mkt==="tf"?"none":"";renderZZ();renderAL();renderTF();
+  $("bestBtn").style.display=S.mkt==="zz"||S.mkt==="al"||S.mkt==="tf"||S.mkt==="bb"?"none":"";renderZZ();renderAL();renderTF();renderBB();
   $("bestBtn").textContent=`Find best expiry (tests ${EXS.join(", ")} min on all pairs)`;}
 document.querySelectorAll("#mkt button").forEach(b=>b.onclick=()=>{if(b.dataset.m===S.mkt)return;
   S["pairs_"+S.mkt]=S.pairs.slice();S["exp_"+S.mkt]=S.exp;S.mkt=b.dataset.m;S.pairs=(S["pairs_"+S.mkt]||[]).slice();S.exp=S["exp_"+S.mkt]||0;

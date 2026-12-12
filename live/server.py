@@ -172,7 +172,20 @@ class IQClient:
             self.close()
             self.login()
             return self.connect()
+        if not self._sock_open():  # dropped again while logging in
+            raise RuntimeError("IQ Option closed the connection right after login.")
         self.status = "connected"
+
+    def _sock_open(self):
+        ws = self.ws
+        sock = getattr(ws, "sock", None) if ws else None
+        return bool(sock is not None and getattr(sock, "connected", True))
+
+    def alive(self):
+        """Connected by our flag AND the socket really open. The websocket library can drop the
+        socket without us hearing about it, which made every request fail with
+        'Connection is already closed.' until the server was restarted."""
+        return self.status == "connected" and self._sock_open()
 
     def server_now(self):
         """IQ Option's own clock (from its timeSync messages), so 'closed candle' means closed on IQ Option."""
@@ -191,7 +204,7 @@ class IQClient:
         wait = 5
         while True:
             time.sleep(wait)
-            if self.status == "connected":
+            if self.alive():
                 wait = 5
                 continue
             if not self.lock.acquire(timeout=1):  # a candle request is already reconnecting
@@ -209,21 +222,37 @@ class IQClient:
 
     def get_candles(self, active_id, count, to_ts, sec=CANDLE_SECONDS):
         with self.lock:
-            for attempt in range(2):
-                if self.status != "connected":
-                    self.connect()
-                self.reply, self.reply_evt = None, threading.Event()
-                self.ws.send(json.dumps({"name": "sendMessage", "request_id": str(int(time.time() * 1000)),
+            err = None
+            for attempt in range(3):
+                try:
+                    if not self.alive():
+                        if self.status == "connected":
+                            log("Connection to IQ Option was closed - reconnecting...")
+                        self.status = "disconnected"
+                        self.close()
+                        self.connect()
+                        log("Reconnected to IQ Option.")
+                    self.reply, self.reply_evt = None, threading.Event()
+                    self.ws.send(json.dumps({"name": "sendMessage", "request_id": str(int(time.time() * 1000)),
                                          "msg": {"name": "get-candles", "version": "2.0",
                                                  "body": {"active_id": active_id, "split_normalization": True,
                                                           "size": int(sec), "to": int(to_ts),
                                                           "count": int(count), "": active_id}}}))
+                except Exception as e:  # noqa: BLE001  (closed socket, network error, failed login)
+                    err = e
+                    log("Connection problem (" + str(e)[:80] + "), reconnecting...")
+                    self.status = "disconnected"
+                    self.close()
+                    time.sleep(min(4, 1 + attempt * 2))
+                    continue
                 if self.reply_evt.wait(20) and isinstance(self.reply, list):
                     return self.reply
                 log("No candle reply, reconnecting...")
                 self.status = "disconnected"
                 self.close()
-            raise RuntimeError("IQ Option did not send candles. Try again in a minute.")
+            if err is not None and ("Login failed" in str(err) or "2-step" in str(err)):
+                raise err
+            raise RuntimeError("Reconnecting to IQ Option... the next candle will try again.")
 
 
 class DemoClient:

@@ -150,6 +150,24 @@ Premamulu Live therefore downloads **20,000 candles per pair** from IQ Option:
 
 The first download takes about 20 requests per pair, so give it a minute or two. Training runs in the background, at roughly 15 seconds per pair on a phone.
 
+## All 3 strategies mode (ZigZag + Trendline + Fib + Bollinger + EMA 200)
+The **⭐ All 3 strategies** button runs **ZigZag**, **Trendline + Fib** and **Bollinger + EMA 200** at the same time. They are **not combined**: each one runs separately, with its own candles, pairs and expiry, exactly as in its own mode. Whenever **any one** of them fires, you get its signal with its own expiry:
+* ZigZag: 2 or 3 min;
+* Trendline + Fib: 30 sec by default;
+* Bollinger + EMA 200: 5 min.
+
+**On the screen:**
+* **Enter now:** every signal whose entry window is still open, **best first**. "Best" means a higher proven win rate on that pair: the backtest of that strategy, or else its live record once it has 5 or more results. Each new signal beeps.
+* **Running:** signals waiting for expiry, with a countdown.
+* **Strategies:** each one's candles, expiry, pairs, last check, today's wins and losses, live record and background-alert status.
+* **Latest results:** the most recent results from all three.
+
+**Settings:** each strategy keeps the pairs and expiry you set in its own mode. To change them, tap **Open …** on that strategy, change them there, then come back to All 3.
+
+**Background notifications:** in All 3 mode the server runs **three background watchers**, one per strategy. Each sends its own notification titled with the strategy name, and its own WIN/LOSS result. They stop when you leave All 3 mode, and the normal single watcher takes over again.
+
+**Records:** the All 3 records are kept separately from each strategy's own mode.
+
 ## Bollinger + EMA 200 strategy mode (5-minute expiry)
 The **Bollinger + EMA 200** button switches the app and the background watcher to this strategy. It uses **closed 1-minute candles** with a **5-minute expiry**, on each pair separately. It gives **signals only**: no auto-trading, no martingale and no stake management.
 
@@ -260,50 +278,6 @@ Each result includes wins, losses, win %, P/L, the longest losing run and the ma
 * Live grading uses the signal candle's close as entry.
 * A 30-second trade leaves only a few seconds to enter after the notification.
 * Results on history never guarantee future wins: forward-test on the practice account.
-
-## ALMA + Chop strategy mode
-The **ALMA + Chop** button switches the app and the background watcher to this exact strategy. It uses **closed 1-minute candles** and a **1-minute expiry**, on forex and OTC pairs (tick the pairs you want).
-
-| Indicator | Settings (fixed) |
-|---|---|
-| ALMA fast | period 9, offset 0.85, sigma 6, source close |
-| ALMA slow | period 10, offset 0.85, sigma 6, source close |
-| Choppiness Index | period 2, levels 61.8 and 38.2 |
-
-* **HIGHER ▲:** ALMA 9 crosses **above** ALMA 10 on the closed candle, **and** Choppiness is **below 38.2**.
-* **LOWER ▼:** ALMA 9 crosses **below** ALMA 10 on the closed candle, **and** Choppiness is **below 38.2**.
-* **No signal** in any of these cases:
-  * Choppiness is 38.2 or higher (above 61.8 = choppy);
-  * there is no fresh crossover (lines close together, or the same crossover still active);
-  * the candle is not closed yet;
-  * candles are missing in the 11 candles the rules read.
-* A crossover exists on one candle only, so it gives one signal; the next signal needs a new crossover.
-* Nothing else is added: no cooldown, daily limit, extra indicator or filter. The stake is fixed: no martingale or recovery of any kind.
-
-**Signal card and notification** show:
-* HIGHER (green ▲) or LOWER (red ▼);
-* the pair and the candle time (UAE);
-* the ALMA fast and ALMA slow values and the Choppiness value;
-* the 1-minute expiry and the entry price.
-
-Every signal is graded WIN/LOSS at expiry from the next candle's close.
-
-**Chart** in the panel shows the last 60 closed 1-minute candles of the chosen pair, with:
-* ALMA 9 (blue) and ALMA 10 (orange);
-* the HIGHER/LOWER arrows on the crossover candles;
-* a Choppiness pane with the 61.8 and 38.2 lines.
-
-**Backtest report** (button), on about 20,000 closed candles per ticked pair:
-* total signals, HIGHER and LOWER, wins, losses and win % (all, and per pair);
-* results by direction, P/L in fixed units, and the longest losing run;
-* how many crossovers were rejected because Choppiness was neutral or choppy;
-* a check on the newest 30% of the period.
-
-Entry is the signal candle's close and the result is the next candle's close. No win rate is assumed or promised.
-
-**TradingView:**
-* `tradingview/IQ_ALMA_Choppiness_1m.pine`: both ALMAs, the arrows and labels with values, and alerts on candle close.
-* `tradingview/IQ_Choppiness_Index_2.pine`: the Choppiness pane with 61.8 / 38.2.
 
 ## ZigZag strategy mode (third button)
 

@@ -14,8 +14,11 @@ const fs = require("fs"), path = require("path"), vm = require("vm"), { execFile
 const HERE = __dirname;
 const PORT = +(process.argv[process.argv.indexOf("--port") + 1] || process.env.PORT || 8080);
 const BASE = `http://127.0.0.1:${PORT}/`;
-const STATE = path.join(HERE, "watch_state.json");
-const log = (...a) => console.log(new Date().toTimeString().slice(0, 8), "[watcher]", ...a);
+// --mode zz|tf|bb: one strategy only (the All 3 mode runs three of these side by side, each completely separate)
+const MODE = (i => i > 0 && ["zz", "tf", "bb"].includes(process.argv[i + 1]) ? process.argv[i + 1] : "")(process.argv.indexOf("--mode"));
+const MODE_NAME = { zz: "ZigZag", tf: "Trendline + Fib", bb: "Bollinger + EMA 200" }[MODE] || "";
+const STATE = path.join(HERE, MODE ? `watch_state_${MODE}.json` : "watch_state.json");
+const log = (...a) => console.log(new Date().toTimeString().slice(0, 8), MODE ? `[watcher ${MODE_NAME}]` : "[watcher]", ...a);
 
 /* ---------- phone notifications (termux-notification), printed when not available ---------- */
 let notifyId = 100;
@@ -23,6 +26,7 @@ function notify(title, content, opts = {}) {
   // the app's notification switch: when OFF, analysis and learning continue but nothing pops up
   let on = true; try { on = vm.runInThisContext("S.notify!==false"); } catch (e) {}
   if (!on && !opts.force) { log("(notifications OFF) " + title); return; }
+  if (MODE && opts.id) opts = Object.assign({}, opts, { id: Math.round(opts.id) * 10 + { zz: 1, tf: 2, bb: 3 }[MODE] });   // never replaces another strategy's notification
   log("NOTIFY:", title, "|", content.replace(/\n/g, " | "));
   const args = ["--id", String(opts.id || ++notifyId), "--title", title, "--content", content,
     "--priority", "high", "--group", "premamulu", "--action", `termux-open-url http://localhost:${PORT}`,
@@ -88,7 +92,9 @@ els.core = makeEl("core"); els.core.textContent = scripts[0];
 for (const [i, s] of scripts.entries()) vm.runInThisContext(s, { filename: `index.html#script${i}` });
 
 /* ---------- hooks: notifications for signals and results, settings from the app ---------- */
-g.__notify = notify; g.__log = log; g.__lastCycle = 0;
+g.__notify = notify; g.__log = log; g.__lastCycle = 0; g.__MODE = MODE; g.__sfx = MODE ? "|" + MODE : "";
+// notification id: in the All 3 mode one per pair and candle, so two signals in the same minute both stay visible
+g.__nid = (base, key, old) => MODE ? base + [...key].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 1000, 7) : base + old;
 // report signals and results to the server, so the app shows exactly what the notifications said
 g.__post2 = (path, o) => realFetch(BASE + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(o) }).catch(() => {});
 g.__post = o => realFetch(BASE + "api/signals", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(o) }).catch(() => {}); g.__hour = { candles: 0, signals: 0, wins: 0, losses: 0 };
@@ -100,19 +106,18 @@ vm.runInThisContext(`
     AnalystAgent.open=function(pair,side,closeT,entry,stats){
       const had=this.paper.length;open0(pair,side,closeT,entry,stats);if(this.paper.length===had)return;__hour.signals++;
       const v=verdict(pair),exp=closeT+S.exp*60000,until=closeT+WIN[S.exp]*1000,call=side==="CALL";
-      const alm=S.mkt==="al",av=alm&&state[pair]&&state[pair].al,tfm_=S.mkt==="tf",tv=tfm_&&state[pair]&&state[pair].tfv,zzm=S.mkt==="zz"||alm||tfm_,zv=S.mkt==="zz"&&state[pair]&&state[pair].zz,bbm=S.mkt==="bb",bv=bbm&&state[pair]&&state[pair].bb;
-      __notify((zzm?(call?"🟢 HIGHER ▲ ":"🔴 LOWER ▼ "):(call?"🟢 CALL ▲ ":"🔴 PUT ▼ "))+pair+" · "+expLbl(S.exp)+(tfm_?" · Trendline + Fib · score "+(tv?tv.score:"-"):alm?" · ALMA + Chop":zzm?" · ZigZag strategy":bbm?" · Bollinger + EMA 200":""),
+      const tfm_=S.mkt==="tf",tv=tfm_&&state[pair]&&state[pair].tfv,zzm=S.mkt==="zz"||tfm_,zv=S.mkt==="zz"&&state[pair]&&state[pair].zz,bbm=S.mkt==="bb",bv=bbm&&state[pair]&&state[pair].bb;
+      __notify((zzm?(call?"🟢 HIGHER ▲ ":"🔴 LOWER ▼ "):(call?"🟢 CALL ▲ ":"🔴 PUT ▼ "))+pair+" · "+expLbl(S.exp)+(tfm_?" · Trendline + Fib · score "+(tv?tv.score:"-"):zzm?" · ZigZag strategy":bbm?" · Bollinger + EMA 200":""),
         (bbm?"Enter at the START of the next 1-minute candle ("+uS(closeT)+" UAE): tap "+(call?"HIGHER (CALL)":"LOWER (PUT)")+", expiry 5 min → "+uM(exp)+" UAE (enter before "+uS(until)+")\\n":
         "Enter now on IQ Option: tap "+(call?"HIGHER":"LOWER")+", expiry "+(tfm_?uS(exp):uM(exp))+" UAE (enter before "+uS(until)+")\\n")+
         (bv?"EMA 200 "+fmtP(pair,bv.ema)+" · BB upper "+fmtP(pair,bv.up)+" · middle "+fmtP(pair,bv.mid)+" · lower "+fmtP(pair,bv.lo)+"\\nConfirmation candle "+uM(bv.t)+" UAE: O "+fmtP(pair,bv.open)+" C "+fmtP(pair,bv.close)+" ("+(call?"bullish, previous close below the lower band":"bearish, previous close above the upper band")+")\\n":"")+
         (tv?tv.reasons.join(" · ")+"\\n":"")+
-        (av?"Signal candle "+uM(closeT-60000)+" UAE · ALMA fast "+fmtP(pair,av.fast)+" crossed "+(call?"above":"below")+" ALMA slow "+fmtP(pair,av.slow)+" · Choppiness "+av.chop.toFixed(1)+"\\n":
-         zv?"5/5 conditions · RSI "+zv.rsi.toFixed(1)+" · SMA "+fmtP(pair,zv.sma)+" · Supertrend "+(zv.st>0?"bullish":"bearish")+" · ZigZag "+(zv.zz>0?"up":"down")+" · backtest "+(v.win?pct(v.win):"not run")+"\\n":
+        (zv?"5/5 conditions · RSI "+zv.rsi.toFixed(1)+" · SMA "+fmtP(pair,zv.sma)+" · Supertrend "+(zv.st>0?"bullish":"bearish")+" · ZigZag "+(zv.zz>0?"up":"down")+" · backtest "+(v.win?pct(v.win):"not run")+"\\n":
         (tv||bv?"":"Confidence "+v.conf+"% · win analytics "+(v.win?pct(v.win):"-")+" · quality "+(v.d&&v.d.tier||"-")+"\\n"))+
         (bbm?"Entry reference: open of the next candle (≈ "+fmtP(pair,entry)+")":"Entry price "+fmtP(pair,entry)+(zzm?"":" · "+(v.d&&v.d.srcs||[]).slice(0,3).join(" + "))),
-        {alert:true,color:call?"00ff00":"ff0000",id:7000+(closeT/60000)%1000});
-      __post({id:pair+"|"+closeT+"|"+S.exp,pair,side,label:zzm?(call?"HIGHER":"LOWER"):side,mode:S.mkt,exp:S.exp,closeT,expiryAt:exp,until,entry,conf:v.conf,
-        info:bv?"EMA 200 "+fmtP(pair,bv.ema)+" · BB "+fmtP(pair,bv.lo)+" / "+fmtP(pair,bv.mid)+" / "+fmtP(pair,bv.up):tv?"Score "+tv.score+"/100 · "+tv.reasons.join(" · "):av?"ALMA fast "+fmtP(pair,av.fast)+" · ALMA slow "+fmtP(pair,av.slow)+" · Choppiness "+av.chop.toFixed(1):zv?"5/5 · RSI "+zv.rsi.toFixed(1)+" · SMA "+fmtP(pair,zv.sma)+" · Supertrend "+(zv.st>0?"bullish":"bearish")+" · ZigZag "+(zv.zz>0?"up":"down"):(v.d&&v.d.srcs||[]).slice(0,2).join(" + ")});
+        {alert:true,color:call?"00ff00":"ff0000",id:__nid(7000,pair+closeT,(closeT/60000)%1000)});
+      __post({id:pair+"|"+closeT+"|"+S.exp+__sfx,pair,side,label:zzm?(call?"HIGHER":"LOWER"):side,mode:S.mkt,exp:S.exp,closeT,expiryAt:exp,until,entry,conf:v.conf,
+        info:bv?"EMA 200 "+fmtP(pair,bv.ema)+" · BB "+fmtP(pair,bv.lo)+" / "+fmtP(pair,bv.mid)+" / "+fmtP(pair,bv.up):tv?"Score "+tv.score+"/100 · "+tv.reasons.join(" · "):zv?"5/5 · RSI "+zv.rsi.toFixed(1)+" · SMA "+fmtP(pair,zv.sma)+" · Supertrend "+(zv.st>0?"bullish":"bearish")+" · ZigZag "+(zv.zz>0?"up":"down"):(v.d&&v.d.srcs||[]).slice(0,2).join(" + ")});
     };
     // 2) WIN / LOSS at expiry from the real candle close
     const res0=AnalystAgent.resolve.bind(AnalystAgent);
@@ -120,12 +125,12 @@ vm.runInThisContext(`
       const open=this.paper.filter(x=>!x.res);res0(pair,cs,tf);
       for(const x of open){if(!x.res||x.res==="X")continue;if(x.res==="W")__hour.wins++;else if(x.res==="L")__hour.losses++;
         const r=this.record(x.exp),win=x.res==="W";
-        const sideTxt=x.mode==="zz"||x.mode==="al"||x.mode==="tf"?(x.side==="CALL"?"HIGHER":"LOWER"):x.side;
-        __notify((win?"✅ WIN ":x.res==="L"?"❌ LOSS ":"➖ DRAW ")+x.pair+" "+sideTxt+" · "+expLbl(x.exp)+(x.mode==="zz"?" · ZigZag strategy":x.mode==="al"?" · ALMA + Chop":x.mode==="tf"?" · Trendline + Fib":x.mode==="bb"?" · Bollinger + EMA 200":""),
+        const sideTxt=x.mode==="zz"||x.mode==="tf"?(x.side==="CALL"?"HIGHER":"LOWER"):x.side;
+        __notify((win?"✅ WIN ":x.res==="L"?"❌ LOSS ":"➖ DRAW ")+x.pair+" "+sideTxt+" · "+expLbl(x.exp)+(x.mode==="zz"?" · ZigZag strategy":x.mode==="tf"?" · Trendline + Fib":x.mode==="bb"?" · Bollinger + EMA 200":""),
           "Entry "+fmtP(x.pair,x.entry)+" at "+(x.exp<1?uS:uM)(x.closeT)+" → expiry "+fmtP(x.pair,x.exit)+" at "+(x.exp<1?uS:uM)(x.expiryAt)+" UAE\\n"+
           "Live record "+expLbl(x.exp)+": "+(r.n?r.w+"/"+r.n+" wins ("+Math.round(100*r.w/r.n)+"%)":"-"),
-          {alert:false,id:8000+(x.closeT/60000)%1000});
-        __post({id:x.pair+"|"+x.closeT+"|"+x.exp,res:x.res,exit:x.exit});
+          {alert:false,id:__nid(8000,x.pair+x.closeT,(x.closeT/60000)%1000)});
+        __post({id:x.pair+"|"+x.closeT+"|"+x.exp+__sfx,res:x.res,exit:x.exit});
         __post2("api/results",{trades:[__rec(x)]});}
     };
     // 3a) ZigZag mode: say clearly (once a day) when the daily limit stops the alerts
@@ -136,7 +141,7 @@ vm.runInThisContext(`
       __lastCycle=Date.now();return r;};}
     // 3b) count every newly analysed candle for the hourly status
     const pp0=processPair,lastT={};globalThis.processPair=async function(p){const r=await pp0(p);__lastCycle=Date.now();const s=state[p];if(s&&s.t&&s.t!==lastT[p]){lastT[p]=s.t;__hour.candles++;}return r;};
-    globalThis.__heart=function(){const zz=S.mkt==="zz",today=zz?zzTrades(zzToday()).length:S.mkt==="al"?alTrades(zzToday()).length:S.mkt==="tf"?tfTrades(zzToday()).length:S.mkt==="bb"?bbTrades(zzToday()).length:AnalystAgent.paper.filter(q=>q.mode===S.mkt&&new Date(q.closeT+4*3600e3).toISOString().slice(0,10)===new Date(Date.now()+4*3600e3).toISOString().slice(0,10)).length;
+    globalThis.__heart=function(){const zz=S.mkt==="zz",today=zz?zzTrades(zzToday()).length:S.mkt==="tf"?tfTrades(zzToday()).length:S.mkt==="bb"?bbTrades(zzToday()).length:AnalystAgent.paper.filter(q=>q.mode===S.mkt&&new Date(q.closeT+4*3600e3).toISOString().slice(0,10)===new Date(Date.now()+4*3600e3).toISOString().slice(0,10)).length;
       return {at:Date.now(),last:__lastCycle||null,notify:S.notify!==false,mkt:S.mkt,exp:S.exp,pairs:S.pairs.length,today,maxDay:zz?S.zz.maxDay:null,limit:zz&&today>=S.zz.maxDay,dev:zz?S.zz.dev:null,sma:zz?(S.zz.sma||14):null,cool:zz?S.zz.cool:null};};
     globalThis.__status=function(){
       let strat=0,pats=0,ai=0;const tops=[];
@@ -144,16 +149,17 @@ vm.runInThisContext(`
         const sp=(v.rules||[]).filter(r=>r.pass&&!AnalystAgent.suspended(p,S.exp,r.name,r.wr)).length,pp=(v.pats||[]).filter(q=>q.pass&&!AnalystAgent.suspended(p,S.exp,q.name,q.wr)).length;
         strat+=sp;pats+=pp;if(v.edge)ai++;if(sp||pp||v.edge)tops.push(p+": "+(sp+pp+(v.edge?1:0)));}
       const fp=PatternAgent.res&&PatternAgent.res.k===KC[S.exp]?PatternAgent.res.rules.length:null,r=AnalystAgent.record(S.exp);
-      return {mkt:MKTS[S.mkt].name+(S.mkt==="zz"?" (ZigZag "+S.zz.dev+"%)":""),zz:S.mkt==="zz"||S.mkt==="al"||S.mkt==="tf"||S.mkt==="bb",exp:S.exp,pairs:S.pairs.length,strat,pats,ai,fp,tops,rec:r,closed:marketClosed()};
+      return {mkt:MKTS[S.mkt].name+(S.mkt==="zz"?" (ZigZag "+S.zz.dev+"%)":""),zz:S.mkt==="zz"||S.mkt==="tf"||S.mkt==="bb",exp:S.exp,pairs:S.pairs.length,strat,pats,ai,fp,tops,rec:r,closed:marketClosed()};
     };
     // graded signals -> server (kept across restarts for the live results analysis)
-    globalThis.__rec=x=>({id:x.pair+"|"+x.closeT+"|"+x.exp,mode:x.mode||"fx",pair:x.pair,side:x.side,exp:x.exp,closeT:x.closeT,res:x.res,dev:x.cfg?x.cfg.dev:null,cool:x.cfg?x.cfg.cool:null,frozen:x.cfg?!!x.cfg.frozen:false});
+    globalThis.__rec=x=>({id:x.pair+"|"+x.closeT+"|"+x.exp+__sfx,mode:x.mode||"fx",pair:x.pair,side:x.side,exp:x.exp,closeT:x.closeT,res:x.res,dev:x.cfg?x.cfg.dev:null,cool:x.cfg?x.cfg.cool:null,frozen:x.cfg?!!x.cfg.frozen:false});
     // 3) agent log to the Termux screen
     const alog0=alog;globalThis.alog=function(a,m){alog0(a,m);__log(a+": "+m);};
     // 4) follow the app's settings (market, pairs, expiry, payout, filters)
     globalThis.__applySettings=function(v){
       if(!v||typeof v!=="object")return false;let ch=false;
-      if((v.mkt==="fx"||v.mkt==="otc"||v.mkt==="zz"||v.mkt==="al"||v.mkt==="tf"||v.mkt==="bb")&&v.mkt!==S.mkt){S.mkt=v.mkt;S.pairs=[];ch=true;}
+      if(__MODE){const mo=v.modes&&v.modes[__MODE]||{};v=Object.assign({},v,{mkt:__MODE,pairs:mo.pairs,exp:mo.exp});}   // All 3 mode: this watcher's own strategy, pairs and expiry
+      if((v.mkt==="fx"||v.mkt==="otc"||v.mkt==="zz"||v.mkt==="tf"||v.mkt==="bb")&&v.mkt!==S.mkt){S.mkt=v.mkt;S.pairs=[];ch=true;}
       if(v.zz&&typeof v.zz.auto==="boolean"&&v.zz.auto!==(S.zz.auto!==false)){S.zz.auto=v.zz.auto;ch=true;__log("ZigZag Auto mode turned "+(v.zz.auto?"ON":"OFF")+" from the app");}
       const auto=zzAutoOn()||(v.mkt==="zz"&&S.zz.auto!==false);   // Auto mode: pairs and patterns are chosen here, not taken from settings
       if(!auto&&v.zz&&typeof v.zz==="object"&&v.zz.freeze&&typeof v.zz.freeze==="object"&&JSON.stringify(v.zz.freeze)!==JSON.stringify(S.zz.freeze||{})){S.zz.freeze=v.zz.freeze;ch=true;__log("frozen ZigZag pattern(s) updated: "+(Object.keys(v.zz.freeze).join(", ")||"none"));}
@@ -185,7 +191,7 @@ async function syncSettings(first) {
   log("starting background analysis...");
   await syncSettings(true);
   vm.runInThisContext("S.auto=true;getWorker();refreshNow();");
-  notify("Premamulu Live is watching", "Background analysis is running. You will get a notification for every approved signal and its WIN/LOSS result.", { id: 99 });
+  notify(MODE ? "Premamulu Live is watching · " + MODE_NAME + " (All 3 mode)" : "Premamulu Live is watching", "Background analysis is running. You will get a notification for every approved signal and its WIN/LOSS result.", { id: 99 });
   setInterval(async () => {
     if (await syncSettings(false)) vm.runInThisContext("refreshNow();");
     // Auto mode: "Check again now" in the app
@@ -195,7 +201,7 @@ async function syncSettings(first) {
   // Auto mode: publish the current choice right away so the app shows it
   setTimeout(() => { try { vm.runInThisContext("if(ZZA.res)zzAutoSave();"); } catch (e) {} }, 4000);
   // heartbeat: lets the app show that background alerts are alive, what they watch and today's count
-  const beat = () => { try { g.__post2("api/heartbeat", vm.runInThisContext("__heart()")); } catch (e) {} };
+  const beat = () => { try { g.__post2("api/heartbeat", Object.assign(vm.runInThisContext("__heart()"), { w: MODE })); } catch (e) {} };
   setTimeout(beat, 5000); setInterval(beat, 30000);
   // send the results already graded before this start, so the analysis has the full history
   setTimeout(() => { try { const all = vm.runInThisContext("AnalystAgent.paper.filter(x=>x.res==='W'||x.res==='L'||x.res==='D').map(__rec)");
@@ -206,7 +212,7 @@ async function syncSettings(first) {
       const st = vm.runInThisContext("__status()"); let conn = "?";
       try { conn = (await (await realFetch(BASE + "api/status")).json()).status; } catch (e) { conn = "server not answering"; }
       const h = g.__hour, res = h.wins + h.losses ? `${h.wins} win / ${h.losses} loss` : "no results";
-      const why = st.closed ? "market closed (weekend)" : h.signals ? "" : st.zz ? (st.mkt === "Trendline + Fib" ? "no setup reached the minimum score with candle confirmation (or a risk limit applied)" : st.mkt === "ALMA + Chop" ? "no fresh ALMA 9/10 crossover with Choppiness below 38.2" : st.mkt === "Bollinger + EMA 200" ? "no close back inside the Bollinger Bands on the EMA 200 side (or a cooldown applied)" : "no candle met all 5 ZigZag-strategy conditions (or a cooldown/daily limit applied)") : (st.strat + st.pats + st.ai + (st.fp || 0)) ? "proven sources exist, but no setup passed every check" : "nothing beats break-even right now, so it is staying out";
+      const why = st.closed ? "market closed (weekend)" : h.signals ? "" : st.zz ? (st.mkt === "Trendline + Fib" ? "no setup reached the minimum score with candle confirmation (or a risk limit applied)" : st.mkt === "Bollinger + EMA 200" ? "no close back inside the Bollinger Bands on the EMA 200 side (or a cooldown applied)" : "no candle met all 5 ZigZag-strategy conditions (or a cooldown/daily limit applied)") : (st.strat + st.pats + st.ai + (st.fp || 0)) ? "proven sources exist, but no setup passed every check" : "nothing beats break-even right now, so it is staying out";
       notify(`📊 Premamulu hourly status · ${h.signals} signal${h.signals === 1 ? "" : "s"}`,
         `${st.mkt} · ${st.pairs} pairs · ${st.exp} min · last hour: ${h.candles} candles checked, ${h.signals} signals, ${res}\n` +
         `Proven now: ${st.strat} strategies, ${st.pats} candle patterns, AI on ${st.ai} pair(s), fingerprint ${st.fp == null ? "scanning" : st.fp + " pattern(s)"}${st.tops.length ? " (" + st.tops.join(", ") + ")" : ""}\n` +

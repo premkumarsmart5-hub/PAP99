@@ -168,6 +168,16 @@ The **⭐ All 3 strategies** button runs **ZigZag**, **Trendline + Fib** and **B
 
 **Records:** the All 3 records are kept separately from each strategy's own mode.
 
+**Is it checking on time?** Each strategy shows **✓ up to date** when every pair's newest closed candle has been analysed:
+* Trendline + Fib: every 5 seconds;
+* ZigZag and Bollinger: every minute, a few seconds after the close.
+
+If it shows **⚠ … behind**, the phone or the connection is slow.
+
+The server fetches each pair and candle size from IQ Option **once per candle** and shares it with every strategy and watcher. The watcher line shows the number of requests per minute.
+
+**Screen off:** Chrome pauses this page in the background, but the three background watchers keep checking and keep sending notifications.
+
 ## Bollinger + EMA 200 strategy mode (5-minute expiry)
 The **Bollinger + EMA 200** button switches the app and the background watcher to this strategy. It uses **closed 1-minute candles** with a **5-minute expiry**, on each pair separately. It gives **signals only**: no auto-trading, no martingale and no stake management.
 

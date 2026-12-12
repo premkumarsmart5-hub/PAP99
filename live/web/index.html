@@ -1624,7 +1624,7 @@ function comboInfo(){
     entry:q.entry,entryNext:!!(q.bb&&q.bb.entryNext),exit:q.exit,res:q.res||null,win:winOf(q.pair),live:recOf(q.pair),
     why:q.cfg&&q.cfg.reasons?q.cfg.reasons.slice(0,3).join(" · "):q.bb&&q.bb.ema!=null?`EMA 200 ${fpx(q.pair,q.bb.ema)} · BB ${fpx(q.pair,q.bb.lo)} / ${fpx(q.pair,q.bb.up)}`:q.cfg&&q.cfg.dev!=null?`ZigZag ${q.cfg.dev}% · 5/5 conditions`:""}));
   const today=tr.filter(q=>zzDay(q.closeT)===zzToday());
-  return {mode,name:MKTS[mode].name,exp:S.exp,expLbl:expLbl(S.exp),candle:tfm()<1?Math.round(tfm()*60)+"-second":tfm()+"-minute",pairs:S.pairs.slice(),auto:mode==="zz"&&zzAutoOn(),
+  return {mode,name:MKTS[mode].name,tf:TF(),exp:S.exp,expLbl:expLbl(S.exp),candle:tfm()<1?Math.round(tfm()*60)+"-second":tfm()+"-minute",pairs:S.pairs.slice(),auto:mode==="zz"&&zzAutoOn(),
     sts,trades,rec:recOf(),today:{n:today.length,w:today.filter(q=>q.res==="W").length,l:today.filter(q=>q.res==="L").length},now};
 }
 if(typeof window!=="undefined")window.__comboInfo=comboInfo;
@@ -1652,10 +1652,15 @@ function renderCombo(){
   const doneH=done.map(q=>`<div class="bg"><span class="r" style="color:${q.res==="W"?"#6fdc8c":q.res==="L"?"#ff8a8a":"#cbd5e1"}">${q.res==="W"?"WIN":q.res==="L"?"LOSS":q.res==="D"?"DRAW":"not graded"}</span>${badge(q.mode)} ${dirH(q)} <b>${esc(q.pair)}</b> · ${esc(q.expLbl)} · ${tm(q,q.closeT)} → ${tm(q,q.expiryAt)} · ${fpx(q.pair,q.entry)}${q.exit!=null?" → "+fpx(q.pair,q.exit):""}</div>`).join("");
   const stH=CMB_MODES.map(([m,nm])=>{const I=info[m];
     if(!I)return `<div class="bg">${badge(m)} starting...</div>`;
-    const last=Math.max(0,...I.sts.map(x=>x.at)),age=last?Math.round((now-last)/1000):null,errs=I.sts.filter(x=>x.err),ld=I.sts.filter(x=>!x.at).length;
+    const errs=I.sts.filter(x=>x.err),ld=I.sts.filter(x=>!x.t).length,closes=I.sts.filter(x=>x.t).map(x=>x.t+I.tf);
+    // up to date = every pair's newest CLOSED candle has been analysed (a new candle closes every I.tf ms)
+    const oldest=closes.length?Math.min(...closes):0,newest=closes.length?Math.max(...closes):0,since=oldest?Math.round((now-oldest)/1000):null,limit=Math.round(I.tf/1000)+(I.tf<60000?10:20);
+    const fresh=ld?`loading ${I.pairs.length-ld}/${I.pairs.length} pairs...`:since==null?"waiting":since<=limit
+      ?`<span class="ok">✓ up to date</span> · every ${Math.round(I.tf/1000)}s candle checked at its close · last ${uS(newest)}`
+      :`<span class="bad">⚠ ${since}s behind (should be under ${limit}s) · the phone or connection is slow</span>`;
     const hb=HEARTS&&HEARTS[m],bgOn=hb&&now-hb.at<150000;
     return `<div class="bg">${badge(m)} <b>${esc(I.candle)} candles · expiry ${esc(I.expLbl)}</b> · ${I.pairs.map(esc).join(", ")||"no pairs"}${I.auto?" (Auto picks)":""}
-      <br><small>${ld?`loading ${I.pairs.length-ld}/${I.pairs.length} pairs...`:age!=null?`checked ${age}s ago`:"waiting"}${errs.length?` · <span class="bad">${esc(errs[0].pair)}: ${esc(errs[0].err)}</span>`:""}
+      <br><small>${fresh}${errs.length?` · <span class="bad">${esc(errs[0].pair)}: ${esc(errs[0].err)}</span>`:""}
       · today ${I.today.n} signal(s), ${I.today.w} win / ${I.today.l} loss · live record ${I.rec.n?`${I.rec.w}/${I.rec.n} (${(I.rec.w/I.rec.n*100).toFixed(0)}%)`:"-"}${I.rec.n&&I.rec.w/I.rec.n<be&&I.rec.n>=20?' <span class="bad">below break-even</span>':""}
       · background alerts ${bgOn?'<span class="ok">ON</span>':"not running"}</small>
       <button class="mini" data-cmbopen="${m}" style="background:#27324a;margin-top:4px">Open ${esc(nm)} (settings, pairs, backtest)</button></div>`;}).join("");
@@ -1816,6 +1821,10 @@ async function loadBg(){try{const j=await (await fetch("api/signals",{cache:"no-
 function drawNotif(){const b=$("notifBtn");if(!b)return;b.className=S.notify?"on":"off";
   b.textContent=S.notify?"🔔 Notifications ON · tap to turn off":"🔕 Notifications OFF · tap to turn on (signals still show here)";}
 function renderHeart(st){const el=$("bghead");if(!el)return;const h=st&&st.heartbeat,age=h?Math.round((Date.now()-h.at)/1000):null;
+  if(S.mkt==="combo"&&st){const hs=st.heartbeats||{},now=Date.now(),parts=CMB_MODES.map(([m,nm])=>{const x=hs[m];const ok=x&&now-x.at<150000;
+      return `${esc(nm)} ${ok?`<span style="color:#6fdc8c">✓</span> (last check ${uS(x.last||x.at)}, today ${x.today})`:'<span style="color:#fcd38d">not reporting yet</span>'}`;});
+    const off=CMB_MODES.some(([m])=>hs[m]&&hs[m].notify===false);
+    el.innerHTML=`<b>Background watchers (All 3):</b> ${parts.join(" · ")} · notifications ${off?'<b style="color:#fcd38d">OFF: tap the Notifications button above to turn them on</b>':"ON"}${st.iq_requests_per_min!=null?` · IQ Option requests ${st.iq_requests_per_min}/min`:""}`;return;}
   el.innerHTML=!st.watcher?'<span style="color:#fcd38d">Background watcher is NOT running: no notifications. Restart the server in Termux (needs: pkg install nodejs termux-api).</span>'
     :!h||age>150?'<span style="color:#fcd38d">Background watcher started but not reporting yet'+(age?` (last report ${age}s ago)`:"")+'.</span>'
     :`<span style="color:#6fdc8c">Background watcher OK</span> · notifications ${h.notify===false?'<b style="color:#fcd38d">OFF</b>':"ON"} · ${esc(MKTS[h.mkt]?MKTS[h.mkt].name:h.mkt)} · ${h.pairs} pair(s) · ${h.exp} min · last check ${uS(h.last||h.at)} · today ${h.today} signal(s)${h.limit?` · <b style="color:#fcd38d">daily limit ${h.maxDay} reached</b>`:""}${h.mkt!==S.mkt||h.exp!==S.exp?' · <b style="color:#fcd38d">different settings from this screen, syncing...</b>':""}`;}

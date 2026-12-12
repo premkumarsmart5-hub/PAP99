@@ -266,6 +266,11 @@ class DemoClient:
     def __init__(self):
         self.series = {}
 
+    def _t0(self, sec):
+        if sec >= 60:
+            return self.T0
+        return self.__dict__.setdefault("t0s", {}).setdefault(sec, int(time.time() // 86400 * 86400) - 3 * 86400)
+
     def _upto(self, aid, idx, sec=CANDLE_SECONDS):
         s = self.series.setdefault((aid, sec), [])
         p = s[-1][1] if s else 1.0 + aid / 100
@@ -278,36 +283,66 @@ class DemoClient:
         return s
 
     def get_candles(self, active_id, count, to_ts, sec=CANDLE_SECONDS):
-        end = (int(to_ts) - self.T0) // sec
+        if os.environ.get("DEMO_LATENCY_MS"):   # testing only: behave like a slow phone connection
+            time.sleep(int(os.environ["DEMO_LATENCY_MS"]) / 1000)
+        t0 = self._t0(sec)
+        end = (int(to_ts) - t0) // sec
         s = self._upto(active_id, end, sec)
         out = []
         for i in range(max(0, end - int(count) + 1), end + 1):
             o, c, hi, lo = s[i]
-            t = self.T0 + i * sec
+            t = t0 + i * sec
             out.append({"from": t, "to": t + sec, "open": o, "close": c, "max": hi, "min": lo,
                         "volume": 50 + (i * 7919) % 200})
         return out
 
 
 class Store:
-    """Keeps up to 6000 candles per pair so refreshes only download the newest few."""
+    """Keeps up to 25000 candles per pair and candle size, so refreshes only download the newest few.
+    The app, its All 3 strategy copies and the background watchers often ask for the same pair at the same
+    candle close: once a candle has closed and been fetched, everyone gets it from this cache, so only ONE
+    request per pair and candle size goes to IQ Option (they are answered one at a time)."""
 
     def __init__(self, client):
         self.client = client
         self.data = {}
+        self.fetched = {}   # (symbol, sec) -> IQ Option clock time of the last fetch
+        self.locks = {}
         self.lock = threading.Lock()
+        self.calls = []     # times of requests sent to IQ Option (for /api/status)
+
+    def _get(self, aid, count, to_ts, sec):
+        self.calls.append(time.time())
+        return self.client.get_candles(aid, count, to_ts, sec)
+
+    def rate(self):
+        """Requests sent to IQ Option in the last minute."""
+        cut = time.time() - 60
+        with self.lock:
+            self.calls = [t for t in self.calls if t > cut]
+            return len(self.calls)
 
     def candles(self, symbol, size, sec=CANDLE_SECONDS):
         aid = ASSETS[symbol]
-        now = time.time()
+        key = (symbol, sec)
         with self.lock:
-            have = self.data.setdefault((symbol, sec), {})
-            fresh = self.client.get_candles(aid, 100 if len(have) >= size else 1000, now, sec)
-            for c in fresh:
-                have[int(c["from"])] = c
+            klock = self.locks.setdefault(key, threading.Lock())
+        with klock:   # one pair/size at a time; other pairs are not held up
+            have = self.data.setdefault(key, {})
+            snow = self.client.server_now()
+            closed_end = int((snow - 0.5) // sec) * sec   # end of the newest closed candle
+            # fetch only when the cache does not yet hold the newest closed candle in its final form
+            if not (len(have) >= size and self.fetched.get(key, 0) - 0.5 >= closed_end):
+                newest = max(have) if have else 0
+                behind = int((closed_end - newest) // sec) + 5 if newest else 1000
+                at = snow
+                fresh = self._get(aid, 1000 if len(have) < size else max(100, min(1000, behind)), time.time(), sec)
+                for c in fresh:
+                    have[int(c["from"])] = c
+                self.fetched[key] = at
             while len(have) < size:
-                oldest = min(have) if have else int(now)
-                chunk = self.client.get_candles(aid, 1000, oldest - 1, sec)
+                oldest = min(have) if have else int(time.time())
+                chunk = self._get(aid, 1000, oldest - 1, sec)
                 added = 0
                 for c in chunk:
                     if int(c["from"]) not in have:
@@ -315,10 +350,11 @@ class Store:
                         added += 1
                 if not added:
                     break
-            for k in sorted(have)[:-25000]:
+            ks = sorted(have)
+            for k in ks[:-25000]:
                 del have[k]
-            closed_until = self.client.server_now() - 0.5   # half a second to settle
-            keys = [k for k in sorted(have) if k + sec <= closed_until][-size:]
+            closed_until = snow - 0.5   # half a second to settle
+            keys = [k for k in ks[-25000:] if k + sec <= closed_until][-size:]
             rows = []
             for k in reversed(keys):  # newest first, like Twelve Data
                 c = have[k]
@@ -537,7 +573,8 @@ def make_handler(store):
                 return self._json({"status": getattr(store.client, "status", "?"), "pairs": list(ASSETS),
                                    "watcher": alive.get(w, False) if w else any(alive.values()),
                                    "clock_offset": round(time.time() - store.client.server_now(), 1),
-                                   "heartbeat": hb or None, "heartbeats": {k or "main": h for k, h in HEARTS.items()}})
+                                   "heartbeat": hb or None, "heartbeats": {k or "main": h for k, h in HEARTS.items()},
+                                   "iq_requests_per_min": store.rate()})
             if u.path == "/api/signals":
                 return self._json({"status": "ok", "signals": SIGNALS[-50:]})
             if u.path == "/api/results":

@@ -718,11 +718,14 @@ def sync_watchers():
     port, node = WATCH["port"], shutil.which("node")
     if not port or not node:
         return
-    want = list(COMBO) if load_settings().get("mkt") == "combo" else [""]
+    mkt = load_settings().get("mkt") or "fx"
+    want = list(COMBO) if mkt == "combo" else [""]
     with WATCH["lock"]:
         procs = WATCH["procs"]
         for k in list(procs):
-            if k not in want or procs[k].poll() is not None:
+            # a strategy that is no longer selected stops at once (the single watcher restarts on a mode change,
+            # so the strategy you left never sends another signal)
+            if k not in want or procs[k].poll() is not None or (k == "" and WATCH.get("mkt") != mkt):
                 p = procs.pop(k)
                 if p.poll() is None:
                     p.terminate()
@@ -730,7 +733,10 @@ def sync_watchers():
         for k in want:
             if k not in procs:
                 procs[k] = subprocess.Popen([node, os.path.join(HERE, "watcher.js"), "--port", str(port)] + (["--mode", k] if k else []), cwd=HERE)
-                if k:
+                if not k:
+                    WATCH["mkt"] = mkt
+                    log("Background watcher now follows: " + {"fx": "Forex & commodities", "otc": "OTC", "zz": "ZigZag", "tf": "Trendline + Fib", "bb": "Bollinger + EMA 200"}.get(mkt, mkt) + " only.")
+                else:
                     log("All 3 mode: background watcher for " + {"zz": "ZigZag", "tf": "Trendline + Fib", "bb": "Bollinger + EMA 200"}[k] + " started.")
 
 

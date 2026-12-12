@@ -168,6 +168,11 @@ The **⭐ All 3 strategies** button runs **ZigZag**, **Trendline + Fib** and **B
 
 **Records:** the All 3 records are kept separately from each strategy's own mode.
 
+**Only what you select is on:**
+* **All 3 selected:** you get signals from those three only.
+* **One strategy selected** (for example ZigZag): you get that one only, and the other two are off at once. The background watcher restarts for the new choice. The "is watching · …" notification says what is now active.
+* The **Signals sent as notifications** list shows only the selected strategy, or the three in All 3.
+
 **Is it checking on time?** Each strategy shows **✓ up to date** when every pair's newest closed candle has been analysed:
 * Trendline + Fib: every 5 seconds;
 * ZigZag and Bollinger: every minute, a few seconds after the close.

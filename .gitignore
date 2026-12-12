@@ -2,6 +2,6 @@ live/config.env
 __pycache__/
 live/settings.json
 live/watch_state.json
+live/watch_state_*.json
 live/results.json
 live/auto.json
-live/tests/alma_chop_ref.json

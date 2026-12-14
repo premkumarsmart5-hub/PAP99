@@ -131,6 +131,8 @@ summary{cursor:pointer;font-weight:700;padding:8px 0}
 
 <div id="main" style="display:none">
   <div id="mkt"><button data-m="fx">Forex &amp; commodities</button><button data-m="otc">OTC</button><button data-m="zz">ZigZag strategy</button><button data-m="tf">Trendline + Fib</button><button data-m="bb">Bollinger + EMA 200</button><button data-m="rs" style="grid-column:1/-1">RSI + Bollinger snap-back</button><button data-m="combo" style="grid-column:1/-1">⭐ All 3 strategies (ZigZag + Trendline + Bollinger)</button></div>
+  <button id="bnBtn" style="margin:6px 0 2px;background:#b45309">🏆 Best strategy right now</button>
+  <div id="bnpanel"></div>
   <div id="seg"></div>
   <button id="notifBtn" style="margin:6px 0 2px"></button>
   <div id="banner"></div>
@@ -804,7 +806,7 @@ function zzBacktest(series,P,R){
   const days=Math.max(1,(t1-t0)/86400000);
   return {be,all,is,oos,proven:oos.wins+oos.losses>=40&&oos.low>be,perDay:kept.length/days,days,
     byPair:Object.fromEntries(Object.entries(byPair).map(([k,v])=>[k,sum(v)])),bySess:Object.fromEntries(ZZ_SESS.map(q=>[q[0],sum(bySess[q[0]]||[])])),
-    oosByPair:Object.fromEntries(Object.entries(byPair).map(([k,v])=>[k,sum(v.filter(x=>x.t>cut))])),noSwing};
+    oosByPair:Object.fromEntries(Object.entries(byPair).map(([k,v])=>[k,sum(v.filter(x=>x.t>cut))])),noSwing,trades};
 }
 
 
@@ -1042,6 +1044,42 @@ function rsBacktest(series,R){
 }
 
 /* =====================================================================
+   BEST STRATEGY RIGHT NOW (button, not a mode). Every strategy is backtested with its own fixed rules and the user's
+   own settings on every pair; nothing about the strategies is changed. Each past signal is then compared with NOW:
+     - same time of day: the signal came within 1 hour of the current UAE time of day (on earlier days);
+     - same candle setup: the pair's 1-minute candles before the signal looked like they look now. The candle setup is
+       two plain measurements of the last closed 1-minute candles, each split at that pair's own median:
+         trend  = efficiency of the last 30 closes, |net move| / sum of |moves| (high = trending, low = ranging);
+         volatility = average true range of the last 14 candles relative to price (high / low).
+   Ranking = the average of the two win rates, each pulled toward 50% by 10 wins + 10 losses so that a lucky 3/3 does
+   not come first. A past win rate is what the history shows, not a promise.
+   ===================================================================== */
+const BN={look:30,atr:14,win:60,prior:10};
+function bnRegime(cs){   // cs = closed 1-minute candles of one pair
+  const n=cs.length,er=new Array(n).fill(NaN),vol=new Array(n).fill(NaN);
+  for(let i=BN.look;i<n;i++){let s=0;for(let k=i-BN.look+1;k<=i;k++)s+=Math.abs(cs[k].c-cs[k-1].c);er[i]=s>0?Math.abs(cs[i].c-cs[i-BN.look].c)/s:0;}
+  for(let i=BN.atr;i<n;i++){let s=0;for(let k=i-BN.atr+1;k<=i;k++)s+=Math.max(cs[k].h,cs[k-1].c)-Math.min(cs[k].l,cs[k-1].c);vol[i]=s/BN.atr/cs[i].c;}
+  const med=a=>{const v=a.filter(Number.isFinite).sort((x,y)=>x-y);return v.length?v[v.length>>1]:NaN;},mE=med(er),mV=med(vol);
+  const lab=i=>i>=0&&i<n&&Number.isFinite(er[i])&&Number.isFinite(vol[i])?(er[i]>mE?"trending":"ranging")+" · "+(vol[i]>mV?"high volatility":"low volatility"):null;
+  return {t:cs.map(x=>x.t),n,er,vol,mE,mV,lab};}
+function bnLabelAt(R,T){   // setup of the last 1-minute candle that had closed by time T
+  let lo=0,hi=R.n-1,j=-1;while(lo<=hi){const m=(lo+hi)>>1;if(R.t[m]+60000<=T){j=m;lo=m+1;}else hi=m-1;}return R.lab(j);}
+const bnMod=t=>{const d=new Date(t+4*3600e3);return d.getUTCHours()*60+d.getUTCMinutes();};   // UAE minute of the day
+function bnSameTime(a,b){const d=Math.abs(bnMod(a)-bnMod(b));return Math.min(d,1440-d)<=BN.win;}
+function bnRate(trades){let w=0,l=0;for(const x of trades){if(x.res==="W")w++;else if(x.res==="L")l++;}
+  return {w,l,n:w+l,pct:w+l?w/(w+l):null,adj:(w+BN.prior)/(w+l+2*BN.prior)};}
+/* cands=[{mode,name,pair,exp,trades:[{at: signal time, res}]}], regimes={pair: bnRegime}, now (ms), payout (0.85) */
+function bnRank(cands,regimes,now,payout){
+  const be=1/(1+payout);
+  return cands.map(c=>{const R=regimes[c.pair],cur=R?R.lab(R.n-1):null;
+    const tr=c.trades.map(x=>({at:x.at,res:x.res,tm:bnSameTime(x.at,now),cd:!!cur&&bnLabelAt(R,x.at)===cur}));
+    const time=bnRate(tr.filter(x=>x.tm)),cond=bnRate(tr.filter(x=>x.cd)),both=bnRate(tr.filter(x=>x.tm||x.cd)),all=bnRate(tr);
+    const score=(time.adj+cond.adj)/2;
+    return Object.assign({},c,{trades:undefined,cur,time,cond,both,all,score,be,above:score>be,proven:both.n>=30&&wilsonLow(both.w,both.n,1.64)>be});})
+    .sort((a,b)=>b.score-a.score||b.both.n-a.both.n);
+}
+
+/* =====================================================================
    TRENDLINE + FIBONACCI + SUPPORT/RESISTANCE PRICE-ACTION STRATEGY (mode "tf", HIGHER / LOWER, 30-second expiry
    by default on 5-second candles). Written from the strategy brief: the reference video could not be watched, so
    every rule the brief does not fix exactly is a documented, configurable ASSUMPTION (TF_DEF below).
@@ -1186,7 +1224,7 @@ function tfBacktest(series,P,R){
   const pays=[...new Set([R.payout*100,70,75,80,85,90,95].map(Math.round))].sort((a,b)=>a-b);
   return {be,all:sum(trades),is:sum(trades.filter(x=>x.t<=cut)),oos,proven:oos.wins+oos.losses>=40&&oos.low>be,skipped,
     days:Math.max(1/24,(t1-t0)/86400000),byPair:grp(x=>x.pair),byCond:grp(x=>x.cond),bySide:grp(x=>x.side==="CALL"?"HIGHER":"LOWER"),byScore:grp(x=>x.score+"/100"),
-    byPayout:pays.map(p=>Object.assign({payout:p},sum(trades,p/100))),trades:trades.slice(-300)};
+    byPayout:pays.map(p=>Object.assign({payout:p},sum(trades,p/100))),trades:trades.slice(-300),tradesAll:trades};
 }
 
 /* ---------- live analysis of the last closed candle ---------- */
@@ -2742,6 +2780,75 @@ $("rspanel").onchange=e=>{const t=e.target;if(t.dataset.rspair){RSS.pair=t.value
 $("rspanel").onclick=e=>{if(e.target.closest("[data-rsbt]"))rsRunBacktest();
   const c=e.target.closest("[data-rscsv]");if(c){if(c.dataset.rscsv==="bt"&&RSS.bt)rsCsv(RSS.bt.B.trades,"rsi_bb_snapback_backtest.csv");else rsCsv(rsLiveRows(),"rsi_bb_snapback_live.csv");}
   if(e.target.closest("[data-rsliveall]")){RSS.showAll=!RSS.showAll;renderRS();}if(e.target.closest("[data-rsbtall]")){RSS.btAll=!RSS.btAll;renderRS();}};
+/* ---- "Best strategy right now": backtests ZigZag (2 and 3 min), Trendline + Fib, Bollinger + EMA 200 and RSI + BB
+   snap-back on every pair, then ranks strategy + pair by the win rate at this time of day and in candle setups like
+   now (bnRank). It changes nothing until you tap "Switch to this". ---- */
+const BNS={busy:false,msg:"",res:null,open:false,all:false,err:""};
+const fxClosedNow=()=>{const d=new Date(),day=d.getUTCDay(),h=d.getUTCHours();return (day===5&&h>=22)||day===6||(day===0&&h<22);};
+const bnExpOf=m=>+(m===S.mkt?S.exp:S["exp_"+m])||0;
+async function bnRun(){
+  if(BNS.busy)return;BNS.busy=true;BNS.open=true;BNS.res=null;BNS.err="";BNS.all=false;renderBN();
+  try{const fxOpen=!fxClosedNow(),pairs=OTCP.concat(fxOpen?FXP:[]),po=S.payout/100,cands=[],reg={},miss=[];
+    const tfSec=+S.tf.tfSec||5;let tfExp=bnExpOf("tf");if(!(tfExp>0)||Math.round(tfExp*60)%tfSec)tfExp=0.5;const tfExpSec=Math.round(tfExp*60);
+    for(const p of pairs){
+      BNS.msg=`Downloading ${p} 1-minute candles (${pairs.indexOf(p)+1} of ${pairs.length})...`;renderBN();
+      let c1=null;const h=hist[p+"|1"];
+      if(h&&h.length>=HIST/2)c1=closedOf(h,60000);else{try{c1=closedOf(await tfFetch(p,60,HIST),60000);}catch(e){}}
+      if(!c1||c1.length<400||Date.now()-c1[c1.length-1].t>20*60000){miss.push(p);continue;}   // no fresh candles: market closed or no data
+      reg[p]=bnRegime(c1);BNS.msg=`Testing ${p}...`;renderBN();await sleep(0);
+      const fm=p.endsWith("-OTC")?"otc":"fx",F=S.zz.freeze&&S.zz.freeze[fm],dev=F?F.dev:S.zz.dev,coolMin=F?F.cool:S.zz.cool;
+      for(const k of [2,3]){const B=zzBacktest({[p]:c1},{dev,sma:14},{k,payout:po,coolMin,maxDay:1e9,tfMin:1});
+        cands.push({mode:"zz",name:"ZigZag strategy",pair:p,exp:k,note:`ZigZag ${dev}%`,trades:(B.trades||[]).map(x=>({at:x.t+60000,res:x.res}))});}
+      await sleep(0);
+      cands.push({mode:"bb",name:"Bollinger + EMA 200",pair:p,exp:5,trades:bbBacktest({[p]:c1},{payout:po,cool:+S.bb.cool}).trades.map(x=>({at:x.signalAt,res:x.res}))});
+      cands.push({mode:"rs",name:"RSI + BB snap-back",pair:p,exp:5,trades:rsBacktest({[p]:c1},{payout:po,cool:+S.rs.cool}).trades.map(x=>({at:x.signalAt,res:x.res}))});
+      BNS.msg=`Downloading ${p} ${tfSec}-second candles for Trendline + Fib...`;renderBN();
+      try{const c5=closedOf(await tfFetch(p,tfSec,8000),tfSec*1000);
+        if(c5.length>=200){const B=tfBacktest({[p]:c5},tfP(),{tfSec,expSec:tfExpSec,delaySec:+S.tf.delaySec,payout:po});
+          cands.push({mode:"tf",name:"Trendline + Fib",pair:p,exp:tfExp,trades:(B.tradesAll||[]).map(x=>({at:x.t+tfSec*1000,res:x.res}))});}}catch(e){}
+      await sleep(0);}
+    const now=Date.now();
+    BNS.res={rank:bnRank(cands,reg,now,po),at:now,payout:S.payout,fxOpen,miss,pairs:Object.keys(reg)};
+    const b=BNS.res.rank[0];
+    if(b)alog("Analyst",`Best strategy right now: ${b.name} on ${b.pair} (${expLbl(b.exp)}) · same time ${b.time.n?pct(b.time.pct):"-"} of ${b.time.n} · same candle setup ${b.cond.n?pct(b.cond.pct):"-"} of ${b.cond.n}`);}
+  catch(e){BNS.err=String(e&&e.message||e).slice(0,160);}
+  finally{BNS.busy=false;BNS.msg="";renderBN();}
+}
+function bnSwitch(i){const x=BNS.res&&BNS.res.rank[i];if(!x)return;
+  S["pairs_"+x.mode]=[x.pair];S["exp_"+x.mode]=x.exp;
+  const autoOff=x.mode==="zz"&&S.zz.auto!==false;if(autoOff)S.zz.auto=false;   // Auto mode would pick other pairs: watch exactly the recommended one
+  if(S.mkt===x.mode){S.pairs=[x.pair];S.exp=x.exp;applyMarket();save();resetAll();bestRes=null;renderBest();drawSeg();drawChips();setChart();render();refreshNow();renderBg();}
+  else{const btn=[...document.querySelectorAll("#mkt button")].find(b=>b.dataset.m===x.mode);if(btn)btn.click();}
+  alog("Orchestrator",`Switched to ${x.name} on ${x.pair}, expiry ${expLbl(x.exp)} (best right now)${autoOff?" · ZigZag Auto mode turned OFF so only this pair is watched (turn it back on in the ZigZag panel)":""}`);
+  BNS.open=false;renderBN();window.scrollTo(0,0);}
+function renderBN(){
+  const el=$("bnpanel");if(!el||IS_WATCHER)return;$("bnBtn").textContent=BNS.busy?"Checking all strategies...":"🏆 Best strategy right now";$("bnBtn").disabled=BNS.busy;
+  if(!BNS.open){el.innerHTML="";return;}
+  const r=BNS.res,now=Date.now(),cell=q=>q.n?`<b>${pct(q.pct)}</b> <span style="color:#94a3b8">${q.w}/${q.n}</span>`:`<span style="color:#94a3b8">no trades</span>`;
+  if(BNS.busy||!r){el.innerHTML=`<div class="card"><b>Best strategy right now</b><small>${BNS.err?`<span class="bad">Could not finish: ${esc(BNS.err)}</span>`:esc(BNS.msg||"Starting...")}</small>
+    <small style="color:#94a3b8">Every strategy is backtested on every pair. This takes a minute or two the first time.</small>${BNS.err?`<button class="mini" data-bnclose="1" style="background:#27324a">Close</button>`:""}</div>`;return;}
+  const R=r.rank,top=R[0],be=1/(1+r.payout/100),shown=BNS.all?R:R.slice(0,10);
+  const lab=x=>`${esc(x.name)} · ${esc(x.pair.replace("-OTC"," OTC"))} · ${expLbl(x.exp)}`;
+  const best=top&&top.above?`<div style="margin:6px 0;padding:10px;border-radius:10px;background:#123522;color:#d1fae5"><div style="font-size:16px"><b>⭐ ${lab(top)}</b></div>
+      <small style="color:#a7f3c0">At this time of day ${cell(top.time)} · in candle setups like now (${esc(top.cur||"-")}) ${cell(top.cond)} · all history ${cell(top.all)}${top.proven?" · ✓ above break-even even in the worst case":" · not proven yet (too few trades or too close to break-even)"}</small>
+      <button data-bnsw="0" style="background:#16a34a;margin-top:6px">Switch to this</button></div>`
+    :`<div style="margin:6px 0;padding:10px;border-radius:10px;background:#3a2a12;color:#fcd38d"><b>No strategy is above break-even (${(be*100).toFixed(1)}%) at this time and in this candle setup.</b> Waiting is the better choice right now. Check again later.</div>`;
+  el.innerHTML=`<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><b>Best strategy right now · ${uM(r.at)} UAE</b><button class="mini" data-bnclose="1" style="margin:0;background:#27324a">Close</button></div>
+    <small>${R.length} strategy + pair combinations on ${r.pairs.length} pair(s)${r.fxOpen?"":" (forex is closed: OTC only)"}${r.miss.length?` · no fresh candles for ${esc(r.miss.join(", "))}`:""} · payout ${r.payout}%, break-even ${(be*100).toFixed(1)}%.${now-r.at>15*60000?` <span class="bad">Checked ${Math.round((now-r.at)/60000)} min ago: check again.</span>`:""}</small>
+    ${best}
+    <div style="overflow:auto"><table class="bt" style="font-size:11px"><tr><th>#</th><th style="text-align:left">Strategy · pair</th><th>This time of day</th><th>Candle setup like now</th><th>All history</th><th></th></tr>
+    ${shown.map((x,i)=>`<tr><td>${i+1}</td><td style="text-align:left"><b>${esc({zz:"ZigZag",tf:"Trend+Fib",bb:"BB+EMA200",rs:"RSI+BB"}[x.mode]||x.name)}</b> ${expLbl(x.exp)}${x.proven?' <b class="ok">✓</b>':""}<br>${esc(x.pair.replace("-OTC"," OTC"))}</td><td class="${x.time.n&&x.time.pct>be?"g":""}">${cell(x.time)}</td><td class="${x.cond.n&&x.cond.pct>be?"g":""}">${cell(x.cond)}</td><td>${cell(x.all)}</td>
+      <td><button class="mini" data-bnsw="${i}" style="margin:0;background:${x.above?"#16a34a":"#27324a"}">Switch</button></td></tr>`).join("")}</table></div>
+    ${R.length>10?`<button class="mini" data-bnall="1" style="background:#27324a">${BNS.all?"Show the top 10":"Show all "+R.length}</button>`:""}
+    <small style="color:#94a3b8"><b>How it ranks:</b> each strategy's own rules and your settings, tested on past candles. "This time of day" = its past signals within 1 hour of the current time of day (UAE), on earlier days. "Candle setup like now" = its past signals when the pair's 1-minute candles looked like they look now: trending or ranging (last 30 candles) and high or low volatility (last 14), compared with that pair's usual. The order is the average of the two win rates, with small samples pulled toward 50% so that a lucky 3 of 3 does not come first. ✓ = above break-even even in the worst case on 30+ trades. "Switch" opens that strategy watching only that pair (for ZigZag this turns its Auto mode off; you can turn it back on in the ZigZag panel). Past results are not a promise.</small>
+    <button data-bnrun="1" style="background:#6d28d9">Check again now</button></div>`;
+}
+$("bnBtn").onclick=()=>bnRun();
+$("bnpanel").onclick=e=>{const s=e.target.closest("[data-bnsw]");if(s){bnSwitch(+s.dataset.bnsw);return;}
+  if(e.target.closest("[data-bnclose]")){BNS.open=false;renderBN();return;}
+  if(e.target.closest("[data-bnall]")){BNS.all=!BNS.all;renderBN();return;}
+  if(e.target.closest("[data-bnrun]"))bnRun();};
+if(EMBED)$("bnBtn").style.display="none";
 $("zzpanel").onchange=e=>{const t=e.target.closest("[data-zz]");if(!t)return;S.zz[t.dataset.zz]=+t.value;save();resetAll();ZZS.bt=null;render();refreshNow();};
 $("zzpanel").onclick=e=>{if(e.target.closest("[data-zzretune]"))zzAutoRetune();
   const za=e.target.closest("[data-zzauto]");if(za){S.zz.auto=za.dataset.zzauto==="1";if(S.zz.auto)zzAutoApply();save();resetAll();drawChips();render();renderZZ();refreshNow();

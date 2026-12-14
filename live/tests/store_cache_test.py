@@ -1,4 +1,4 @@
-"""The candle cache shared by the app, the All 3 strategy copies and the background watchers.
+"""The candle cache shared by the app and the background watcher.
 Run:  python3 tests/store_cache_test.py"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

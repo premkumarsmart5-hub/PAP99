@@ -150,38 +150,25 @@ Premamulu Live therefore downloads **20,000 candles per pair** from IQ Option:
 
 The first download takes about 20 requests per pair, so give it a minute or two. Training runs in the background, at roughly 15 seconds per pair on a phone.
 
-## All 3 strategies mode (ZigZag + Trendline + Fib + Bollinger + EMA 200)
-The **⭐ All 3 strategies** button runs **ZigZag**, **Trendline + Fib** and **Bollinger + EMA 200** at the same time. They are **not combined**: each one runs separately, with its own candles, pairs and expiry, exactly as in its own mode. Whenever **any one** of them fires, you get its signal with its own expiry:
-* ZigZag: 2 or 3 min;
-* Trendline + Fib: 30 sec by default;
-* Bollinger + EMA 200: 5 min.
+## Which strategies are in the app (and why)
+At 85% payout a strategy needs **more than 54.1% wins** to break even. These are the live results from the background watcher on this phone:
 
-**On the screen:**
-* **Enter now:** every signal whose entry window is still open, **best first**. "Best" means a higher proven win rate on that pair: the backtest of that strategy, or else its live record once it has 5 or more results. Each new signal beeps.
-* **Running:** signals waiting for expiry, with a countdown.
-* **Strategies:** each one's candles, expiry, pairs, last check, today's wins and losses, live record and background-alert status.
-* **Latest results:** the most recent results from all three.
+| Strategy | Live trades | Win % | Net (stake units) | Status |
+|---|---|---|---|---|
+| Bollinger + EMA 200 | 52 | 61.5% | +7.2 | kept |
+| Trendline + Fib | 102 | 43.1% | −20.6 | kept (your choice) |
+| ZigZag | 296 | 41.9% | −66.6 | **removed** |
+| ALMA + Chop | 151 | 51.7% | −6.7 | removed earlier |
 
-**Settings:** each strategy keeps the pairs and expiry you set in its own mode. To change them, tap **Open …** on that strategy, change them there, then come back to All 3.
+**Removed:** ZigZag and the All 3 mode. ZigZag lost the most, over enough trades that it was not bad luck. All 3 only ran ZigZag, Trendline and Bollinger side by side, so it went too.
 
-**Background notifications:** in All 3 mode the server runs **three background watchers**, one per strategy. Each sends its own notification titled with the strategy name, and its own WIN/LOSS result. They stop when you leave All 3 mode, and the normal single watcher takes over again.
+**Kept:**
+* **Bollinger + EMA 200:** the only strategy that has made money live. 52 trades is still a small sample, so keep checking its record.
+* **Trendline + Fib:** kept because you asked for it. Its live record is **below break-even** (43.1%, −20.6). Watch its record in the app, and use **🏆 Best strategy right now** to see when it is doing well.
+* **RSI + BB snap-back:** too new to have live results yet. Check its live record and backtest after about 30 trades.
+* **Forex & commodities, OTC:** the general analysis modes, unchanged.
 
-**Records:** the All 3 records are kept separately from each strategy's own mode.
-
-**Only what you select is on:**
-* **All 3 selected:** you get signals from those three only.
-* **One strategy selected** (for example ZigZag): you get that one only, and the other two are off at once. The background watcher restarts for the new choice. The "is watching · …" notification says what is now active.
-* The **Signals sent as notifications** list shows only the selected strategy, or the three in All 3.
-
-**Is it checking on time?** Each strategy shows **✓ up to date** when every pair's newest closed candle has been analysed:
-* Trendline + Fib: every 5 seconds;
-* ZigZag and Bollinger: every minute, a few seconds after the close.
-
-If it shows **⚠ … behind**, the phone or the connection is slow.
-
-The server fetches each pair and candle size from IQ Option **once per candle** and shares it with every strategy and watcher. The watcher line shows the number of requests per minute.
-
-**Screen off:** Chrome pauses this page in the background, but the three background watchers keep checking and keep sending notifications.
+If ZigZag or All 3 was selected on the phone, the app switches to Bollinger + EMA 200 and says so in the log.
 
 ## 🏆 Best strategy right now (button)
 
@@ -189,7 +176,6 @@ Tap **🏆 Best strategy right now** (under the strategy buttons) to find out wh
 
 **What it does:**
 1. It backtests every strategy on every pair:
-   * ZigZag (2 and 3 min);
    * Trendline + Fib;
    * Bollinger + EMA 200;
    * RSI + BB snap-back.
@@ -201,7 +187,7 @@ Tap **🏆 Best strategy right now** (under the strategy buttons) to find out wh
 3. It ranks by the average of these two win rates. Small samples are pulled toward 50%, so a lucky 3 of 3 cannot come first.
 
 **The results:**
-* The best one is shown on top, with **Switch to this**. This opens that strategy watching only that pair at that expiry. For ZigZag, it also turns ZigZag Auto mode off, so that exactly this pair is watched. You can turn Auto back on in the ZigZag panel.
+* The best one is shown on top, with **Switch to this**. This opens that strategy watching only that pair at that expiry.
 * ✓ means the result is above break-even even in the worst case, on 30 or more trades.
 * If nothing is above break-even, it says so: waiting is then the better choice.
 
@@ -213,7 +199,7 @@ Test: `node live/tests/best_now_test.js`
 
 ## RSI + Bollinger snap-back strategy mode (5-minute expiry)
 
-**RSI + Bollinger snap-back** is a separate button that runs **on its own**. It is not part of the All 3 mode. When it is selected, only this strategy sends signals and notifications.
+**RSI + Bollinger snap-back** is a separate button that runs **on its own**. When it is selected, only this strategy sends signals and notifications.
 
 **Signals:** CALL / PUT on **closed** 1-minute candles, with a **5-minute expiry**. The strategy uses only RSI 14 on close (levels 30 / 70) and Bollinger Bands 20 / 2.5 on close.
 
@@ -366,70 +352,9 @@ Each result includes wins, losses, win %, P/L, the longest losing run and the ma
 * A 30-second trade leaves only a few seconds to enter after the notification.
 * Results on history never guarantee future wins: forward-test on the practice account.
 
-## ZigZag strategy mode (third button)
-
-### Auto mode (default): just tap the button
-Tap **ZigZag strategy**. That is all:
-1. **It picks the best pairs and settings itself** for OTC and for forex. For each market it searches the ZigZag % and cooldown, and which pairs and sessions to keep, on the older 70% of about 20,000 candles of history. It then checks that choice on the newest 30%, which it never saw. A market is used only if it beat break-even there on at least 40 trades.
-2. **It gives signals only on those pairs**, in the app and as notifications.
-3. **It learns from its own results.** Every signal is graded WIN/LOSS at expiry.
-   * A pair that keeps losing live is **stopped for 24 hours**: at least 15 recent trades, and below break-even even in the best case.
-   * If a market's live results fall below break-even, it **chooses again**.
-   * It also re-checks every 6 hours, and whenever you change the expiry or payout.
-4. **If nothing is profitable, it gives no signals** and says so. It waits rather than trading something that loses.
-
-The 🤖 Auto mode card shows:
-* what it is watching and why (the win % on unseen trades);
-* the live record since its last choice;
-* stopped pairs;
-* **What it learned**.
-
-**Check again now** re-checks immediately; **Turn off Auto** gives you the manual tools.
-
-With the server running, the **background watcher** does the choosing and learning 24/7 and the app shows its choice (`auto.json`), so the app and the notifications always agree. All manual tools (settings, backtest, optimizer, pattern search, live results) are under **Advanced**.
-
-The **ZigZag strategy** button switches the app, and the background watcher, to a single rule-based strategy on **closed 1-minute candles**:
-
-| | HIGHER | LOWER |
-|---|---|---|
-| ZigZag (deviation %, confirmed swing) | upward | downward |
-| Supertrend (ATR 10, multiplier 3) | bullish (green) | bearish (red) |
-| Close vs SMA 14 | above | below |
-| RSI 14 | above 50 | below 50 |
-| Latest candle | bullish | bearish |
-
-**How signals work:**
-* A signal needs **all 5** conditions. Otherwise the card shows **WAIT** with the score (for example "3/5").
-* Each card shows the pair, the direction, the candle time, the entry price, RSI, SMA, the Supertrend and ZigZag directions, the suggested expiry (2 min by default, 3 min available) and a confidence score (conditions met out of 5).
-
-**Settings and risk rules:**
-* ZigZag deviation, cooldown between signals on a pair, and a maximum number of signals per day.
-* No duplicate signal on the same candle, and no signal while indicator data is incomplete.
-* No martingale. Signals are never guaranteed.
-* **Daily report:** today's signals, wins, losses, win rate, loss rate and P/L (results are checked automatically at expiry).
-
-**No look-ahead or repainting:** every value uses only candles up to the signal candle. The ZigZag direction changes only when a swing is confirmed by the deviation, and is never revised afterwards. This was tested: values at a past candle are identical whether computed with the full history or only with candles up to that candle.
-
-**5% deviation:** on 1-minute forex a 5% ZigZag almost never confirms a swing. In tests on realistic 1-minute EUR/USD it confirmed 0 swings in 14 days, so it gives no signals. The app explains this on the card. **Use the backtest to compare deviations** (5% down to 0.05%).
-
-**Backtest** (button in the ZigZag panel), on about 20,000 closed 1-minute candles per pair:
-* totals: trades, wins, losses, win %, longest losing run and P/L, in units with the real payout;
-* **in-sample (older 70%) vs out-of-sample (newest 30%)**, with a PROVEN / NOT proven verdict (99.5% worst-case bound above break-even);
-* results by pair and by session (UTC);
-* a deviation comparison.
-
-It uses the same cooldown and daily limit as live trading. The by-pair and by-session breakdowns count every signal before the daily limit.
-
-**TradingView version:** `tradingview/IQ_ZigZag_Supertrend_1m.pine` draws HIGHER/LOWER arrows, has alerts and configurable inputs, uses the same non-repainting ZigZag, and shows an on-chart table of past results (win rate, break-even, longest losing run, P/L).
-
-### Finding the best ZigZag settings
-"Find best settings" tests **49 combinations** (ZigZag deviation × cooldown; SMA stays 14 as in the strategy) on your ticked pairs.
-* **How it ranks them:** by profit on the **older 70%** of the history.
-* **The honest check:** each setting's result on the **newest 30%**, which the ranking never saw. Only settings that beat break-even there at 99.5% confidence are marked **PROVEN**. On random data, the in-sample "best" setting often wins 60%+ and then fails on unseen data, so trust the out-of-sample column, not the in-sample one.
-* **Applying a setting:** "Use" applies that row's settings to the app and to the background watcher.
-
+## Notifications
 ### Notifications checklist
-* **"Signals sent as notifications"** shows whether the background watcher is running, what it is watching, its last check, and **today's signal count against the daily limit**. When the ZigZag daily limit is reached, it sends one **⏸ Daily limit reached** notification and then stops alerting until the next UAE day. Raise **Max/day** in the ZigZag panel if you want more.
+* **"Signals sent as notifications"** shows whether the background watcher is running, what it is watching, its last check, and **today's signal count**.
 * **"Send a test notification"** checks that Android shows notifications. If nothing appears, go to Android settings → Apps → Termux:API → Notifications and allow them.
 
 ### Notifications ON / OFF
@@ -440,15 +365,4 @@ The **🔔 Notifications ON / 🔕 OFF** button under the expiry buttons control
 Tap it again to turn the alerts back on. The watcher follows the switch within 30 seconds.
 
 ### Result panels
-"Find best expiry", "Best settings search" and "Backtest" each have **Minimize** and **✕ Close** buttons. A minimized panel stays minimized while the screen refreshes.
-
-### Analyse live results and freeze the best pattern
-* **Analyze my live ZigZag results:** every graded ZigZag signal is grouped by market (OTC/forex), pair, session, time of day (UAE), direction, the ZigZag setting used, and expiry. The graded signals come from the background watcher, stored on the phone in `results.json` so they survive restarts, plus this app's own. Each group gets a verdict:
-  * **WORKING:** beats break-even even in the worst case (95%).
-  * **AVOID:** below break-even even in the best case.
-  * **unclear**, or **not enough data** (under 20 trades).
-* **Find best pattern for OTC and forex:** for each market separately, it chooses the ZigZag deviation and cooldown, then **which pairs and which sessions** to keep, all on the older 70% of history. The whole pattern is then verified on the newest 30%, giving PROVEN or not proven, with signals per day and the longest losing run.
-* **Freeze:**
-  * The app and the background watcher use exactly that pattern for that market: its ZigZag and cooldown, and only its pairs and sessions. Other pairs and sessions of that market are skipped, with the reason shown.
-  * OTC and forex can each have their own frozen pattern. **Unfreeze** anytime.
-  * SMA stays 14.
+"Find best expiry" and "Backtest" each have **Minimize** and **✕ Close** buttons. A minimized panel stays minimized while the screen refreshes.

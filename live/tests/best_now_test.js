@@ -2,7 +2,7 @@
 // Run:  node live/tests/best_now_test.js
 const fs=require("fs"),path=require("path"),HTML=path.join(__dirname,"..","web","index.html");
 const core=fs.readFileSync(HTML,"utf8").match(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/)[1];
-const {bnRegime,bnRank,bnLabelAt,bnSameTime,bnRate,BN,zzBacktest,tfBacktest,tfInd}=new Function(core+"\nreturn {bnRegime,bnRank,bnLabelAt,bnSameTime,bnRate,BN,zzBacktest,tfBacktest,tfInd};")();
+const {bnRegime,bnRank,bnLabelAt,bnSameTime,bnRate,BN}=new Function(core+"\nreturn {bnRegime,bnRank,bnLabelAt,bnSameTime,bnRate,BN};")();
 let pass=0,fail=0;const ok=(name,cond,extra)=>{if(cond){pass++;console.log("PASS",name,extra||"");}else{fail++;console.log("FAIL",name,extra||"");}};
 const M=60000,H=3600e3,T0=Date.UTC(2026,0,5,0,0);
 const rnd=(seed=>()=>((seed=(seed*16807)%2147483647)/2147483647))(5);
@@ -38,10 +38,5 @@ ok("Window works across midnight UAE",bnSameTime(Date.UTC(2026,0,5,19,40),Date.U
  ok("Score = average of the two win rates pulled toward 50% by 10 + 10",Math.abs(a.score-((a.time.w+10)/(a.time.n+20)+(a.cond.w+10)/(a.cond.n+20))/2)<1e-12);
  ok("Break-even and the 'above' flag use the payout",Math.abs(a.be-1/1.85)<1e-12&&a.above===(a.score>a.be));
  const none=bnRank([{name:"B",pair:"X",trades:mk(()=>0.45)}],{X:R},now,0.85);ok("A losing strategy is not marked above break-even",!none[0].above&&!none[0].proven);}
-
-// 4) the backtests now also hand back every trade (nothing else changed)
-{const cs=[];let p=1;for(let i=0;i<3000;i++){const o=p;p=o+(rnd()-0.5)*0.0006;cs.push({t:T0+i*M,o,c:p,h:Math.max(o,p)+0.0001,l:Math.min(o,p)-0.0001});}
- const B=zzBacktest({X:cs},{dev:0.05,sma:14},{k:2,payout:0.85,coolMin:3,maxDay:1e9,tfMin:1});
- ok("ZigZag backtest returns its trades (same count as its per-pair total)",Array.isArray(B.trades)&&B.trades.length===B.byPair.X.trades,`(${B.trades.length})`);}
 
 console.log(`\n${pass} passed, ${fail} failed`);process.exit(fail?1:0);

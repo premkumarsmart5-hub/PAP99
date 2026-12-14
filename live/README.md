@@ -173,23 +173,25 @@ If ZigZag or All 3 was selected on the phone, the app switches to Bollinger + EM
 
 ## 🏆 Best strategy right now (button)
 
-Tap **🏆 Best strategy right now** (under the strategy buttons) to find out which strategy and pair has done best at this moment. It changes nothing until you tap **Switch**.
+Tap **🏆 Best strategy right now** (under the strategy buttons) to see which strategy, pair and expiry has the best **win probability now**. The best one comes first. Nothing changes until you tap **Switch**.
 
 **What it does:**
 1. It backtests every strategy on every pair:
    * Trendline + Fib;
    * Bollinger + EMA 200;
    * RSI + BB snap-back;
-   * End Game (at its selected expiry, 1 min by default).
+   * End Game, at every expiry (1, 2, 3 and 5 min).
 
    Pairs are the OTC pairs, plus forex when the forex market is open. Each strategy uses its own unchanged rules and your settings.
-2. For each strategy and pair, it measures two win rates:
-   * **This time of day:** its past signals within 1 hour of the current time of day (UAE), on earlier days.
-   * **Candle setup like now:** its past signals when that pair's 1-minute candles looked like they look now. This means trending or ranging over the last 30 candles, and high or low volatility over the last 14, compared with that pair's usual.
-3. It ranks by the average of these two win rates. Small samples are pulled toward 50%, so a lucky 3 of 3 cannot come first.
+2. For each strategy, pair and expiry it measures three win rates:
+   * **Time of day:** its past signals within 1 hour of the current time of day (UAE), on earlier days.
+   * **Setup like now:** its past signals when that pair's 1-minute candles looked like they look now. This means trending or ranging over the last 30 candles, and high or low volatility over the last 14, compared with that pair's usual.
+   * **Last 24 h:** its signals in the last 24 hours (its current form).
+3. **Win probability now** is the average of these three. Small samples are pulled toward 50%, so a lucky 3 of 3 cannot come first.
 
 **The results:**
-* The best one is shown on top, with **Switch to this**. This opens that strategy watching only that pair at that expiry.
+* The best one is shown on top in a big card with its win probability now, a bar with the break-even mark in gold, and **Switch to this**. Switch opens that strategy watching only that pair at that expiry.
+* Below it is the full list, ranked best first, each with its % and its own **Switch** button.
 * ✓ means the result is above break-even even in the worst case, on 30 or more trades.
 * If nothing is above break-even, it says so: waiting is then the better choice.
 

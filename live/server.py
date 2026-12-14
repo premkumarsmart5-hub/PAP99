@@ -368,7 +368,7 @@ class Store:
 
 
 SETTINGS_FILE = os.path.join(HERE, "settings.json")
-WATCH = {"procs": {}, "port": None, "lock": threading.Lock()}  # "" = the normal watcher; "zz"/"tf"/"bb" in All 3 mode
+WATCH = {"procs": {}, "port": None, "lock": threading.Lock()}  # "" = the background watcher
 SIGNALS = []  # signals the background watcher sent as notifications (shown in the app)
 RESULTS_FILE = os.path.join(HERE, "results.json")
 try:
@@ -376,85 +376,29 @@ try:
         RESULTS = {x["id"]: x for x in json.load(_f) if isinstance(x, dict) and isinstance(x.get("id"), str)}
 except (OSError, ValueError):
     RESULTS = {}  # every graded signal from the background watcher (kept across restarts, for the results analysis)
-AUTO_FILE = os.path.join(HERE, "auto.json")
-try:
-    with open(AUTO_FILE, encoding="utf-8") as _f:
-        AUTO = json.load(_f)
-        AUTO = AUTO if isinstance(AUTO, dict) else {}
-except (OSError, ValueError):
-    AUTO = {}  # ZigZag Auto mode: the pairs/patterns the watcher chose, stopped pairs and what it learned
-AUTO.pop("tuning", None)
-HEARTS = {}   # latest heartbeat of each background watcher ("" normal, "zz"/"tf"/"bb" in All 3 mode)
-COMBO = ("zz", "tf", "bb")
+HEARTS = {}   # latest heartbeat of the background watcher
 
 
 def load_settings():
     try:
         with open(SETTINGS_FILE, encoding="utf-8") as f:
             v = json.load(f)
-            return v if isinstance(v, dict) else {}
+            v = v if isinstance(v, dict) else {}
+            if v.get("mkt") in ("zz", "tf", "combo", "al"):   # removed strategies (not profitable): Bollinger + EMA 200 instead, as in the app
+                v.update({"mkt": "bb", "exp": 5})
+            return v
     except (OSError, ValueError):
         return {}
-
-
-PAIR_NAMES = None
-SESSIONS = {"Asia", "London", "London+NY", "New York", "Late"}
-
-
-def pair_names():
-    global PAIR_NAMES
-    if PAIR_NAMES is None:
-        PAIR_NAMES = {k[:3] + "/" + k[3:] for k in ASSETS}
-    return PAIR_NAMES
 
 
 def num(x, lo, hi):
     return isinstance(x, (int, float)) and not isinstance(x, bool) and lo <= x <= hi
 
 
-def clean_freeze(fz):
-    """Frozen / auto-chosen ZigZag patterns per market (otc, fx)."""
-    keep = {}
-    if not isinstance(fz, dict):
-        return keep
-    names = pair_names()
-    for g in ("otc", "fx"):
-        f = fz.get(g)
-        if not isinstance(f, dict) or not (num(f.get("dev"), 0.01, 10) and num(f.get("cool"), 0, 120)):
-            continue
-        pairs = [x for x in f.get("pairs", []) if isinstance(x, str) and x in names][:20] if isinstance(f.get("pairs"), list) else []
-        ss = [x for x in f.get("sessions", []) if x in SESSIONS] if isinstance(f.get("sessions"), list) else []
-        if ss:
-            keep[g] = {"dev": f["dev"], "cool": f["cool"], "pairs": pairs, "sessions": ss,
-                       "oosWin": f["oosWin"] if num(f.get("oosWin"), 0, 1) else None,
-                       "oosN": f["oosN"] if num(f.get("oosN"), 0, 10**7) else None,
-                       "proven": bool(f.get("proven")), "exp": int(f["exp"]) if num(f.get("exp"), 1, 15) else None,
-                       "at": f["at"] if num(f.get("at"), 0, 10**14) else None, "auto": bool(f.get("auto")),
-                       "perDay": f["perDay"] if num(f.get("perDay"), 0, 10**4) else None}
-    return keep
-
-
-def clean_auto(r):
-    """The Auto mode choice the watcher reports (shown in the app)."""
-    if not isinstance(r, dict) or not num(r.get("at"), 0, 10**14):
-        return None
-    names = pair_names()
-    txt = lambda x: x[:240] if isinstance(x, str) else ""  # noqa: E731
-    out = {"at": r["at"], "exp": int(r["exp"]) if num(r.get("exp"), 1, 15) else None,
-           "payout": int(r["payout"]) if num(r.get("payout"), 50, 100) else None,
-           "freeze": clean_freeze(r.get("freeze")), "none": bool(r.get("none")),
-           "pairs": [x for x in r.get("pairs", []) if isinstance(x, str) and x in names][:30] if isinstance(r.get("pairs"), list) else [],
-           "why": {g: txt(r["why"].get(g)) for g in ("otc", "fx") if isinstance(r.get("why"), dict) and r["why"].get(g)},
-           "blocked": {p: t for p, t in (r.get("blocked") or {}).items() if p in names and num(t, 0, 10**14)} if isinstance(r.get("blocked"), dict) else {},
-           "since": {p: t for p, t in (r.get("since") or {}).items() if p in names and num(t, 0, 10**14)} if isinstance(r.get("since"), dict) else {},
-           "log": [{"t": x["t"], "m": txt(x.get("m"))} for x in r.get("log", [])[-12:] if isinstance(x, dict) and num(x.get("t"), 0, 10**14)] if isinstance(r.get("log"), list) else []}
-    return out
-
-
 def clean_settings(v):
     """Only accept known keys with sane values (the background watcher reads these)."""
     out = {}
-    if v.get("mkt") in ("fx", "otc", "zz", "tf", "bb", "rs", "combo"):
+    if v.get("mkt") in ("fx", "otc", "bb", "rs"):
         out["mkt"] = v["mkt"]
     names = {k[:3] + "/" + k[3:] if "-OTC" not in k else k[:3] + "/" + k[3:] for k in ASSETS}
     if isinstance(v.get("pairs"), list):
@@ -466,49 +410,6 @@ def clean_settings(v):
     for k in ("strict", "mtf", "auto", "notify"):
         if isinstance(v.get(k), bool):
             out[k] = v[k]
-    t = v.get("tf")
-    if isinstance(t, dict):  # Trendline + Fibonacci strategy settings
-        tf = {}
-        for k, lo, hi in (("tfSec", 5, 60), ("pivot", 1, 20), ("tolMult", 0.01, 5), ("zoneTol", 0.05, 5), ("minZone", 1, 10), ("srLook", 50, 2000),
-                          ("minTouches", 2, 10), ("wick", 0.5, 10), ("strongBody", 0.1, 1), ("invLook", 1, 20), ("minScore", 0, 100), ("delaySec", 0, 30),
-                          ("stake", 0, 1e6), ("maxStake", 0, 1e6), ("maxDayLoss", 0, 1e7), ("maxConsec", 1, 100), ("maxDay", 1, 1000), ("resumeAt", 0, 10**14)):
-            if num(t.get(k), lo, hi):
-                tf[k] = t[k]
-        if isinstance(t.get("stop"), bool):
-            tf["stop"] = t["stop"]
-        if isinstance(t.get("fibLevels"), list):
-            tf["fibLevels"] = [x for x in t["fibLevels"] if x in (0.236, 0.382, 0.5, 0.618)]
-        if isinstance(t.get("show"), dict):
-            tf["show"] = {k: bool(t["show"].get(k)) for k in ("tl", "fib", "sr", "mk")}
-        if tf:
-            out["tf"] = tf
-    z = v.get("zz")
-    if isinstance(z, dict):  # ZigZag strategy settings
-        zz = {}
-        for k, lo, hi in (("dev", 0.01, 10), ("cool", 0, 120), ("maxDay", 1, 500), ("sma", 2, 200)):
-            if isinstance(z.get(k), (int, float)) and lo <= z[k] <= hi:
-                zz[k] = z[k]
-        if isinstance(z.get("freeze"), dict):  # frozen best patterns per market
-            zz["freeze"] = clean_freeze(z["freeze"])
-        if isinstance(z.get("auto"), bool):  # Auto mode on/off
-            zz["auto"] = z["auto"]
-        if zz:
-            out["zz"] = zz
-    m = v.get("modes")
-    if isinstance(m, dict):  # each strategy's own pairs and expiry (the All 3 mode runs them side by side)
-        modes = {}
-        for k in COMBO:
-            x = m.get(k)
-            if not isinstance(x, dict):
-                continue
-            o = {}
-            if isinstance(x.get("pairs"), list):
-                o["pairs"] = [p for p in x["pairs"] if isinstance(p, str) and p in names][:20]
-            if x.get("exp") in (0.5, 1, 2, 3, 5, 10, 15):
-                o["exp"] = x["exp"]
-            modes[k] = o
-        if modes:
-            out["modes"] = modes
     b = v.get("bb")
     if isinstance(b, dict) and isinstance(b.get("cool"), int) and not isinstance(b.get("cool"), bool) and 0 <= b["cool"] <= 60:
         out["bb"] = {"cool": b["cool"]}  # Bollinger + EMA 200: cooldown candles after each signal
@@ -531,13 +432,13 @@ def make_handler(store):
             self.send_header("Content-Type", ctype)
             self.send_header("Cache-Control", cache)
             self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("X-Frame-Options", "SAMEORIGIN")  # the All 3 mode shows this app inside itself
+            self.send_header("X-Frame-Options", "DENY")
             self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("Content-Security-Policy",
                              "default-src 'self'; script-src 'self' 'unsafe-inline'; worker-src 'self' blob:; "
                              "style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; "
-                             "frame-src 'self' https://s.tradingview.com https://www.tradingview.com; "
-                             "object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
+                             "frame-src https://s.tradingview.com https://www.tradingview.com; "
+                             "object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
             self.send_header("Content-Length", str(len(body)))
             try:
                 self.end_headers()
@@ -569,23 +470,16 @@ def make_handler(store):
                     log("Candle error:", str(e)[:160])
                     return self._json({"status": "error", "message": str(e)[:160]})
             if u.path == "/api/status":
-                w = (parse_qs(u.query).get("w") or [""])[0]
-                w = w if w in COMBO else ""
-                alive = {k: bool(p and p.poll() is None) for k, p in list(WATCH["procs"].items())}
-                hb = HEARTS.get(w) or (None if w else max(HEARTS.values(), key=lambda h: h.get("at") or 0, default=None))
-                return self._json({"status": getattr(store.client, "status", "?"), "pairs": list(ASSETS),
-                                   "watcher": alive.get(w, False) if w else any(alive.values()),
+                alive = any(p and p.poll() is None for p in list(WATCH["procs"].values()))
+                return self._json({"status": getattr(store.client, "status", "?"), "pairs": list(ASSETS), "watcher": alive,
                                    "clock_offset": round(time.time() - store.client.server_now(), 1),
-                                   "heartbeat": hb or None, "heartbeats": {k or "main": h for k, h in HEARTS.items()},
-                                   "iq_requests_per_min": store.rate()})
+                                   "heartbeat": HEARTS.get("") or None, "iq_requests_per_min": store.rate()})
             if u.path == "/api/signals":
                 return self._json({"status": "ok", "signals": SIGNALS[-50:]})
             if u.path == "/api/results":
                 return self._json({"status": "ok", "trades": sorted(RESULTS.values(), key=lambda x: x.get("closeT") or 0)[-5000:]})
             if u.path == "/api/settings":
                 return self._json(load_settings())
-            if u.path == "/api/auto":
-                return self._json(AUTO)
             if u.path in STATIC:
                 name, ctype = STATIC[u.path]
                 p = os.path.join(WEB, name)
@@ -599,7 +493,7 @@ def make_handler(store):
             host = (self.headers.get("Host") or "").split(":")[0]
             origin = self.headers.get("Origin")
             # same phone only, JSON only (a web page elsewhere cannot send this), small bodies only
-            if host not in ("localhost", "127.0.0.1") or u.path not in ("/api/settings", "/api/signals", "/api/heartbeat", "/api/test-notify", "/api/results", "/api/auto"):
+            if host not in ("localhost", "127.0.0.1") or u.path not in ("/api/settings", "/api/signals", "/api/heartbeat", "/api/test-notify", "/api/results"):
                 return self._send(403, b"forbidden", "text/plain")
             if origin and urlparse(origin).hostname not in ("localhost", "127.0.0.1"):
                 return self._send(403, b"forbidden", "text/plain")
@@ -607,7 +501,7 @@ def make_handler(store):
                 return self._send(415, b"json only", "text/plain")
             try:
                 n = int(self.headers.get("Content-Length") or 0)
-                if n <= 0 or n > (65536 if u.path == "/api/results" else 16384 if u.path == "/api/auto" else 4096):
+                if n <= 0 or n > (65536 if u.path == "/api/results" else 4096):
                     raise ValueError
                 v = json.loads(self.rfile.read(n).decode("utf-8"))
                 if not isinstance(v, dict):
@@ -632,29 +526,11 @@ def make_handler(store):
                 except OSError:
                     pass
                 return self._json({"status": "ok", "count": len(RESULTS)})
-            if u.path == "/api/auto":   # Auto mode: the watcher's choice, its "tuning" state, or the app's "check again" request
-                if isinstance(v.get("tuning"), bool):
-                    AUTO["tuning"] = v["tuning"]
-                if num(v.get("req"), 0, 10**14):
-                    AUTO["req"] = v["req"]
-                if "res" in v:
-                    r = clean_auto(v["res"])
-                    if r is None:
-                        return self._json({"status": "error", "message": "bad auto"}, 400)
-                    AUTO["res"] = r
-                try:
-                    with open(AUTO_FILE, "w", encoding="utf-8") as f:
-                        json.dump({k: AUTO[k] for k in AUTO if k != "tuning"}, f)
-                except OSError:
-                    pass
-                return self._json({"status": "ok"})
             if u.path == "/api/heartbeat":
-                w = v.get("w") if v.get("w") in COMBO else ""
-                if w not in WATCH["procs"]:   # a watcher that was just stopped
+                if "" not in WATCH["procs"]:   # a watcher that was just stopped
                     return self._json({"status": "ok"})
-                HEARTS.clear() if not w else HEARTS.pop("", None)
-                HEARTS[w] = h = {}
-                h.update({k: v[k] for k in ("at", "last", "mkt", "exp", "pairs", "today", "maxDay", "limit", "dev", "sma", "cool", "notify")
+                HEARTS[""] = h = {}
+                h.update({k: v[k] for k in ("at", "last", "mkt", "exp", "pairs", "today", "notify")
                               if k in v and isinstance(v[k], (str, int, float, bool, type(None)))})
                 return self._json({"status": "ok"})
             if u.path == "/api/test-notify":
@@ -714,33 +590,28 @@ def start_watcher(port):
 
 
 def sync_watchers():
-    """One watcher normally; in the All 3 mode one per strategy (ZigZag, Trendline + Fib, Bollinger + EMA 200),
-    each completely separate, so every strategy's signals arrive on their own."""
+    """One background watcher, for the selected strategy only (restarted when the selection changes)."""
     import shutil
     import subprocess
     port, node = WATCH["port"], shutil.which("node")
     if not port or not node:
         return
     mkt = load_settings().get("mkt") or "fx"
-    want = list(COMBO) if mkt == "combo" else [""]
+    want = [""]
     with WATCH["lock"]:
         procs = WATCH["procs"]
         for k in list(procs):
-            # a strategy that is no longer selected stops at once (the single watcher restarts on a mode change,
-            # so the strategy you left never sends another signal)
-            if k not in want or procs[k].poll() is not None or (k == "" and WATCH.get("mkt") != mkt):
+            # restart on a strategy change, so the strategy you left never sends another signal
+            if k not in want or procs[k].poll() is not None or WATCH.get("mkt") != mkt:
                 p = procs.pop(k)
                 if p.poll() is None:
                     p.terminate()
                 HEARTS.pop(k, None)
         for k in want:
             if k not in procs:
-                procs[k] = subprocess.Popen([node, os.path.join(HERE, "watcher.js"), "--port", str(port)] + (["--mode", k] if k else []), cwd=HERE)
-                if not k:
-                    WATCH["mkt"] = mkt
-                    log("Background watcher now follows: " + {"fx": "Forex & commodities", "otc": "OTC", "zz": "ZigZag", "tf": "Trendline + Fib", "bb": "Bollinger + EMA 200", "rs": "RSI + BB snap-back"}.get(mkt, mkt) + " only.")
-                else:
-                    log("All 3 mode: background watcher for " + {"zz": "ZigZag", "tf": "Trendline + Fib", "bb": "Bollinger + EMA 200"}[k] + " started.")
+                procs[k] = subprocess.Popen([node, os.path.join(HERE, "watcher.js"), "--port", str(port)], cwd=HERE)
+                WATCH["mkt"] = mkt
+                log("Background watcher now follows: " + {"fx": "Forex & commodities", "otc": "OTC", "bb": "Bollinger + EMA 200", "rs": "RSI + BB snap-back"}.get(mkt, mkt) + " only.")
 
 
 def stop_watchers():

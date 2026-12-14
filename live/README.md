@@ -166,6 +166,7 @@ At 85% payout a strategy needs **more than 54.1% wins** to break even. These are
 * **Bollinger + EMA 200:** the only strategy that has made money live. 52 trades is still a small sample, so keep checking its record.
 * **Trendline + Fib:** kept because you asked for it. Its live record is **below break-even** (43.1%, −20.6). Watch its record in the app, and use **🏆 Best strategy right now** to see when it is doing well.
 * **RSI + BB snap-back:** too new to have live results yet. Check its live record and backtest after about 30 trades.
+* **🎯 End Game (AI RSI Reversal):** new, no live results yet. Backtest it on your pairs before trading it.
 * **Forex & commodities, OTC:** the general analysis modes, unchanged.
 
 If ZigZag or All 3 was selected on the phone, the app switches to Bollinger + EMA 200 and says so in the log.
@@ -178,7 +179,8 @@ Tap **🏆 Best strategy right now** (under the strategy buttons) to find out wh
 1. It backtests every strategy on every pair:
    * Trendline + Fib;
    * Bollinger + EMA 200;
-   * RSI + BB snap-back.
+   * RSI + BB snap-back;
+   * End Game (at its selected expiry, 1 min by default).
 
    Pairs are the OTC pairs, plus forex when the forex market is open. Each strategy uses its own unchanged rules and your settings.
 2. For each strategy and pair, it measures two win rates:
@@ -196,6 +198,68 @@ The first check downloads history for every pair, so it takes a minute or two. L
 Past win rates are what the history shows, not a promise.
 
 Test: `node live/tests/best_now_test.js`
+
+## 🎯 End Game strategy mode (AI RSI Reversal, 1-minute expiry by default)
+
+**End Game** is its own button and runs **on its own**. When it is selected, only this strategy sends signals and notifications. It gives **signals only**: nothing is traded for you, there is no martingale and no stake management.
+
+**Settings** (change them in the panel; **Defaults** puts them back):
+* RSI period 14 on the close, oversold 30, overbought 70;
+* minimum AI confidence 70%;
+* 1-minute candles;
+* expiry 1 minute by default (2, 3 or 5 min with the expiry buttons).
+
+**HIGHER ▲** (everything on CLOSED candles, nothing from the candle still forming):
+1. RSI was below 30 and crosses back above 30 on the closed candle.
+2. That candle is a bullish reversal candle: a bullish engulfing, a hammer or a strong bullish rejection (long lower wick, close near the high).
+3. It closes in the upper half of its range. Otherwise the candle contradicts the reversal.
+4. The market is neither flat nor unstable. ATR 14 must be between 0.5× and 2.5× its usual level, and the candle's range must be under 4× ATR.
+5. The AI confidence reaches the minimum.
+
+**LOWER ▼** is the mirror image: RSI was above 70 and crosses back below 70, with a bearish engulfing, shooting star or strong bearish rejection candle.
+
+A signal never comes just because RSI is below 30 or above 70.
+
+**What the "AI" is:** a fixed, transparent scoring engine on the real IQ Option candles. No language model is used and no value is invented. The **AI confidence** is a checklist score out of 100:
+
+| Part | Points | What it checks |
+|---|---|---|
+| RSI reversal | 25 | how deep RSI went, how fast it crossed back, how long it stayed in the zone |
+| Candle confirmation | 25 | engulfing 25, hammer / shooting star 20, strong rejection 18 |
+| Price action | 20 | closed beyond the previous candle's high (low); no new low (high) on the cross candle; selling (buying) pressure shrinking over the last 3 candles |
+| Support / resistance | 15 | the move reached the lowest low (highest high) of the 60 candles before it |
+| Market condition | 15 | volatility normal (0.7× to 1.6× usual) |
+
+The confidence is **not** a chance of winning. The backtest has a **By AI confidence** table that shows whether higher scores really win more.
+
+**Every closed candle gets one of four answers:**
+* **HIGHER** or **LOWER:** all conditions are met.
+* **WAIT:** no reversal setup yet (for example, RSI is still below 30).
+* **NO TRADE:** RSI crossed back, but the setup was rejected. The reason is shown: no reversal candle, contradicting close, flat or unstable market, or confidence too low.
+
+**Signal quality rules:**
+* one signal per reversal (the cross candle);
+* closed candles only, so nothing repaints;
+* no signal with missing or late candles, or until 120 unbroken 1-minute candles exist;
+* each signal shows a countdown while it is valid, then EXPIRED with WIN / LOSS.
+
+**Entering a signal:** enter at the **start of the next 1-minute candle**, which is the entry reference. The result is the close at expiry.
+
+**What the panel shows:**
+* a chart with RSI; ▲▼ mark signals with their AI %, and × marks rejected setups;
+* today's count and the live record, by expiry, asset and session;
+* the signal history with the full explanation of each signal;
+* a CSV download.
+
+**The backtest** uses exactly the same rules and settings. Each signal is graded from the next candle's open. It shows:
+* HIGHER and LOWER accuracy;
+* results by expiry (1, 2, 3 and 5 min), by AI confidence, by asset and by session;
+* why setups were rejected;
+* an unseen check on the newest 30% of the history.
+
+No win rate is promised. Check the backtest and the live record before trading it.
+
+Test: `node live/tests/end_game_test.js`
 
 ## RSI + Bollinger snap-back strategy mode (5-minute expiry)
 

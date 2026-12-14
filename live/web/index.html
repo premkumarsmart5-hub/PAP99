@@ -1065,7 +1065,7 @@ function egBacktest(series,R){
   return {be,exp,all:sum(trades),is:sum(trades.filter(x=>x.t<=cut)),oos,proven:oos.wins+oos.losses>=40&&oos.low>be,days:Math.max(1/1440,(t1-t0)/86400000),gapSkip,setups,rejected,
     byPair:grp(trades,x=>x.pair),bySide:{HIGHER:sum(trades.filter(x=>x.side==="CALL")),LOWER:sum(trades.filter(x=>x.side==="PUT"))},bySession:grp(trades,x=>x.session),
     byConf:grp(trades,x=>x.conf>=90?"90-100%":x.conf>=80?"80-89%":x.conf>=70?"70-79%":"below 70%"),
-    byExp:Object.fromEntries(EG.exps.map(x=>[x+" min",sum(byExpRaw[x])])),trades};
+    byExp:Object.fromEntries(EG.exps.map(x=>[x+" min",sum(byExpRaw[x])])),tradesByExp:byExpRaw,trades};
 }
 
 /* =====================================================================
@@ -1076,10 +1076,11 @@ function egBacktest(series,R){
        two plain measurements of the last closed 1-minute candles, each split at that pair's own median:
          trend  = efficiency of the last 30 closes, |net move| / sum of |moves| (high = trending, low = ranging);
          volatility = average true range of the last 14 candles relative to price (high / low).
-   Ranking = the average of the two win rates, each pulled toward 50% by 10 wins + 10 losses so that a lucky 3/3 does
-   not come first. A past win rate is what the history shows, not a promise.
+     - recent form: its signals in the last 24 hours before now.
+   "Win probability now" = the average of these three win rates, each pulled toward 50% by 10 wins + 10 losses so that
+   a lucky 3/3 does not come first. The list is sorted by it, best first. It is an estimate from the history, not a promise.
    ===================================================================== */
-const BN={look:30,atr:14,win:60,prior:10};
+const BN={look:30,atr:14,win:60,prior:10,recent:24*3600e3};
 function bnRegime(cs){   // cs = closed 1-minute candles of one pair
   const n=cs.length,er=new Array(n).fill(NaN),vol=new Array(n).fill(NaN);
   for(let i=BN.look;i<n;i++){let s=0;for(let k=i-BN.look+1;k<=i;k++)s+=Math.abs(cs[k].c-cs[k-1].c);er[i]=s>0?Math.abs(cs[i].c-cs[i-BN.look].c)/s:0;}
@@ -1098,9 +1099,10 @@ function bnRank(cands,regimes,now,payout){
   const be=1/(1+payout);
   return cands.map(c=>{const R=regimes[c.pair],cur=R?R.lab(R.n-1):null;
     const tr=c.trades.map(x=>({at:x.at,res:x.res,tm:bnSameTime(x.at,now),cd:!!cur&&bnLabelAt(R,x.at)===cur}));
-    const time=bnRate(tr.filter(x=>x.tm)),cond=bnRate(tr.filter(x=>x.cd)),both=bnRate(tr.filter(x=>x.tm||x.cd)),all=bnRate(tr);
-    const score=(time.adj+cond.adj)/2;
-    return Object.assign({},c,{trades:undefined,cur,time,cond,both,all,score,be,above:score>be,proven:both.n>=30&&wilsonLow(both.w,both.n,1.64)>be});})
+    tr.forEach(x=>x.rc=x.at<now&&x.at>=now-BN.recent);
+    const time=bnRate(tr.filter(x=>x.tm)),cond=bnRate(tr.filter(x=>x.cd)),recent=bnRate(tr.filter(x=>x.rc)),both=bnRate(tr.filter(x=>x.tm||x.cd||x.rc)),all=bnRate(tr);
+    const score=(time.adj+cond.adj+recent.adj)/3;   // "win probability now"
+    return Object.assign({},c,{trades:undefined,cur,time,cond,recent,both,all,score,be,above:score>be,proven:both.n>=30&&wilsonLow(both.w,both.n,1.64)>be});})
     .sort((a,b)=>b.score-a.score||b.both.n-a.both.n);
 }
 
@@ -2544,7 +2546,7 @@ async function bnRun(){
       reg[p]=bnRegime(c1);BNS.msg=`Testing ${p}...`;renderBN();await sleep(0);
       cands.push({mode:"bb",name:"Bollinger + EMA 200",pair:p,exp:5,trades:bbBacktest({[p]:c1},{payout:po,cool:+S.bb.cool}).trades.map(x=>({at:x.signalAt,res:x.res}))});
       cands.push({mode:"rs",name:"RSI + BB snap-back",pair:p,exp:5,trades:rsBacktest({[p]:c1},{payout:po,cool:+S.rs.cool}).trades.map(x=>({at:x.signalAt,res:x.res}))});
-      {const ex=EG.exps.includes(bnExpOf("eg"))?bnExpOf("eg"):1;cands.push({mode:"eg",name:"End Game (AI RSI Reversal)",pair:p,exp:ex,trades:egBacktest({[p]:c1},{payout:po,exp:ex,P:egP()}).trades.map(x=>({at:x.signalAt,res:x.res}))});}
+      {const B=egBacktest({[p]:c1},{payout:po,exp:1,P:egP()});for(const ex of EG.exps)cands.push({mode:"eg",name:"End Game (AI RSI Reversal)",pair:p,exp:ex,trades:B.tradesByExp[ex].map(x=>({at:x.signalAt,res:x.res}))});}
       BNS.msg=`Downloading ${p} ${tfSec}-second candles for Trendline + Fib...`;renderBN();
       try{const c5=closedOf(await tfFetch(p,tfSec,8000),tfSec*1000);
         if(c5.length>=200){const B=tfBacktest({[p]:c5},tfP(),{tfSec,expSec:tfExpSec,delaySec:+S.tf.delaySec,payout:po});
@@ -2570,19 +2572,29 @@ function renderBN(){
   if(BNS.busy||!r){el.innerHTML=`<div class="card"><b>Best strategy right now</b><small>${BNS.err?`<span class="bad">Could not finish: ${esc(BNS.err)}</span>`:esc(BNS.msg||"Starting...")}</small>
     <small style="color:#8f9cb1">Every strategy is backtested on every pair. This takes a minute or two the first time.</small>${BNS.err?`<button class="mini" data-bnclose="1" style="background:#1d2d47;color:#d6b363">Close</button>`:""}</div>`;return;}
   const R=r.rank,top=R[0],be=1/(1+r.payout/100),shown=BNS.all?R:R.slice(0,10);
-  const lab=x=>`${esc(x.name)} · ${esc(x.pair.replace("-OTC"," OTC"))} · ${expLbl(x.exp)}`;
-  const best=top&&top.above?`<div style="margin:6px 0;padding:10px;border-radius:10px;background:#1d3a2c;color:#b5e8c9"><div style="font-size:16px"><b>⭐ ${lab(top)}</b></div>
-      <small style="color:#8fd6ac">At this time of day ${cell(top.time)} · in candle setups like now (${esc(top.cur||"-")}) ${cell(top.cond)} · all history ${cell(top.all)}${top.proven?" · ✓ above break-even even in the worst case":" · not proven yet (too few trades or too close to break-even)"}</small>
-      <button data-bnsw="0" style="background:#4caf7a;margin-top:6px">Switch to this</button></div>`
-    :`<div style="margin:6px 0;padding:10px;border-radius:10px;background:#2e2818;color:#e0b45c"><b>No strategy is above break-even (${(be*100).toFixed(1)}%) at this time and in this candle setup.</b> Waiting is the better choice right now. Check again later.</div>`;
+  const lab=x=>`${esc(x.name)} · ${esc(x.pair.replace("-OTC"," OTC"))} · ${expLbl(x.exp)}`,P=v=>(v*100).toFixed(1)+"%";
+  const fac=x=>`time of day ${cell(x.time)} · setup like now ${cell(x.cond)} · last 24 h ${cell(x.recent)}`;
+  const bar=x=>{const w=Math.max(0,Math.min(100,(x.score-0.3)/0.4*100)),bp=(be-0.3)/0.4*100;
+    return `<div style="position:relative;height:8px;border-radius:5px;background:#22324c;margin-top:5px"><i style="position:absolute;left:0;top:0;bottom:0;width:${w.toFixed(1)}%;border-radius:5px;background:${x.above?"#4caf7a":"#8f9cb1"}"></i><i style="position:absolute;left:${bp.toFixed(1)}%;top:-3px;bottom:-3px;width:2px;background:#c9a24e" title="break-even"></i></div>`;};
+  const best=top&&top.above?`<div style="margin:8px 0;padding:12px;border-radius:12px;background:#1d3a2c;border:1px solid #2c5240;color:#dfe4ec">
+      <div style="font-size:12px;color:#8fd6ac;font-weight:700">⭐ BEST RIGHT NOW</div><div style="font-size:16px;margin-top:2px"><b>${lab(top)}</b></div>
+      <div style="display:flex;align-items:baseline;gap:8px;margin-top:6px"><span style="font-size:34px;font-weight:800;color:#8fd6ac">${P(top.score)}</span><span style="font-size:12px;color:#8fd6ac">win probability now · break-even ${P(be)}</span></div>
+      ${bar(top)}<small style="color:#a9c9b6">${fac(top)} · all history ${cell(top.all)}${top.proven?" · ✓ above break-even even in the worst case":" · not proven yet (few trades or close to break-even)"}</small>
+      <button data-bnsw="0" style="background:#4caf7a;color:#0f1a14;margin-top:8px">Switch to this</button></div>`
+    :`<div style="margin:8px 0;padding:12px;border-radius:12px;background:#2e2818;border:1px solid #4a3f22;color:#e0b45c"><b>No strategy is above break-even (${P(be)}) right now.</b> The best is ${top?lab(top)+" at "+P(top.score):"-"}. Waiting is the better choice. Check again later.</div>`;
+  const row=(x,i)=>`<div style="display:grid;grid-template-columns:28px 1fr auto;gap:8px;align-items:center;padding:9px 0;border-bottom:1px solid #24354f">
+      <div style="width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:12px;background:${i===0?"#c9a24e":i<3?"#3a3220":"#1d2d47"};color:${i===0?"#17120a":"#e3c57a"}">${i+1}</div>
+      <div style="min-width:0"><div style="font-size:14px;font-weight:700">${esc({tf:"Trendline + Fib",bb:"Bollinger + EMA 200",rs:"RSI + BB snap-back",eg:"End Game"}[x.mode]||x.name)} · ${expLbl(x.exp)}${x.proven?' <span style="color:#8fd6ac">✓</span>':""}</div>
+        <div style="font-size:12px;color:#8f9cb1">${esc(x.pair.replace("-OTC"," OTC"))}</div>${bar(x)}<div style="font-size:11px;color:#8f9cb1;margin-top:3px">${fac(x)}</div></div>
+      <div style="text-align:right"><div style="font-size:20px;font-weight:800;color:${x.above?"#8fd6ac":"#c3ccd9"}">${P(x.score)}</div>
+        <button class="mini" data-bnsw="${i}" style="margin:4px 0 0;background:${x.above?"#4caf7a":"#1d2d47"};color:${x.above?"#0f1a14":"#d6b363"}">Switch</button></div></div>`;
   el.innerHTML=`<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><b>Best strategy right now · ${uM(r.at)} UAE</b><button class="mini" data-bnclose="1" style="margin:0;background:#1d2d47;color:#d6b363">Close</button></div>
-    <small>${R.length} strategy + pair combinations on ${r.pairs.length} pair(s)${r.fxOpen?"":" (forex is closed: OTC only)"}${r.miss.length?` · no fresh candles for ${esc(r.miss.join(", "))}`:""} · payout ${r.payout}%, break-even ${(be*100).toFixed(1)}%.${now-r.at>15*60000?` <span class="bad">Checked ${Math.round((now-r.at)/60000)} min ago: check again.</span>`:""}</small>
+    <small>${R.length} strategy + pair + expiry combinations on ${r.pairs.length} pair(s)${r.fxOpen?"":" (forex is closed: OTC only)"}${r.miss.length?` · no fresh candles for ${esc(r.miss.join(", "))}`:""} · payout ${r.payout}%, break-even ${P(be)}.${now-r.at>15*60000?` <span class="bad">Checked ${Math.round((now-r.at)/60000)} min ago: check again.</span>`:""}</small>
     ${best}
-    <div style="overflow:auto"><table class="bt" style="font-size:11px"><tr><th>#</th><th style="text-align:left">Strategy · pair</th><th>This time of day</th><th>Candle setup like now</th><th>All history</th><th></th></tr>
-    ${shown.map((x,i)=>`<tr><td>${i+1}</td><td style="text-align:left"><b>${esc({tf:"Trend+Fib",bb:"BB+EMA200",rs:"RSI+BB",eg:"End Game"}[x.mode]||x.name)}</b> ${expLbl(x.exp)}${x.proven?' <b class="ok">✓</b>':""}<br>${esc(x.pair.replace("-OTC"," OTC"))}</td><td class="${x.time.n&&x.time.pct>be?"g":""}">${cell(x.time)}</td><td class="${x.cond.n&&x.cond.pct>be?"g":""}">${cell(x.cond)}</td><td>${cell(x.all)}</td>
-      <td><button class="mini" data-bnsw="${i}" style="margin:0;background:${x.above?"#4caf7a":"#1d2d47"};color:${x.above?"#0f1a14":"#d6b363"}">Switch</button></td></tr>`).join("")}</table></div>
-    ${R.length>10?`<button class="mini" data-bnall="1" style="background:#1d2d47;color:#d6b363">${BNS.all?"Show the top 10":"Show all "+R.length}</button>`:""}
-    <small style="color:#8f9cb1"><b>How it ranks:</b> each strategy's own rules and your settings, tested on past candles. "This time of day" = its past signals within 1 hour of the current time of day (UAE), on earlier days. "Candle setup like now" = its past signals when the pair's 1-minute candles looked like they look now: trending or ranging (last 30 candles) and high or low volatility (last 14), compared with that pair's usual. The order is the average of the two win rates, with small samples pulled toward 50% so that a lucky 3 of 3 does not come first. ✓ = above break-even even in the worst case on 30+ trades. "Switch" opens that strategy watching only that pair. Past results are not a promise.</small>
+    <div style="display:flex;justify-content:space-between;font-size:11px;color:#8f9cb1;margin-top:4px"><span>Ranked by win probability now, best first</span><span>gold line = break-even</span></div>
+    ${shown.map(row).join("")}
+    ${R.length>10?`<button class="mini" data-bnall="1" style="background:#1d2d47;color:#d6b363;margin-top:8px">${BNS.all?"Show the top 10":"Show all "+R.length}</button>`:""}
+    <small style="color:#8f9cb1;margin-top:8px"><b>Win probability now</b> = each strategy's own rules and your settings, tested on past candles, then the average of three win rates: its past signals within 1 hour of the current time of day (UAE), its past signals when the pair's candles looked like now (trending or ranging, high or low volatility), and its signals in the last 24 hours. Small samples are pulled toward 50% so a lucky 3 of 3 cannot come first. ✓ = above break-even even in the worst case on 30+ trades. "Switch" opens that strategy on that pair and expiry. It is an estimate from history, not a promise.</small>
     <button data-bnrun="1">Check again now</button></div>`;
 }
 $("bnBtn").onclick=()=>bnRun();

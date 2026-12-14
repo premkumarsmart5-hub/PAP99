@@ -183,6 +183,34 @@ The server fetches each pair and candle size from IQ Option **once per candle** 
 
 **Screen off:** Chrome pauses this page in the background, but the three background watchers keep checking and keep sending notifications.
 
+## 🏆 Best strategy right now (button)
+
+Tap **🏆 Best strategy right now** (under the strategy buttons) to find out which strategy and pair has done best at this moment. It changes nothing until you tap **Switch**.
+
+**What it does:**
+1. It backtests every strategy on every pair:
+   * ZigZag (2 and 3 min);
+   * Trendline + Fib;
+   * Bollinger + EMA 200;
+   * RSI + BB snap-back.
+
+   Pairs are the OTC pairs, plus forex when the forex market is open. Each strategy uses its own unchanged rules and your settings.
+2. For each strategy and pair, it measures two win rates:
+   * **This time of day:** its past signals within 1 hour of the current time of day (UAE), on earlier days.
+   * **Candle setup like now:** its past signals when that pair's 1-minute candles looked like they look now. This means trending or ranging over the last 30 candles, and high or low volatility over the last 14, compared with that pair's usual.
+3. It ranks by the average of these two win rates. Small samples are pulled toward 50%, so a lucky 3 of 3 cannot come first.
+
+**The results:**
+* The best one is shown on top, with **Switch to this**. This opens that strategy watching only that pair at that expiry. For ZigZag, it also turns ZigZag Auto mode off, so that exactly this pair is watched. You can turn Auto back on in the ZigZag panel.
+* ✓ means the result is above break-even even in the worst case, on 30 or more trades.
+* If nothing is above break-even, it says so: waiting is then the better choice.
+
+The first check downloads history for every pair, so it takes a minute or two. Later checks are faster. Check again when the hour or the market changes.
+
+Past win rates are what the history shows, not a promise.
+
+Test: `node live/tests/best_now_test.js`
+
 ## RSI + Bollinger snap-back strategy mode (5-minute expiry)
 
 **RSI + Bollinger snap-back** is a separate button that runs **on its own**. It is not part of the All 3 mode. When it is selected, only this strategy sends signals and notifications.

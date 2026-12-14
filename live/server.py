@@ -384,7 +384,7 @@ def load_settings():
         with open(SETTINGS_FILE, encoding="utf-8") as f:
             v = json.load(f)
             v = v if isinstance(v, dict) else {}
-            if v.get("mkt") in ("zz", "tf", "combo", "al"):   # removed strategies (not profitable): Bollinger + EMA 200 instead, as in the app
+            if v.get("mkt") in ("zz", "combo", "al"):   # removed strategies (not profitable): Bollinger + EMA 200 instead, as in the app
                 v.update({"mkt": "bb", "exp": 5})
             return v
     except (OSError, ValueError):
@@ -398,7 +398,7 @@ def num(x, lo, hi):
 def clean_settings(v):
     """Only accept known keys with sane values (the background watcher reads these)."""
     out = {}
-    if v.get("mkt") in ("fx", "otc", "bb", "rs"):
+    if v.get("mkt") in ("fx", "otc", "tf", "bb", "rs"):
         out["mkt"] = v["mkt"]
     names = {k[:3] + "/" + k[3:] if "-OTC" not in k else k[:3] + "/" + k[3:] for k in ASSETS}
     if isinstance(v.get("pairs"), list):
@@ -410,6 +410,22 @@ def clean_settings(v):
     for k in ("strict", "mtf", "auto", "notify"):
         if isinstance(v.get(k), bool):
             out[k] = v[k]
+    t = v.get("tf")
+    if isinstance(t, dict):  # Trendline + Fibonacci strategy settings
+        tf = {}
+        for k, lo, hi in (("tfSec", 5, 60), ("pivot", 1, 20), ("tolMult", 0.01, 5), ("zoneTol", 0.05, 5), ("minZone", 1, 10), ("srLook", 50, 2000),
+                          ("minTouches", 2, 10), ("wick", 0.5, 10), ("strongBody", 0.1, 1), ("invLook", 1, 20), ("minScore", 0, 100), ("delaySec", 0, 30),
+                          ("stake", 0, 1e6), ("maxStake", 0, 1e6), ("maxDayLoss", 0, 1e7), ("maxConsec", 1, 100), ("maxDay", 1, 1000), ("resumeAt", 0, 10**14)):
+            if num(t.get(k), lo, hi):
+                tf[k] = t[k]
+        if isinstance(t.get("stop"), bool):
+            tf["stop"] = t["stop"]
+        if isinstance(t.get("fibLevels"), list):
+            tf["fibLevels"] = [x for x in t["fibLevels"] if x in (0.236, 0.382, 0.5, 0.618)]
+        if isinstance(t.get("show"), dict):
+            tf["show"] = {k: bool(t["show"].get(k)) for k in ("tl", "fib", "sr", "mk")}
+        if tf:
+            out["tf"] = tf
     b = v.get("bb")
     if isinstance(b, dict) and isinstance(b.get("cool"), int) and not isinstance(b.get("cool"), bool) and 0 <= b["cool"] <= 60:
         out["bb"] = {"cool": b["cool"]}  # Bollinger + EMA 200: cooldown candles after each signal
@@ -611,7 +627,7 @@ def sync_watchers():
             if k not in procs:
                 procs[k] = subprocess.Popen([node, os.path.join(HERE, "watcher.js"), "--port", str(port)], cwd=HERE)
                 WATCH["mkt"] = mkt
-                log("Background watcher now follows: " + {"fx": "Forex & commodities", "otc": "OTC", "bb": "Bollinger + EMA 200", "rs": "RSI + BB snap-back"}.get(mkt, mkt) + " only.")
+                log("Background watcher now follows: " + {"fx": "Forex & commodities", "otc": "OTC", "tf": "Trendline + Fib", "bb": "Bollinger + EMA 200", "rs": "RSI + BB snap-back"}.get(mkt, mkt) + " only.")
 
 
 def stop_watchers():

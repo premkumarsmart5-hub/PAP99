@@ -151,24 +151,24 @@ Premamulu Live therefore downloads **20,000 candles per pair** from IQ Option:
 The first download takes about 20 requests per pair, so give it a minute or two. Training runs in the background, at roughly 15 seconds per pair on a phone.
 
 ## Which strategies are in the app (and why)
-Strategies are kept only while your own results show they can make money. At 85% payout a strategy needs **more than 54.1% wins** to break even.
+At 85% payout a strategy needs **more than 54.1% wins** to break even. These are the live results from the background watcher on this phone:
 
-**Removed:** ZigZag, Trendline + Fib, the All 3 mode, and earlier ALMA + Chop. These are the live results from the background watcher on this phone:
+| Strategy | Live trades | Win % | Net (stake units) | Status |
+|---|---|---|---|---|
+| Bollinger + EMA 200 | 52 | 61.5% | +7.2 | kept |
+| Trendline + Fib | 102 | 43.1% | −20.6 | kept (your choice) |
+| ZigZag | 296 | 41.9% | −66.6 | **removed** |
+| ALMA + Chop | 151 | 51.7% | −6.7 | removed earlier |
 
-| Strategy | Live trades | Win % | Net (stake units) |
-|---|---|---|---|
-| ZigZag | 296 | 41.9% | −66.6 |
-| Trendline + Fib | 102 | 43.1% | −20.6 |
-| ALMA + Chop | 151 | 51.7% | −6.7 |
-
-With this many trades, even their best case was below break-even, so the losses were not bad luck. All 3 only combined ZigZag, Trendline and Bollinger, so it went with them.
+**Removed:** ZigZag and the All 3 mode. ZigZag lost the most, over enough trades that it was not bad luck. All 3 only ran ZigZag, Trendline and Bollinger side by side, so it went too.
 
 **Kept:**
-* **Bollinger + EMA 200:** 52 live trades, 61.5% wins, net +7.2. This is the only strategy that made money live. 52 trades is still a small sample, so keep checking its record.
-* **RSI + BB snap-back:** too new to have live results yet. It stays on trial. Check its live record and backtest after about 30 trades.
+* **Bollinger + EMA 200:** the only strategy that has made money live. 52 trades is still a small sample, so keep checking its record.
+* **Trendline + Fib:** kept because you asked for it. Its live record is **below break-even** (43.1%, −20.6). Watch its record in the app, and use **🏆 Best strategy right now** to see when it is doing well.
+* **RSI + BB snap-back:** too new to have live results yet. Check its live record and backtest after about 30 trades.
 * **Forex & commodities, OTC:** the general analysis modes, unchanged.
 
-If a removed mode was selected on the phone, the app switches to Bollinger + EMA 200 and says so in the log.
+If ZigZag or All 3 was selected on the phone, the app switches to Bollinger + EMA 200 and says so in the log.
 
 ## 🏆 Best strategy right now (button)
 
@@ -176,6 +176,7 @@ Tap **🏆 Best strategy right now** (under the strategy buttons) to find out wh
 
 **What it does:**
 1. It backtests every strategy on every pair:
+   * Trendline + Fib;
    * Bollinger + EMA 200;
    * RSI + BB snap-back.
 
@@ -282,6 +283,74 @@ The **Bollinger + EMA 200** button switches the app and the background watcher t
 * every signal, with a CSV download.
 
 No win rate is promised: only the backtest on your own candles and practice-account results show how it does.
+
+## Trendline + Fib strategy mode (price action)
+The **Trendline + Fib** button switches the app and the background watcher to a price-action strategy. It works on **closed seconds-candles**: 5 s by default, with 10, 15, 30 or 60 s selectable. The **expiry** is separate: **30 sec** by default, with 1, 2, 3 or 5 min selectable, and it must be a whole number of candles. It runs on OTC pairs (and forex). It gives **signals only**: nothing is traded for you.
+
+**Rules:**
+* **Swing points** are confirmed after N candles on each side (non-repainting).
+* **Structure:**
+  * uptrend = higher highs and higher lows;
+  * downtrend = lower highs and lower lows;
+  * anything else = sideways, and no signal.
+* **Trendline:** drawn through the last two swing lows (up) or highs (down). If a candle closes clearly through it, it is broken and there are no signals.
+* **Fibonacci:** 0 / 23.6 / 38.2 / 50 / 61.8 / 100% of the latest completed swing.
+* **Support/resistance zones:** swing prices grouped together, needing at least 2 reactions.
+* **Candle confirmation** on the closed candle, in the trade direction:
+  * engulfing;
+  * rejection;
+  * long-wick rejection;
+  * strong close.
+
+**HIGHER ▲** needs all of these (**LOWER ▼** is the mirror image):
+* an uptrend;
+* price touching the trendline or a Fibonacci level and closing back above it;
+* a bullish confirmation candle;
+* no decisive break in the last few candles;
+* a score of at least 75.
+
+**Score:** trendline 25 + Fibonacci 25 + support/resistance 25 + candle 25. Every signal lists its reasons. The score counts confluences; it is **not** a probability of winning.
+
+**Duplicates:** one signal per setup, and one trade at a time per pair.
+
+**Assumptions:** the reference video could not be watched, so values the written brief does not fix are configurable assumptions, under **Settings**:
+* swing strength;
+* touch tolerance;
+* which Fibonacci levels count;
+* zone width and number of reactions;
+* wick and body sizes;
+* how many candles the break check covers;
+* the minimum trendline reactions.
+
+**Money management** (fixed amount only, no martingale or recovery):
+* fixed amount and maximum investment;
+* maximum daily loss;
+* maximum losses in a row;
+* daily trade limit;
+* **Stop / Resume trading**.
+
+When a limit is reached, signals stop.
+
+**Chart** in the panel:
+* candles;
+* the trendline (blue up, pink down) and Fibonacci levels (yellow, dashed);
+* support (green) and resistance (red) zones;
+* ▲▼ signal markers and ✓ ✗ results;
+* the entry price with the seconds left.
+
+Each overlay can be switched off.
+
+**Backtest:** the same rules as live, optionally on every candle timeframe. The report also has a **By expiry** table: the same candles tested at 30 sec, 1 min, 2 min, 3 min and 5 min expiry, so you can compare them directly. Results are shown:
+* overall, and for the older 70% versus the newest 30% of the history;
+* by asset, timeframe, market condition, direction, score and payout.
+
+Each result includes wins, losses, win %, P/L, the longest losing run and the maximum drawdown. The test includes an entry delay (default 2 s: the next candle's open price).
+
+**Limitations:**
+* The payout is the value you set (this connection only reads candles).
+* Live grading uses the signal candle's close as entry.
+* A 30-second trade leaves only a few seconds to enter after the notification.
+* Results on history never guarantee future wins: forward-test on the practice account.
 
 ## Notifications
 ### Notifications checklist

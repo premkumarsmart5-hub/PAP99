@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#dfe7f2">
+<meta name="theme-color" content="#0e1828">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-src https://s.tradingview.com https://www.tradingview.com; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <link rel="manifest" href="manifest.webmanifest">
@@ -13,22 +13,19 @@
 <meta name="application-name" content="Premamulu Live">
 <title>Premamulu Live</title>
 <style>
-/* Soft glass theme: calm blue / lavender / mint background, frosted cards, no pure white, no decorative animation. */
-:root{--card:rgba(255,255,255,.52);--card2:rgba(255,255,255,.38);--line:rgba(255,255,255,.75);--edge:rgba(120,144,180,.22);--soft:rgba(221,232,246,.72);
-  --tx:#26384f;--mut:#66788c;--acc:#5b8fd6;--acc2:#3d6aa8;--deep:#2f4f7f;--up:#3a9d66;--dn:#cf5a55;--up2:#3a9d66;--dn2:#cf5a55;--trk:rgba(160,182,210,.28);--warn:#a16207;
-  --glass:blur(14px) saturate(140%)}
+/* Matte dark navy + gold theme: flat surfaces, no gloss, no blur, soft off-white text, muted colours. */
+:root{--card:#16233a;--card2:#1a2a44;--line:#24354f;--edge:rgba(201,162,78,.10);--soft:#1d2d47;
+  --tx:#dfe4ec;--mut:#8f9cb1;--acc:#c9a24e;--acc2:#d6b363;--deep:#e3c57a;--up:#4caf7a;--dn:#d4625c;--up2:#4caf7a;--dn2:#d4625c;--trk:#22324c;--warn:#e0b45c;
+  --gold:#c9a24e;--goldbtn:#b8923f}
 *{box-sizing:border-box}
-html{background:#e6ecf4}
+html{background:#0e1828}
 body{margin:0 auto;color:var(--tx);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:12px 12px 28px;max-width:560px;line-height:1.4;background:transparent}
-body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
-  background:radial-gradient(42% 30% at 12% 8%,rgba(147,187,240,.55),transparent 70%),radial-gradient(38% 30% at 92% 22%,rgba(196,186,240,.45),transparent 70%),
-  radial-gradient(48% 34% at 40% 62%,rgba(170,214,236,.35),transparent 70%),radial-gradient(46% 34% at 70% 98%,rgba(168,230,212,.42),transparent 70%),
-  linear-gradient(160deg,#e3eaf4 0%,#e8e6f2 55%,#e1ecee 100%)}
+body::before{content:none}
 a{color:var(--acc2)}
 h1{font-size:20px;margin:2px 0 10px;color:var(--deep);display:flex;flex-direction:column}h1 span{font-size:12px;font-weight:600;color:var(--mut);margin-top:2px}
 h2{font-size:15px;margin:14px 0 6px;color:var(--deep)}
 /* glass surfaces */
-.card,.pc,.ag,.bg,.lg,#banner{background:var(--card);-webkit-backdrop-filter:var(--glass);backdrop-filter:var(--glass);border:1px solid var(--line);box-shadow:0 4px 18px rgba(47,79,127,.08),inset 0 0 0 1px var(--edge)}
+.card,.pc,.ag,.bg,.lg,#banner{background:var(--card);border:1px solid var(--line);box-shadow:0 2px 6px rgba(0,0,0,.18)}
 .card{border-radius:16px;padding:12px;margin:10px 0}
 .sh{display:flex;justify-content:space-between;align-items:baseline;font-size:12px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;color:var(--acc2);margin:0 2px 8px}
 .sh span{font-size:11px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--mut)}
@@ -37,77 +34,98 @@ summary{cursor:pointer;font-weight:700;padding:8px 0}summary::marker{color:var(-
 .top{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .card b{font-size:15px}small{display:block;color:var(--mut);margin-top:4px;font-size:12px}
 .card small b,.card .st b,.card .agl b{font-size:inherit}
-small.ok{color:#2f7d52}small.bad{color:#b4532a}.sm{font-size:12px;font-weight:600;color:var(--mut);padding:4px 0}
+small.ok{color:#7fd0a2}small.bad{color:#e39a6b}.sm{font-size:12px;font-weight:600;color:var(--mut);padding:4px 0}
 .note{color:var(--mut);font-size:12px;margin:8px 0}label.note{display:block}
 /* controls */
 input[type=text],input[type=number],select,button{font-size:16px;padding:12px;border-radius:12px;border:0;width:100%;margin:4px 0;font-family:inherit}
-input[type=text],input[type=number],select{background:rgba(255,255,255,.6);color:var(--tx);border:1px solid var(--line);box-shadow:inset 0 0 0 1px var(--edge)}
-button{background:linear-gradient(135deg,#76a3df,#5584c6);color:#fff;font-weight:700;cursor:pointer;box-shadow:0 2px 8px rgba(61,106,168,.18)}button:disabled{opacity:.5}
-.btn-soft{background:var(--soft);color:var(--acc2);box-shadow:inset 0 0 0 1px var(--edge)}.btn-danger{background:rgba(254,226,226,.7);color:#a83a36;box-shadow:inset 0 0 0 1px rgba(207,90,85,.2)}
+input[type=text],input[type=number],select{background:#121e31;color:var(--tx);border:1px solid var(--line)}
+button{background:var(--goldbtn);color:#17120a;font-weight:700;cursor:pointer;box-shadow:none}button:disabled{opacity:.5}
+.btn-soft{background:var(--soft);color:var(--acc2);box-shadow:inset 0 0 0 1px var(--line)}.btn-danger{background:#3a1f24;color:#e08a84;box-shadow:inset 0 0 0 1px #5a2a2e}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 #mkt{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-#mkt button,#seg button{background:var(--soft);color:var(--acc2);margin:0;box-shadow:inset 0 0 0 1px var(--edge)}
+#mkt button,#seg button{background:var(--soft);color:#c3ccd9;margin:0;box-shadow:inset 0 0 0 1px var(--line)}
 #mkt button{padding:12px 6px;font-size:14px;line-height:1.25}
-#mkt button.on,#seg button.on{background:linear-gradient(135deg,#76a3df,#5584c6);color:#fff;box-shadow:0 2px 8px rgba(61,106,168,.25)}
-#bnBtn{background:linear-gradient(135deg,#5f7fb3,#3f5f92);margin:10px 0 0}
+#mkt button.on,#seg button.on{background:var(--goldbtn);color:#17120a;box-shadow:none}
+#bnBtn{background:#24375a;color:#e3c57a;box-shadow:inset 0 0 0 1px #3a5078;margin:10px 0 0}
 #seg{display:grid;grid-template-columns:repeat(auto-fit,minmax(64px,1fr));gap:8px;margin:0 0 6px}
 #seg button{padding:12px 0;font-size:16px}
-#notifBtn{margin:4px 0}#notifBtn.on{background:rgba(214,240,224,.8);color:#2f6b47;box-shadow:inset 0 0 0 1px rgba(58,157,102,.2)}#notifBtn.off{background:rgba(226,232,240,.8);color:#52606f;box-shadow:none}
+#notifBtn{margin:4px 0}#notifBtn.on{background:#1d3a2c;color:#8fd6ac;box-shadow:inset 0 0 0 1px #2c5240}#notifBtn.off{background:#26303f;color:#9aa5b5;box-shadow:none}
 /* pair selection: fold away, two per row, grouped */
 #pairsel>summary{display:flex;flex-direction:column;gap:2px;list-style:none;padding:12px 0}#pairsel>summary::-webkit-details-marker{display:none}
 #pairsel>summary .sh{margin:0 2px}#pairsel>summary .tg{font-size:12px;color:var(--acc2);font-weight:700}
 #pairsum{font-size:13px;font-weight:600;color:var(--tx);margin:0 2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chips{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding-bottom:6px}
 .chips .cg{grid-column:1/-1;font-size:11px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;color:var(--mut);margin:6px 2px 0}
-.chips label{display:flex;align-items:center;gap:8px;background:var(--soft);border-radius:12px;padding:10px 12px;font-size:14px;font-weight:600;color:var(--acc2);box-shadow:inset 0 0 0 1px var(--edge);cursor:pointer}
-.chips label:has(input:checked){background:linear-gradient(135deg,#76a3df,#5584c6);color:#fff;box-shadow:0 2px 8px rgba(61,106,168,.25)}
-.chips input{margin:0;accent-color:#3d6aa8;width:16px;height:16px}
+.chips label{display:flex;align-items:center;gap:8px;background:var(--soft);border-radius:12px;padding:10px 12px;font-size:14px;font-weight:600;color:#c3ccd9;box-shadow:inset 0 0 0 1px var(--line);cursor:pointer}
+.chips label:has(input:checked){background:#3a3220;color:#e3c57a;box-shadow:inset 0 0 0 1px var(--gold)}
+.chips input{margin:0;accent-color:#c9a24e;width:16px;height:16px}
 /* small pieces */
 .tag{padding:7px 10px;border-radius:8px;font-weight:700;font-size:13px;background:var(--soft);color:var(--mut);text-align:center;min-width:88px}
-.tag.call{background:var(--up);color:#fff}.tag.put{background:var(--dn);color:#fff}.tag.weak{border:1px dashed #c08a2e;color:#a16207}
+.tag.call{background:var(--up);color:#fff}.tag.put{background:var(--dn);color:#fff}.tag.weak{border:1px dashed #c9a24e;color:#e0b45c}
 .chips2{margin-top:6px}.chip{display:inline-block;font-size:11px;padding:3px 7px;border-radius:6px;background:var(--soft);margin:2px 3px 2px 0;color:var(--mut)}
-.chip.up{background:rgba(214,240,224,.85);color:#2f6b47}.chip.dn{background:rgba(250,222,220,.85);color:#9b3430}
+.chip.up{background:#1d3a2c;color:#8fd6ac}.chip.dn{background:#3a1f24;color:#e08a84}
 .lg{display:flex;justify-content:space-between;align-items:center;gap:8px;border-radius:12px;padding:8px 10px;margin:5px 0;font-size:12px}
 .mini{width:auto;padding:6px 10px;margin:0 0 0 4px;font-size:12px}.mini.w{background:var(--up)}.mini.l{background:var(--dn)}
-.res{font-weight:800;padding:4px 8px;border-radius:6px;color:#fff}.res.W{background:var(--up)}.res.L{background:var(--dn)}
+.res{font-weight:800;padding:4px 8px;border-radius:6px;color:#0f1a2b}.res.W{background:var(--up)}.res.L{background:var(--dn)}
 .bt{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}.bt td,.bt th{padding:6px 4px;text-align:center;border-bottom:1px solid var(--edge)}
-.bt th{color:var(--mut);font-weight:600;background:rgba(221,232,246,.45)}.bt td:first-child,.bt th:first-child{text-align:left}.bt .g{color:#2f7d52;font-weight:700}.bt .win{background:rgba(214,240,224,.8);border-radius:6px}
+.bt th{color:var(--mut);font-weight:600;background:#1a2a44}.bt td:first-child,.bt th:first-child{text-align:left}.bt .g{color:#7fd0a2;font-weight:700}.bt .win{background:#1d3a2c;border-radius:6px}
 .ag{display:grid;grid-template-columns:auto 1fr;gap:8px 10px;align-items:start;border-radius:14px;padding:10px 12px;margin:6px 0}
 .ag .ic{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;font-size:17px;font-weight:900}
 .ag b{font-size:14px}.ag small{margin-top:2px}.agl{font-size:11px;color:var(--mut);margin:3px 0;line-height:1.35}.agl b{color:var(--tx);font-size:11px}
-.bg{border-radius:12px;padding:9px 11px;margin:6px 0;font-size:12px;border-left:4px solid #9dbbe3}
-.bg.open{border-left-color:#c08a2e;background:rgba(254,243,199,.55)}.bg b{font-size:14px}.bg .r{float:right;font-weight:800}
-.callt{color:#2f7d52}.putt{color:#b8433e}
-iframe{width:100%;height:340px;border:0;border-radius:12px;background:#f4f7fb}
+.bg{border-radius:12px;padding:9px 11px;margin:6px 0;font-size:12px;border-left:4px solid #3a5078}
+.bg.open{border-left-color:var(--gold);background:#231f18}.bg b{font-size:14px}.bg .r{float:right;font-weight:800}
+.callt{color:#7fd0a2}.putt{color:#e08a84}
+iframe{width:100%;height:340px;border:0;border-radius:12px;background:#111c2e}
 canvas{border:1px solid var(--line)}
-details.rules{margin:6px 0;background:rgba(221,232,246,.45);border:1px solid var(--line);border-radius:12px;padding:0 10px}details.rules[open]{padding-bottom:8px}
+.sh{color:var(--gold)}.lh b{color:var(--gold)}h1{color:#e3c57a}
+details.rules{margin:6px 0;background:#132033;border:1px solid var(--line);border-radius:12px;padding:0 10px}details.rules[open]{padding-bottom:8px}
 /* signal card (only real signals; otherwise a calm "no signal yet" card) */
 #banner{position:relative;overflow:hidden;border-radius:18px;padding:16px;text-align:center;margin-top:10px;color:var(--tx)}
-#banner.call{background:linear-gradient(160deg,rgba(58,157,102,.92),rgba(98,190,138,.9));color:#fff}
-#banner.put{background:linear-gradient(160deg,rgba(190,78,72,.92),rgba(222,122,112,.9));color:#fff}
-#banner.unv{border:2px dashed #c08a2e}
+#banner.call{background:#1c4a35;border-color:#4caf7a;color:#eef3f0}
+#banner.put{background:#4e2427;border-color:#d4625c;color:#f3eeee}
+#banner.unv{border:2px dashed var(--gold)}
 #banner .big{font-size:26px;font-weight:800}#banner .line{font-size:14px;margin-top:6px}
-.logb{background:rgba(255,255,255,.25);color:#fff;margin-top:10px;font-size:14px;padding:10px;box-shadow:none}
-.hpair{font-size:20px;font-weight:800;letter-spacing:.5px}.hrank{display:inline-block;font-size:11px;font-weight:800;background:rgba(255,255,255,.85);color:var(--deep);border-radius:20px;padding:3px 10px;margin-bottom:6px}
+.logb{background:rgba(255,255,255,.12);color:#eef0f4;margin-top:10px;font-size:14px;padding:10px;box-shadow:none}
+.hpair{font-size:20px;font-weight:800;letter-spacing:.5px}.hrank{display:inline-block;font-size:11px;font-weight:800;background:var(--gold);color:#17120a;border-radius:20px;padding:3px 10px;margin-bottom:6px}
 .hdir{font-size:46px;font-weight:900;line-height:1.05;margin:4px 0;display:flex;align-items:center;justify-content:center;gap:10px}
 .hstats{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center;margin:10px 0 6px}
-.hstat{background:rgba(255,255,255,.2);border-radius:12px;padding:8px}.hstat b{display:block;font-size:22px}.hstat span{font-size:11px;opacity:.9}
+.hstat{background:rgba(0,0,0,.22);border-radius:12px;padding:8px}.hstat b{display:block;font-size:22px}.hstat span{font-size:11px;opacity:.9}
 .ring{width:74px;height:74px;position:relative}.ring svg{transform:rotate(-90deg)}.ring circle{fill:none;stroke-width:6}
-.ring .bg{stroke:rgba(255,255,255,.3);border:0;background:none;padding:0;margin:0;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}.ring .fg{stroke:#fff;stroke-linecap:round;transition:stroke-dashoffset 1s linear}
+.ring .bg{stroke:rgba(255,255,255,.18);border:0;background:none;padding:0;margin:0;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}.ring .fg{stroke:#e3c57a;stroke-linecap:round;transition:stroke-dashoffset 1s linear}
 .ring div{position:absolute;inset:0;display:grid;place-items:center;font-weight:800;font-size:15px}
-.hline{font-size:14px;margin-top:6px}.hiq{margin-top:8px;background:rgba(255,255,255,.22);border-radius:10px;padding:9px;font-size:15px}
+.hline{font-size:14px;margin-top:6px}.hiq{margin-top:8px;background:rgba(0,0,0,.22);border-radius:10px;padding:9px;font-size:15px}
 .pop{animation:pop .35s ease-out}@keyframes pop{from{opacity:.3}}
 .wt{font-size:18px;font-weight:800;color:var(--deep)}.ws{font-size:13px;color:var(--mut);margin-top:4px}
-.wc{display:inline-flex;gap:8px;align-items:baseline;margin-top:10px;background:var(--soft);border-radius:12px;padding:8px 14px;color:var(--acc2);font-size:13px}.wc b{font-size:20px;color:var(--deep)}
+.wc{display:inline-flex;gap:8px;align-items:baseline;margin-top:10px;background:#132033;border:1px solid var(--line);border-radius:12px;padding:8px 14px;color:var(--acc2);font-size:13px}.wc b{font-size:20px;color:var(--deep)}
 .wn{font-size:12px;color:var(--mut);margin-top:8px}
-#clock{text-align:center;color:var(--mut);margin:8px 0;font-size:12px}
+#clock{margin:8px 0}
+/* big candle timer: the ring fills while the candle runs; after the close it shows the refresh, then "Updated" */
+.tmr{display:grid;grid-template-columns:auto 1fr;gap:14px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:12px 14px;box-shadow:0 2px 6px rgba(0,0,0,.18)}
+.tring{position:relative;width:132px;height:132px}.tring svg{width:132px;height:132px;transform:rotate(-90deg)}
+.tring circle{fill:none;stroke-width:9}.tring .tb{stroke:#22324c}.tring .tf{stroke:var(--gold);stroke-linecap:round;transition:stroke-dashoffset 1s linear}
+.tnum{position:absolute;inset:0;display:grid;place-items:center;align-content:center;font-variant-numeric:tabular-nums}
+.tnum b{font-size:40px;font-weight:800;color:#e3c57a;line-height:1;letter-spacing:1px}.tnum span{font-size:10px;color:var(--mut);margin-top:4px;letter-spacing:.8px;text-transform:uppercase}
+.tmr.soon .tnum b{color:#f0cf7f}.tmr.soon .tf{stroke:#e0b45c}
+.tinfo{min-width:0}.tl1{font-size:12px;color:var(--mut)}.tl2{font-size:15px;font-weight:700;color:var(--tx);margin-top:2px}.tl3{font-size:12px;color:var(--mut);margin-top:6px}
+.tstat{margin-top:8px;font-size:13px;font-weight:700;border-radius:10px;padding:7px 10px;background:#132033;border:1px solid var(--line);color:var(--mut)}
+.tbar{height:4px;border-radius:3px;background:#22324c;margin-top:6px;overflow:hidden;position:relative;opacity:0}
+.tbar i{position:absolute;top:0;bottom:0;width:40%;border-radius:3px;background:var(--gold)}
+.tmr.ref .tstat{color:#e3c57a;border-color:#4a3f22;background:#2e2818}.tmr.ref .tbar{opacity:1}.tmr.ref .tbar i{animation:tsweep 1.1s ease-in-out infinite}
+.tmr.ref .tring svg{animation:tspin 1.2s linear infinite}.tmr.ref .tf{transition:none}
+.tmr.done .tstat{color:#8fd6ac;border-color:#2c5240;background:#1d3a2c}
+.tdots::after{content:"";animation:tdots 1.2s steps(4) infinite}
+@keyframes tspin{from{transform:rotate(-90deg)}to{transform:rotate(270deg)}}
+@keyframes tsweep{0%{left:-40%}100%{left:100%}}
+@keyframes tdots{0%{content:""}25%{content:"."}50%{content:".."}75%{content:"..."}}
+.pc.fresh{animation:fresh 1.4s ease-out}@keyframes fresh{0%{box-shadow:0 0 0 2px rgba(201,162,78,.75)}100%{box-shadow:0 2px 6px rgba(0,0,0,.18)}}
+@media (max-width:360px){.tring,.tring svg{width:112px;height:112px}.tnum b{font-size:34px}}
 /* pair cards: list, or compact two per row (tap a card to open its details) */
 .lh{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:16px 2px 2px}.lh b{font-size:12px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;color:var(--acc2)}.lh span{font-size:11px;color:var(--mut)}
 #pview{width:auto;margin:0;padding:6px 12px;font-size:12px}
-.pc{border-radius:16px;padding:12px;margin:8px 0;border-left:5px solid #9dbbe3}
+.pc{border-radius:16px;padding:12px;margin:8px 0;border-left:5px solid #3a5078}
 .pc.call{border-left-color:var(--up2)}.pc.put{border-left-color:var(--dn2)}
-.pc.sig.call{background:linear-gradient(90deg,rgba(214,240,224,.85),var(--card) 70%)}.pc.sig.put{background:linear-gradient(90deg,rgba(250,222,220,.85),var(--card) 70%)}
-.pc.flash{box-shadow:0 0 0 2px rgba(91,143,214,.5)}
+.pc.sig.call{background:#1a3a2d}.pc.sig.put{background:#3c2226}
+.pc.flash{box-shadow:0 0 0 2px rgba(201,162,78,.55)}
 #pairs.compact{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}#pairs.compact .pc{margin:0;cursor:pointer}
 #pairs.compact .pc:not(.open)>:not(.r1){display:none}
 #pairs.compact .pc:not(.open) .r1{grid-template-columns:1fr;gap:6px}#pairs.compact .pc:not(.open) .rk{display:none}
@@ -116,21 +134,21 @@ details.rules{margin:6px 0;background:rgba(221,232,246,.45);border:1px solid var
 .pc .tap{display:none}#pairs.compact .pc .tap{display:block;font-size:10px;color:var(--mut);margin-top:2px}
 .r1{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center}
 .rk{width:30px;height:30px;border-radius:50%;background:var(--soft);color:var(--acc2);display:grid;place-items:center;font-weight:900;font-size:13px}
-.rk.g{background:rgba(253,230,138,.85);color:#78350f}.rk.s{background:rgba(226,232,240,.9);color:#334155}.rk.b{background:rgba(254,215,170,.85);color:#7c2d12}
+.rk.g{background:#c9a24e;color:#17120a}.rk.s{background:#8f9cb1;color:#121a26}.rk.b{background:#9a6a3a;color:#f1e6d8}
 .pn{font-size:17px;font-weight:800}.pp{font-size:11px;color:var(--mut)}
 .pill{font-weight:900;font-size:16px;padding:9px 10px;border-radius:12px;min-width:100px;text-align:center;letter-spacing:.5px}
-.pill.call{background:var(--up2);color:#fff}.pill.put{background:var(--dn2);color:#fff}
-.pill.lean{background:transparent;border:2px dashed;font-size:15px}.pill.lean.call{color:#2f7d52;border-color:var(--up2)}.pill.lean.put{color:#b8433e;border-color:var(--dn2)}
-.pill.wait{background:var(--soft);color:var(--acc2);font-size:14px}
+.pill.call{background:var(--up2);color:#0f1a14}.pill.put{background:var(--dn2);color:#1a0f0f}
+.pill.lean{background:transparent;border:2px dashed;font-size:15px}.pill.lean.call{color:#7fd0a2;border-color:var(--up2)}.pill.lean.put{color:#e08a84;border-color:var(--dn2)}
+.pill.wait{background:var(--soft);color:#c3ccd9;font-size:14px}
 .mt{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}.mt .lb{font-size:11px;color:var(--mut);display:flex;justify-content:space-between}
 .mt .lb b{color:var(--tx);font-size:15px}.bar{height:8px;background:var(--trk);border-radius:6px;overflow:hidden;margin-top:4px}
-.bar i{display:block;height:100%;width:100%;transform-origin:left;border-radius:6px;background:linear-gradient(90deg,#9cc0ea,#5b8fd6)}
-.bar.w i{background:linear-gradient(90deg,#9fd8b6,#3a9d66)}
+.bar i{display:block;height:100%;width:100%;transform-origin:left;border-radius:6px;background:#c9a24e}
+.bar.w i{background:#4caf7a}
 .bd{display:grid;grid-template-columns:104px 1fr 34px;gap:4px 8px;align-items:center;margin-top:10px;font-size:11px;color:var(--mut)}
-.dv{position:relative;height:7px;background:var(--trk);border-radius:4px}.dv::after{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;background:#90a4ae}
+.dv{position:relative;height:7px;background:var(--trk);border-radius:4px}.dv::after{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;background:#5a6a85}
 .dv i{position:absolute;left:50%;top:0;height:100%;width:50%;transform-origin:left;border-radius:0 4px 4px 0}.dv i.up{background:var(--up2)}.dv i.dn{background:var(--dn2)}
-.bd .vv{text-align:right;font-weight:700}.vv.up{color:#2f7d52}.vv.dn{color:#b8433e}
-.st{margin-top:9px;font-size:12px;padding:8px 10px;border-radius:10px;background:rgba(221,232,246,.45);border:1px solid var(--line);color:var(--mut)}.st.ok{background:rgba(214,240,224,.75);color:#2f6b47}.st.off{background:rgba(254,243,199,.7);color:#8a5a12}
+.bd .vv{text-align:right;font-weight:700}.vv.up{color:#7fd0a2}.vv.dn{color:#e08a84}
+.st{margin-top:9px;font-size:12px;padding:8px 10px;border-radius:10px;background:#132033;border:1px solid var(--line);color:var(--mut)}.st.ok{background:#1d3a2c;border-color:#2c5240;color:#8fd6ac}.st.off{background:#2e2818;border-color:#4a3f22;color:#e0b45c}
 .upd{float:right;font-size:10px;color:var(--acc2)}
 .sk{height:12px;border-radius:6px;margin-top:8px;background:var(--trk)}.scan{background:var(--trk)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
@@ -174,8 +192,8 @@ details.rules{margin:6px 0;background:rgba(221,232,246,.45);border:1px solid var
   </details>
 
   <div class="lh"><b>4 · Signal now</b><span>trade only a green or red signal card</span></div>
-  <div id="banner"></div>
   <div id="clock"></div>
+  <div id="banner"></div>
 
   <button id="bestBtn">Find best expiry (tests 5, 10, 15 min on all pairs)</button>
   <div id="best"></div>
@@ -1417,10 +1435,10 @@ function bbSync(){   // every live signal is kept in its own list (wins AND loss
     if(!o){BBLOG.push(v);ch=true;}else if(JSON.stringify(o)!==JSON.stringify(v)){Object.assign(o,v);ch=true;}}
   if(ch){BBLOG.sort((a,b)=>a.closeT-b.closeT);BBLOG=BBLOG.slice(-5000);try{localStorage.setItem("bb_log",JSON.stringify(BBLOG));}catch(e){}}}
 function bbStatus(q,now){now=now||Date.now();
-  if(q.res==="W"||q.res==="L"||q.res==="D")return {txt:"EXPIRED · "+(q.res==="W"?"WIN":q.res==="L"?"LOSS":"DRAW"),col:q.res==="W"?"#15803d":q.res==="L"?"#dc2626":"#64748b"};
-  if(q.res==="X")return {txt:"EXPIRED · not graded (no candle data)",col:"#5b7186"};
-  if(now<q.expiryAt)return {txt:"ACTIVE",col:"#d97706",until:q.expiryAt};
-  return {txt:"EXPIRED · grading...",col:"#64748b"};}
+  if(q.res==="W"||q.res==="L"||q.res==="D")return {txt:"EXPIRED · "+(q.res==="W"?"WIN":q.res==="L"?"LOSS":"DRAW"),col:q.res==="W"?"#7fd0a2":q.res==="L"?"#e07a72":"#9aa5b5"};
+  if(q.res==="X")return {txt:"EXPIRED · not graded (no candle data)",col:"#8f9cb1"};
+  if(now<q.expiryAt)return {txt:"ACTIVE",col:"#e0b45c",until:q.expiryAt};
+  return {txt:"EXPIRED · grading...",col:"#9aa5b5"};}
 function processBB(pair,cs,tf,expected,mk){
   const last=cs[cs.length-1],closeT=last.t+tf,stale=Date.now()-last.t>Math.max(20*60000,4*tf),fresh=last.t>=expected;
   const scan=ScannerAgent.inspect(pair,cs,tf);AnalystAgent.resolve(pair,cs,tf);bbSync();
@@ -1458,24 +1476,24 @@ const bbLiveRows=()=>BBLOG.map(q=>{const b=q.bb||{};return {pair:q.pair,side:q.s
 function bbDrawChart(){
   const cv=$("bbCv");if(IS_WATCHER||!cv||!cv.getContext)return;const pair=BBS.pair&&S.pairs.includes(BBS.pair)?BBS.pair:S.pairs[0];const h0=pair&&hist[pair+"|"+tfm()];
   const W=cv.clientWidth||340,H=280,dpr=window.devicePixelRatio||1;cv.width=W*dpr;cv.height=H*dpr;const g=cv.getContext("2d");if(!g)return;g.scale(dpr,dpr);g.clearRect(0,0,W,H);
-  g.font="11px system-ui";g.fillStyle="#5b7186";if(!h0){g.fillText("Waiting for candles...",10,20);return;}
+  g.font="11px system-ui";g.fillStyle="#8f9cb1";if(!h0){g.fillText("Waiting for candles...",10,20);return;}
   const all=closedOf(h0,TF()).slice(-1500),I=bbInd(all),N=Math.min(70,all.length),i0=all.length-N,ph=H-18,padR=56,L=all.length-1;
   let hi=-Infinity,lo=Infinity;for(let i=i0;i<all.length;i++)for(const v of [all[i].h,all[i].l,I.up[i],I.lo[i],I.ema[i]])if(Number.isFinite(v)){hi=Math.max(hi,v);lo=Math.min(lo,v);}
   const rg=(hi-lo)||1e-9;hi+=rg*0.08;lo-=rg*0.08;const cw=(W-padR)/N,X=i=>(i-i0+0.5)*cw,Y=v=>6+(hi-v)/(hi-lo)*(ph-12);
-  g.strokeStyle="#dbe7f3";g.lineWidth=1;g.strokeRect(0.5,0.5,W-padR,ph);
+  g.strokeStyle="#26364f";g.lineWidth=1;g.strokeRect(0.5,0.5,W-padR,ph);
   g.fillStyle="rgba(56,189,248,0.07)";g.beginPath();let st=false;for(let i=i0;i<all.length;i++){if(!Number.isFinite(I.up[i]))continue;st?g.lineTo(X(i),Y(I.up[i])):g.moveTo(X(i),Y(I.up[i]));st=true;}
   for(let i=all.length-1;i>=i0;i--){if(Number.isFinite(I.lo[i]))g.lineTo(X(i),Y(I.lo[i]));}g.fill();
   const line=(arr,col,w,dash)=>{g.strokeStyle=col;g.lineWidth=w;g.setLineDash(dash||[]);g.beginPath();let s=false;for(let i=i0;i<all.length;i++){if(!Number.isFinite(arr[i])){s=false;continue;}s?g.lineTo(X(i),Y(arr[i])):g.moveTo(X(i),Y(arr[i]));s=true;}g.stroke();g.setLineDash([]);};
-  line(I.up,"#0284c7",1.3);line(I.lo,"#0284c7",1.3);line(I.mid,"#5b7186",1,[4,3]);line(I.ema,"#f59e0b",1.8);
-  for(let i=i0;i<all.length;i++){const c=all[i],up=c.c>=c.o;g.strokeStyle=g.fillStyle=up?"#22c55e":"#ef4444";g.lineWidth=1;
+  line(I.up,"#5ab0e0",1.3);line(I.lo,"#5ab0e0",1.3);line(I.mid,"#8f9cb1",1,[4,3]);line(I.ema,"#f59e0b",1.8);
+  for(let i=i0;i<all.length;i++){const c=all[i],up=c.c>=c.o;g.strokeStyle=g.fillStyle=up?"#4caf7a":"#d4625c";g.lineWidth=1;
     g.beginPath();g.moveTo(X(i),Y(c.h));g.lineTo(X(i),Y(c.l));g.stroke();const y1=Y(Math.max(c.o,c.c)),y2=Y(Math.min(c.o,c.c));g.fillRect(X(i)-cw*0.32,y1,cw*0.64,Math.max(1,y2-y1));}
-  for(let i=Math.max(i0,1);i<all.length;i++){const e=bbEval(I,i);if(!e.side)continue;const up=e.side==="CALL";g.fillStyle=up?"#22c55e":"#ef4444";g.font="bold 15px system-ui";
+  for(let i=Math.max(i0,1);i<all.length;i++){const e=bbEval(I,i);if(!e.side)continue;const up=e.side==="CALL";g.fillStyle=up?"#4caf7a":"#d4625c";g.font="bold 15px system-ui";
     g.fillText(up?"▲":"▼",X(i)-6,up?Math.min(ph-2,Y(all[i].l)+16):Math.max(14,Y(all[i].h)-5));}
   for(const q of bbTrades().filter(q=>q.pair===pair)){const i=all.findIndex(c=>c.t+TF()===q.closeT);if(i<i0||i<0)continue;
-    if(q.res==="W"||q.res==="L"){g.fillStyle=q.res==="W"?"#15803d":"#dc2626";g.font="bold 12px system-ui";g.fillText(q.res==="W"?"✓":"✗",X(Math.min(L,i+BB.expC))-4,14);}}
+    if(q.res==="W"||q.res==="L"){g.fillStyle=q.res==="W"?"#7fd0a2":"#e07a72";g.font="bold 12px system-ui";g.fillText(q.res==="W"?"✓":"✗",X(Math.min(L,i+BB.expC))-4,14);}}
   g.font="11px system-ui";const fv=v=>Number.isFinite(v)?fpx(pair,v):"-";
-  g.fillStyle="#f59e0b";g.fillText("EMA 200 "+fv(I.ema[L]),4,ph+14);g.fillStyle="#0284c7";g.fillText("BB "+fv(I.lo[L])+" / "+fv(I.up[L]),130,ph+14);
-  g.fillStyle="#5b7186";g.fillText(fpx(pair,hi),W-padR+2,12);g.fillText(fpx(pair,lo),W-padR+2,ph-2);g.fillText(uM(all[L].t),W-padR+2,ph+14);
+  g.fillStyle="#f59e0b";g.fillText("EMA 200 "+fv(I.ema[L]),4,ph+14);g.fillStyle="#5ab0e0";g.fillText("BB "+fv(I.lo[L])+" / "+fv(I.up[L]),130,ph+14);
+  g.fillStyle="#8f9cb1";g.fillText(fpx(pair,hi),W-padR+2,12);g.fillText(fpx(pair,lo),W-padR+2,ph-2);g.fillText(uM(all[L].t),W-padR+2,ph+14);
 }
 function renderBB(){
   const el=$("bbpanel");if(!el||IS_WATCHER)return;if(S.mkt!=="bb"){el.innerHTML="";return;}
@@ -1489,7 +1507,7 @@ function renderBB(){
   const grpL=f=>{const g={};for(const q of BBLOG)(g[f(q)]=g[f(q)]||[]).push(q);return Object.fromEntries(Object.entries(g).map(([k,v])=>[k,lstats(v)]));};
   const be=1/(1+S.payout/100);
   const sigRow=q=>{const b=q.bb||{},s=bbStatus(q,now);return `<div class="bg"><span class="r" style="color:${s.col}">${s.until?`ACTIVE · <span data-until="${s.until}">${mmss(Math.max(0,Math.ceil((s.until-now)/1000)))}</span> left`:s.txt}</span>
-    <b style="color:${q.side==="CALL"?"#22c55e":"#ef4444"}">${q.side==="CALL"?"▲ CALL":"▼ PUT"}</b> <b>${esc(q.pair)}</b> · Bollinger + EMA 200 · signal ${uS(q.closeT)} UAE · expiry 5 min (${uM(q.expiryAt)})
+    <b style="color:${q.side==="CALL"?"#4caf7a":"#d4625c"}">${q.side==="CALL"?"▲ CALL":"▼ PUT"}</b> <b>${esc(q.pair)}</b> · Bollinger + EMA 200 · signal ${uS(q.closeT)} UAE · expiry 5 min (${uM(q.expiryAt)})
     <br><small>Entry reference ${q.entryFinal?fpx(q.pair,q.entry)+" (open of the next candle)":"= open of the next candle (≈ "+fpx(q.pair,q.entry)+")"}${q.exit!=null?" → expiry close "+fpx(q.pair,q.exit):""}
     ${b.ema!=null?`<br>EMA 200 ${fpx(q.pair,b.ema)} · BB upper ${fpx(q.pair,b.up)} · middle ${fpx(q.pair,b.mid)} · lower ${fpx(q.pair,b.lo)}
     <br>Confirmation candle ${uM(b.t)} UAE: O ${fpx(q.pair,b.open)} H ${fpx(q.pair,b.high)} L ${fpx(q.pair,b.low)} C ${fpx(q.pair,b.close)} (${b.close>b.open?"bullish":"bearish"}) · previous close ${fpx(q.pair,b.pc)} ${q.side==="CALL"?"below lower":"above upper"} band ${fpx(q.pair,q.side==="CALL"?b.pLo:b.pUp)}`:""}</small></div>`;};
@@ -1500,29 +1518,29 @@ function renderBB(){
       <small>${Bx.pairs.length} pair(s), closed 1-minute IQ Option candles from ${uM(Bx.from)} (${zzDay(Bx.from)}) to ${uM(Bx.to)} (${zzDay(Bx.to)}) UAE, ${m.days.toFixed(1)} days. Same rules as live. Entry = open of the candle after the confirmation candle; result = close 5 minutes later. Cooldown ${Bx.cool} candle(s)${m.cooled?` (${m.cooled} setup(s) skipped by it)`:""}${m.gapSkip?` · ${m.gapSkip} signal(s) not graded (missing candles)`:""}. Break-even at ${Bx.payout}%: ${(m.be*100).toFixed(1)}%.</small>
       <table class="bt" style="font-size:11px">${hdr}${row("All",m.all,m.be)}${row("CALL",m.bySide.CALL,m.be)}${row("PUT",m.bySide.PUT,m.be)}${row("Older 70%",m.is,m.be)}${row("Newest 30% (unseen check)",m.oos,m.be)}</table>
       <small>${m.all.draws?`${m.all.draws} draw(s), not counted in win % · `:""}longest losing run ${m.all.maxLossStreak} · P/L ${m.all.pl>=0?"+":""}${m.all.pl.toFixed(1)} units (1 unit per signal)</small>
-      <div style="margin:6px 0;padding:8px;border-radius:9px;background:${m.proven?"#dcfce7":"#fef3c7"};color:${m.proven?"#166534":"#b45309"}"><b>${m.proven?"Newest 30%: above break-even even in the worst case":"NOT shown to beat break-even on the newest 30%"}</b>. A win rate is only what this history shows, not a promise.</div>
+      <div style="margin:6px 0;padding:8px;border-radius:9px;background:${m.proven?"#1d3a2c":"#2e2818"};color:${m.proven?"#8fd6ac":"#e0b45c"}"><b>${m.proven?"Newest 30%: above break-even even in the worst case":"NOT shown to beat break-even on the newest 30%"}</b>. A win rate is only what this history shows, not a promise.</div>
       ${tbl("By asset",m.byPair,m.be)}${tbl("By trading session (signal time)",m.bySession,m.be)}
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px"><small><b>Every signal</b> (newest first, losses included): ${m.trades.length}</small><button class="mini" data-bbcsv="bt" style="margin:0;background:#e3f1fd;color:#1565c0">Download CSV</button></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px"><small><b>Every signal</b> (newest first, losses included): ${m.trades.length}</small><button class="mini" data-bbcsv="bt" style="margin:0;background:#1d2d47;color:#d6b363">Download CSV</button></div>
       <div style="max-height:320px;overflow:auto"><table class="bt" style="font-size:11px"><tr><th>Time UAE</th><th>Asset</th><th>Dir</th><th>Entry</th><th>Exit</th><th>Result</th></tr>
-      ${shown.map(x=>`<tr><td>${zzDay(x.signalAt).slice(5)} ${uM(x.signalAt)}</td><td>${esc(x.pair.replace("-OTC"," OTC"))}</td><td style="color:${x.side==="CALL"?"#22c55e":"#ef4444"}">${x.side}</td><td>${fpx(x.pair,x.entry)}</td><td>${fpx(x.pair,x.exit)}</td><td style="color:${x.res==="W"?"#15803d":x.res==="L"?"#dc2626":"#64748b"}">${x.res==="W"?"WIN":x.res==="L"?"LOSS":"DRAW"}</td></tr>`).join("")}</table></div>
-      ${tr.length>30?`<button class="mini" data-bbbtall="1" style="background:#e3f1fd;color:#1565c0">${BBS.btAll?"Show the newest 30":"Show all "+tr.length}</button>`:""}</div>`;}
+      ${shown.map(x=>`<tr><td>${zzDay(x.signalAt).slice(5)} ${uM(x.signalAt)}</td><td>${esc(x.pair.replace("-OTC"," OTC"))}</td><td style="color:${x.side==="CALL"?"#4caf7a":"#d4625c"}">${x.side}</td><td>${fpx(x.pair,x.entry)}</td><td>${fpx(x.pair,x.exit)}</td><td style="color:${x.res==="W"?"#7fd0a2":x.res==="L"?"#e07a72":"#9aa5b5"}">${x.res==="W"?"WIN":x.res==="L"?"LOSS":"DRAW"}</td></tr>`).join("")}</table></div>
+      ${tr.length>30?`<button class="mini" data-bbbtall="1" style="background:#1d2d47;color:#d6b363">${BBS.btAll?"Show the newest 30":"Show all "+tr.length}</button>`:""}</div>`;}
   el.innerHTML=`<div class="card"><b>Bollinger Bands + EMA 200 · 5 minute expiry</b>
     <details class="rules"><summary class="sm">📖 Rules (tap to read)</summary>
     <small><b>Exact rules on CLOSED 1-minute candles.</b> Bollinger Bands 20 / 2.0 on close, EMA 200 on close.
-    <b style="color:#15803d">CALL ▲</b>: price above EMA 200, the previous candle closed below the lower band, the confirmation candle closes back inside the bands and is bullish.
-    <b style="color:#dc2626">PUT ▼</b>: price below EMA 200, the previous candle closed above the upper band, the confirmation candle closes back inside and is bearish.
+    <b style="color:#7fd0a2">CALL ▲</b>: price above EMA 200, the previous candle closed below the lower band, the confirmation candle closes back inside the bands and is bullish.
+    <b style="color:#e07a72">PUT ▼</b>: price below EMA 200, the previous candle closed above the upper band, the confirmation candle closes back inside and is bearish.
     Entry reference = open of the next 1-minute candle (enter right at its start); expiry 5 minutes. No signal without 200 candles for EMA 200, with missing candles, during the cooldown, or twice for the same setup. Signals only: nothing is traded for you, no martingale. No win rate is promised: check the backtest.</small>
-    <small style="color:#5b7186">Reading of the rules (not fixed by the prompt): "a subsequent candle" = the very next candle; "current price" = the confirmation candle's close; standard deviation and EMA as TradingView calculates them.</small></details>
+    <small style="color:#8f9cb1">Reading of the rules (not fixed by the prompt): "a subsequent candle" = the very next candle; "current price" = the confirmation candle's close; standard deviation and EMA as TradingView calculates them.</small></details>
     <div style="margin-top:6px">Chart <select data-bbpair="1" style="width:auto;padding:8px">${S.pairs.map(p=>`<option value="${p}" ${p===pair?"selected":""}>${lbl(p)}</option>`).join("")}</select>
-      <span style="font-size:12px"><b style="color:#0284c7">— BB 20/2</b> <b style="color:#5b7186">-- middle</b> <b style="color:#f59e0b">— EMA 200</b></span></div>
-    <canvas id="bbCv" style="width:100%;height:280px;display:block;margin-top:6px;background:#f4f7fb;border-radius:10px"></canvas>
+      <span style="font-size:12px"><b style="color:#5ab0e0">— BB 20/2</b> <b style="color:#8f9cb1">-- middle</b> <b style="color:#f59e0b">— EMA 200</b></span></div>
+    <canvas id="bbCv" style="width:100%;height:280px;display:block;margin-top:6px;background:#111c2e;border-radius:10px"></canvas>
     <div style="margin-top:6px;font-size:13px">Cooldown after each signal <input type="number" data-bbcool="1" value="${S.bb.cool}" min="0" max="60" step="1" style="width:70px;padding:7px"> candle(s)</div>
     ${HEART&&HEART.mkt==="bb"?`<small class="ok">Background watcher: last check ${uS(HEART.last||HEART.at)} · today ${HEART.today} notification signal(s)</small>`:""}
     <button data-bbbt="1" ${BBS.busy?"disabled":""}>${BBS.busy?"Backtesting...":"Backtest this strategy on history (report)"}</button>
     <small><b>Today (UAE)</b>: ${T.length} signal(s) · ${W} win · ${L} loss${D?` · ${D} draw`:""}${P?` · ${P} active`:""} · win rate ${n?(W/n*100).toFixed(1)+"%":"-"}</small>
     ${BBLOG.length?`${tbl(`Live record, all ${BBLOG.length} signal(s) on this phone, by asset`,grpL(q=>q.pair),be)}${tbl("Live record by trading session",grpL(q=>bbSession(q.closeT)),be)}
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px"><small><b>Live signals</b> (newest first, losses included)</small><button class="mini" data-bbcsv="live" style="margin:0;background:#e3f1fd;color:#1565c0">Download CSV</button></div>
-      ${liveShown.map(sigRow).join("")}${liveAll.length>10?`<button class="mini" data-bbliveall="1" style="background:#e3f1fd;color:#1565c0">${BBS.showAll?"Show the newest 10":"Show all "+liveAll.length}</button>`:""}`:`<small>No live signal yet.</small>`}</div>${bt}`;
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px"><small><b>Live signals</b> (newest first, losses included)</small><button class="mini" data-bbcsv="live" style="margin:0;background:#1d2d47;color:#d6b363">Download CSV</button></div>
+      ${liveShown.map(sigRow).join("")}${liveAll.length>10?`<button class="mini" data-bbliveall="1" style="background:#1d2d47;color:#d6b363">${BBS.showAll?"Show the newest 10":"Show all "+liveAll.length}</button>`:""}`:`<small>No live signal yet.</small>`}</div>${bt}`;
   bbDrawChart();
 }
 /* ---- RSI Extreme + Bollinger Bands snap-back strategy: live CALL / PUT on the newly closed 1-minute candle, 5-minute
@@ -1573,27 +1591,27 @@ const rsLiveRows=()=>RSLOG.map(q=>{const b=q.rs||{},x=b.ext||{};return {pair:q.p
 function rsDrawChart(){
   const cv=$("rsCv");if(IS_WATCHER||!cv||!cv.getContext)return;const pair=RSS.pair&&S.pairs.includes(RSS.pair)?RSS.pair:S.pairs[0];const h0=pair&&hist[pair+"|"+tfm()];
   const W=cv.clientWidth||340,H=320,dpr=window.devicePixelRatio||1;cv.width=W*dpr;cv.height=H*dpr;const g=cv.getContext("2d");if(!g)return;g.scale(dpr,dpr);g.clearRect(0,0,W,H);
-  g.font="11px system-ui";g.fillStyle="#5b7186";if(!h0){g.fillText("Waiting for candles...",10,20);return;}
+  g.font="11px system-ui";g.fillStyle="#8f9cb1";if(!h0){g.fillText("Waiting for candles...",10,20);return;}
   const all=closedOf(h0,TF()).slice(-1500),I=rsInd(all),N=Math.min(70,all.length),i0=all.length-N,ph=220,r0=ph+8,rh=H-r0-18,padR=56,L=all.length-1;
   let hi=-Infinity,lo=Infinity;for(let i=i0;i<all.length;i++)for(const v of [all[i].h,all[i].l,I.up[i],I.lo[i]])if(Number.isFinite(v)){hi=Math.max(hi,v);lo=Math.min(lo,v);}
   const rg=(hi-lo)||1e-9;hi+=rg*0.08;lo-=rg*0.08;const cw=(W-padR)/N,X=i=>(i-i0+0.5)*cw,Y=v=>6+(hi-v)/(hi-lo)*(ph-12),YR=v=>r0+(100-v)/100*rh;
-  g.strokeStyle="#dbe7f3";g.lineWidth=1;g.strokeRect(0.5,0.5,W-padR,ph);g.strokeRect(0.5,r0+0.5,W-padR,rh);
+  g.strokeStyle="#26364f";g.lineWidth=1;g.strokeRect(0.5,0.5,W-padR,ph);g.strokeRect(0.5,r0+0.5,W-padR,rh);
   g.fillStyle="rgba(56,189,248,0.07)";g.beginPath();let st=false;for(let i=i0;i<all.length;i++){if(!Number.isFinite(I.up[i]))continue;st?g.lineTo(X(i),Y(I.up[i])):g.moveTo(X(i),Y(I.up[i]));st=true;}
   for(let i=all.length-1;i>=i0;i--){if(Number.isFinite(I.lo[i]))g.lineTo(X(i),Y(I.lo[i]));}g.fill();
   const line=(arr,col,w,dash,Yf)=>{Yf=Yf||Y;g.strokeStyle=col;g.lineWidth=w;g.setLineDash(dash||[]);g.beginPath();let s=false;for(let i=i0;i<all.length;i++){if(!Number.isFinite(arr[i])){s=false;continue;}s?g.lineTo(X(i),Yf(arr[i])):g.moveTo(X(i),Yf(arr[i]));s=true;}g.stroke();g.setLineDash([]);};
-  line(I.up,"#0284c7",1.3);line(I.lo,"#0284c7",1.3);line(I.mid,"#5b7186",1,[4,3]);
-  for(let i=i0;i<all.length;i++){const c=all[i],up=c.c>=c.o;g.strokeStyle=g.fillStyle=up?"#22c55e":"#ef4444";g.lineWidth=1;
+  line(I.up,"#5ab0e0",1.3);line(I.lo,"#5ab0e0",1.3);line(I.mid,"#8f9cb1",1,[4,3]);
+  for(let i=i0;i<all.length;i++){const c=all[i],up=c.c>=c.o;g.strokeStyle=g.fillStyle=up?"#4caf7a":"#d4625c";g.lineWidth=1;
     g.beginPath();g.moveTo(X(i),Y(c.h));g.lineTo(X(i),Y(c.l));g.stroke();const y1=Y(Math.max(c.o,c.c)),y2=Y(Math.min(c.o,c.c));g.fillRect(X(i)-cw*0.32,y1,cw*0.64,Math.max(1,y2-y1));
     if(I.lowExt[i]||I.highExt[i]){g.strokeStyle="#f59e0b";g.lineWidth=1.5;g.strokeRect(X(i)-cw*0.45,Y(c.h)-2,cw*0.9,Y(c.l)-Y(c.h)+4);}}   // extreme candles boxed
-  for(const v of [RS.os,RS.ob]){g.strokeStyle="#475569";g.setLineDash([3,3]);g.beginPath();g.moveTo(0,YR(v));g.lineTo(W-padR,YR(v));g.stroke();g.setLineDash([]);}
-  line(I.rsi,"#9333ea",1.4,null,YR);
-  for(let i=Math.max(i0,1);i<all.length;i++){const e=rsEval(I,i);if(!e.side)continue;const up=e.side==="CALL";g.fillStyle=up?"#22c55e":"#ef4444";g.font="bold 15px system-ui";
+  for(const v of [RS.os,RS.ob]){g.strokeStyle="#5a6a85";g.setLineDash([3,3]);g.beginPath();g.moveTo(0,YR(v));g.lineTo(W-padR,YR(v));g.stroke();g.setLineDash([]);}
+  line(I.rsi,"#b48be8",1.4,null,YR);
+  for(let i=Math.max(i0,1);i<all.length;i++){const e=rsEval(I,i);if(!e.side)continue;const up=e.side==="CALL";g.fillStyle=up?"#4caf7a":"#d4625c";g.font="bold 15px system-ui";
     g.fillText(up?"▲":"▼",X(i)-6,up?Math.min(ph-2,Y(all[i].l)+16):Math.max(14,Y(all[i].h)-5));}
   for(const q of rsTrades().filter(q=>q.pair===pair)){const i=all.findIndex(c=>c.t+TF()===q.closeT);if(i<i0||i<0)continue;
-    if(q.res==="W"||q.res==="L"){g.fillStyle=q.res==="W"?"#15803d":"#dc2626";g.font="bold 12px system-ui";g.fillText(q.res==="W"?"✓":"✗",X(Math.min(L,i+RS.expC))-4,14);}}
+    if(q.res==="W"||q.res==="L"){g.fillStyle=q.res==="W"?"#7fd0a2":"#e07a72";g.font="bold 12px system-ui";g.fillText(q.res==="W"?"✓":"✗",X(Math.min(L,i+RS.expC))-4,14);}}
   g.font="11px system-ui";const fv=v=>Number.isFinite(v)?fpx(pair,v):"-";
-  g.fillStyle="#0284c7";g.fillText("BB "+fv(I.lo[L])+" / "+fv(I.up[L]),4,H-4);g.fillStyle="#9333ea";g.fillText("RSI "+(Number.isFinite(I.rsi[L])?I.rsi[L].toFixed(1):"-"),170,H-4);
-  g.fillStyle="#5b7186";g.fillText(fpx(pair,hi),W-padR+2,12);g.fillText(fpx(pair,lo),W-padR+2,ph-2);g.fillText("70",W-padR+2,YR(70)+4);g.fillText("30",W-padR+2,YR(30)+4);g.fillText(uM(all[L].t),W-padR+2,H-4);
+  g.fillStyle="#5ab0e0";g.fillText("BB "+fv(I.lo[L])+" / "+fv(I.up[L]),4,H-4);g.fillStyle="#b48be8";g.fillText("RSI "+(Number.isFinite(I.rsi[L])?I.rsi[L].toFixed(1):"-"),170,H-4);
+  g.fillStyle="#8f9cb1";g.fillText(fpx(pair,hi),W-padR+2,12);g.fillText(fpx(pair,lo),W-padR+2,ph-2);g.fillText("70",W-padR+2,YR(70)+4);g.fillText("30",W-padR+2,YR(30)+4);g.fillText(uM(all[L].t),W-padR+2,H-4);
 }
 function renderRS(){
   const el=$("rspanel");if(!el||IS_WATCHER)return;if(S.mkt!=="rs"){el.innerHTML="";return;}
@@ -1609,7 +1627,7 @@ function renderRS(){
   const be=1/(1+po),LA=lstats(RSLOG);
   const cd=(pair,c)=>c&&c.t?`${uM(c.t)} UAE: O ${fpx(pair,c.open)} H ${fpx(pair,c.high)} L ${fpx(pair,c.low)} C ${fpx(pair,c.close)}`:"-";
   const sigRow=q=>{const b=q.rs||{},x=b.ext||{},s=bbStatus(q,now);return `<div class="bg"><span class="r" style="color:${s.col}">${s.until?`ACTIVE · <span data-until="${s.until}">${mmss(Math.max(0,Math.ceil((s.until-now)/1000)))}</span> left`:s.txt}</span>
-    <b style="color:${q.side==="CALL"?"#22c55e":"#ef4444"}">${q.side==="CALL"?"▲ CALL":"▼ PUT"}</b> <b>${esc(q.pair)}</b> · RSI Extreme + BB Snap-back · signal ${uS(q.closeT)} UAE · expiry 5 min (${uM(q.expiryAt)})
+    <b style="color:${q.side==="CALL"?"#4caf7a":"#d4625c"}">${q.side==="CALL"?"▲ CALL":"▼ PUT"}</b> <b>${esc(q.pair)}</b> · RSI Extreme + BB Snap-back · signal ${uS(q.closeT)} UAE · expiry 5 min (${uM(q.expiryAt)})
     <br><small>Entry reference ${q.entryFinal?fpx(q.pair,q.entry)+" (open of the next candle)":"= open of the next candle (≈ "+fpx(q.pair,q.entry)+")"}${q.exit!=null?" → expiry close "+fpx(q.pair,q.exit):""}
     ${b.up!=null?`<br>RSI ${Number.isFinite(b.rsi)?b.rsi.toFixed(1):"-"} · BB upper ${fpx(q.pair,b.up)} · middle ${fpx(q.pair,b.mid)} · lower ${fpx(q.pair,b.lo)}
     <br>Extreme candle ${cd(q.pair,x)} · RSI ${Number.isFinite(x.rsi)?x.rsi.toFixed(1):"-"} · ${q.side==="CALL"?"below lower":"above upper"} band ${fpx(q.pair,q.side==="CALL"?x.lo:x.up)}
@@ -1621,30 +1639,30 @@ function renderRS(){
       <small>${Bx.pairs.length} pair(s), closed 1-minute IQ Option candles from ${uM(Bx.from)} (${zzDay(Bx.from)}) to ${uM(Bx.to)} (${zzDay(Bx.to)}) UAE, ${m.days.toFixed(1)} days. Same rules as live. Entry = open of the candle after the confirmation candle; result = close 5 minutes later. Cooldown ${Bx.cool} candle(s)${m.cooled?` (${m.cooled} setup(s) skipped by it)`:""}${m.gapSkip?` · ${m.gapSkip} signal(s) not graded (missing candles)`:""}. Break-even at ${Bx.payout}%: ${(m.be*100).toFixed(1)}%.</small>
       <table class="bt" style="font-size:11px">${hdr}${row("All",m.all,m.be)}${row("CALL",m.bySide.CALL,m.be)}${row("PUT",m.bySide.PUT,m.be)}${row("Older 70%",m.is,m.be)}${row("Newest 30% (unseen check)",m.oos,m.be)}</table>
       <small>${m.all.draws?`${m.all.draws} draw(s), not counted in win % · `:""}longest losing run ${m.all.maxLossStreak} · net expectancy ${m.all.expectancy>=0?"+":""}${m.all.expectancy.toFixed(3)} units per signal at ${Bx.payout}% payout · P/L ${m.all.pl>=0?"+":""}${m.all.pl.toFixed(1)} units (1 unit per signal)</small>
-      <div style="margin:6px 0;padding:8px;border-radius:9px;background:${m.proven?"#dcfce7":"#fef3c7"};color:${m.proven?"#166534":"#b45309"}"><b>${m.proven?"Newest 30%: above break-even even in the worst case":"NOT shown to beat break-even on the newest 30%"}</b>. A win rate is only what this history shows, not a promise.</div>
+      <div style="margin:6px 0;padding:8px;border-radius:9px;background:${m.proven?"#1d3a2c":"#2e2818"};color:${m.proven?"#8fd6ac":"#e0b45c"}"><b>${m.proven?"Newest 30%: above break-even even in the worst case":"NOT shown to beat break-even on the newest 30%"}</b>. A win rate is only what this history shows, not a promise.</div>
       ${tbl("By asset",m.byPair,m.be)}${tbl("By trading session (signal time)",m.bySession,m.be)}
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px"><small><b>Every signal</b> (newest first, losses included): ${m.trades.length}</small><button class="mini" data-rscsv="bt" style="margin:0;background:#e3f1fd;color:#1565c0">Download CSV</button></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px"><small><b>Every signal</b> (newest first, losses included): ${m.trades.length}</small><button class="mini" data-rscsv="bt" style="margin:0;background:#1d2d47;color:#d6b363">Download CSV</button></div>
       <div style="max-height:320px;overflow:auto"><table class="bt" style="font-size:11px"><tr><th>Time UAE</th><th>Asset</th><th>Dir</th><th>Entry</th><th>Exit</th><th>Result</th></tr>
-      ${shown.map(x=>`<tr><td>${zzDay(x.signalAt).slice(5)} ${uM(x.signalAt)}</td><td>${esc(x.pair.replace("-OTC"," OTC"))}</td><td style="color:${x.side==="CALL"?"#22c55e":"#ef4444"}">${x.side}</td><td>${fpx(x.pair,x.entry)}</td><td>${fpx(x.pair,x.exit)}</td><td style="color:${x.res==="W"?"#15803d":x.res==="L"?"#dc2626":"#64748b"}">${x.res==="W"?"WIN":x.res==="L"?"LOSS":"DRAW"}</td></tr>`).join("")}</table></div>
-      ${tr.length>30?`<button class="mini" data-rsbtall="1" style="background:#e3f1fd;color:#1565c0">${RSS.btAll?"Show the newest 30":"Show all "+tr.length}</button>`:""}</div>`;}
+      ${shown.map(x=>`<tr><td>${zzDay(x.signalAt).slice(5)} ${uM(x.signalAt)}</td><td>${esc(x.pair.replace("-OTC"," OTC"))}</td><td style="color:${x.side==="CALL"?"#4caf7a":"#d4625c"}">${x.side}</td><td>${fpx(x.pair,x.entry)}</td><td>${fpx(x.pair,x.exit)}</td><td style="color:${x.res==="W"?"#7fd0a2":x.res==="L"?"#e07a72":"#9aa5b5"}">${x.res==="W"?"WIN":x.res==="L"?"LOSS":"DRAW"}</td></tr>`).join("")}</table></div>
+      ${tr.length>30?`<button class="mini" data-rsbtall="1" style="background:#1d2d47;color:#d6b363">${RSS.btAll?"Show the newest 30":"Show all "+tr.length}</button>`:""}</div>`;}
   el.innerHTML=`<div class="card"><b>RSI Extreme + Bollinger Bands Snap-back · 5 minute expiry</b>
     <details class="rules"><summary class="sm">📖 Rules (tap to read)</summary>
     <small><b>Exact rules on CLOSED 1-minute candles.</b> RSI 14 on close (30 / 70), Bollinger Bands 20 / 2.5 on close.
-    <b style="color:#15803d">CALL ▲</b>: a candle with RSI below 30 closes below the lower band; within the next 5 candles the first candle to close back above the lower band closes inside the bands and is bullish.
-    <b style="color:#dc2626">PUT ▼</b>: a candle with RSI above 70 closes above the upper band; within the next 5 candles the first candle to close back below the upper band closes inside the bands and is bearish.
+    <b style="color:#7fd0a2">CALL ▲</b>: a candle with RSI below 30 closes below the lower band; within the next 5 candles the first candle to close back above the lower band closes inside the bands and is bullish.
+    <b style="color:#e07a72">PUT ▼</b>: a candle with RSI above 70 closes above the upper band; within the next 5 candles the first candle to close back below the upper band closes inside the bands and is bearish.
     Entry reference = open of the next 1-minute candle (enter right at its start); expiry 5 minutes. No signal with missing data, during the cooldown, twice for the same extreme, or when the confirmation does not come. Signals only: nothing is traded for you, no martingale. No win rate is promised: check the backtest.</small>
-    <small style="color:#5b7186">Reading of the rules (not fixed by the prompt): the confirmation is the FIRST candle back inside after the extreme; if it is the wrong colour the setup is cancelled. RSI and standard deviation as TradingView calculates them.</small></details>
+    <small style="color:#8f9cb1">Reading of the rules (not fixed by the prompt): the confirmation is the FIRST candle back inside after the extreme; if it is the wrong colour the setup is cancelled. RSI and standard deviation as TradingView calculates them.</small></details>
     <div style="margin-top:6px">Chart <select data-rspair="1" style="width:auto;padding:8px">${S.pairs.map(p=>`<option value="${p}" ${p===pair?"selected":""}>${lbl(p)}</option>`).join("")}</select>
-      <span style="font-size:12px"><b style="color:#0284c7">— BB 20/2.5</b> <b style="color:#5b7186">-- middle</b> <b style="color:#9333ea">— RSI 14</b> <b style="color:#f59e0b">□ extreme</b></span></div>
-    <canvas id="rsCv" style="width:100%;height:320px;display:block;margin-top:6px;background:#f4f7fb;border-radius:10px"></canvas>
+      <span style="font-size:12px"><b style="color:#5ab0e0">— BB 20/2.5</b> <b style="color:#8f9cb1">-- middle</b> <b style="color:#b48be8">— RSI 14</b> <b style="color:#f59e0b">□ extreme</b></span></div>
+    <canvas id="rsCv" style="width:100%;height:320px;display:block;margin-top:6px;background:#111c2e;border-radius:10px"></canvas>
     <div style="margin-top:6px;font-size:13px">Cooldown after each signal <input type="number" data-rscool="1" value="${S.rs.cool}" min="0" max="60" step="1" style="width:70px;padding:7px"> candle(s)</div>
     ${HEART&&HEART.mkt==="rs"?`<small class="ok">Background watcher: last check ${uS(HEART.last||HEART.at)} · today ${HEART.today} notification signal(s)</small>`:""}
     <button data-rsbt="1" ${RSS.busy?"disabled":""}>${RSS.busy?"Backtesting...":"Backtest this strategy on history (report)"}</button>
     <small><b>Today (UAE)</b>: ${T.length} signal(s) · ${W} win · ${L} loss${D?` · ${D} draw`:""}${P?` · ${P} active`:""} · win rate ${n?(W/n*100).toFixed(1)+"%":"-"}</small>
     ${RSLOG.length?`<small style="margin-top:6px"><b>Live record, all ${RSLOG.length} signal(s) on this phone</b>: win rate ${LA.wins+LA.losses?(LA.winPct*100).toFixed(1)+"%":"-"} · CALL ${(s=>s.wins+s.losses?(s.winPct*100).toFixed(1)+"%":"-")(lstats(RSLOG.filter(q=>q.side==="CALL")))} · PUT ${(s=>s.wins+s.losses?(s.winPct*100).toFixed(1)+"%":"-")(lstats(RSLOG.filter(q=>q.side==="PUT")))} · longest losing run ${LA.maxLossStreak} · net expectancy ${LA.expectancy>=0?"+":""}${LA.expectancy.toFixed(3)} units per graded signal at ${S.payout}% payout</small>
       ${tbl("Live record by asset",grpL(q=>q.pair),be)}${tbl("Live record by trading session",grpL(q=>bbSession(q.closeT)),be)}
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px"><small><b>Live signals</b> (newest first, losses included)</small><button class="mini" data-rscsv="live" style="margin:0;background:#e3f1fd;color:#1565c0">Download CSV</button></div>
-      ${liveShown.map(sigRow).join("")}${liveAll.length>10?`<button class="mini" data-rsliveall="1" style="background:#e3f1fd;color:#1565c0">${RSS.showAll?"Show the newest 10":"Show all "+liveAll.length}</button>`:""}`:`<small>No live signal yet.</small>`}</div>${bt}`;
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px"><small><b>Live signals</b> (newest first, losses included)</small><button class="mini" data-rscsv="live" style="margin:0;background:#1d2d47;color:#d6b363">Download CSV</button></div>
+      ${liveShown.map(sigRow).join("")}${liveAll.length>10?`<button class="mini" data-rsliveall="1" style="background:#1d2d47;color:#d6b363">${RSS.showAll?"Show the newest 10":"Show all "+liveAll.length}</button>`:""}`:`<small>No live signal yet.</small>`}</div>${bt}`;
   rsDrawChart();
 }
 /* ---- End Game · AI RSI Reversal: live HIGHER / LOWER / WAIT / NO TRADE on every newly closed 1-minute candle (egEval),
@@ -1697,24 +1715,24 @@ const egLiveRows=()=>EGLOG.map(q=>{const b=q.eg||{};return {pair:q.pair,side:q.s
 function egDrawChart(){
   const cv=$("egCv");if(IS_WATCHER||!cv||!cv.getContext)return;const pair=EGS.pair&&S.pairs.includes(EGS.pair)?EGS.pair:S.pairs[0];const h0=pair&&hist[pair+"|"+tfm()];
   const W=cv.clientWidth||340,H=320,dpr=window.devicePixelRatio||1;cv.width=W*dpr;cv.height=H*dpr;const g=cv.getContext("2d");if(!g)return;g.scale(dpr,dpr);g.clearRect(0,0,W,H);
-  g.font="11px system-ui";g.fillStyle="#5b7186";if(!h0){g.fillText("Waiting for candles...",10,20);return;}
+  g.font="11px system-ui";g.fillStyle="#8f9cb1";if(!h0){g.fillText("Waiting for candles...",10,20);return;}
   const all=closedOf(h0,TF()).slice(-1500),I=egInd(all,egP()),N=Math.min(70,all.length),i0=all.length-N,ph=200,r0=ph+8,rh=H-r0-18,padR=56,L=all.length-1;
   let hi=-Infinity,lo=Infinity;for(let i=i0;i<all.length;i++){hi=Math.max(hi,all[i].h);lo=Math.min(lo,all[i].l);}
   const rg=(hi-lo)||1e-9;hi+=rg*0.1;lo-=rg*0.1;const cw=(W-padR)/N,X=i=>(i-i0+0.5)*cw,Y=v=>6+(hi-v)/(hi-lo)*(ph-12),YR=v=>r0+(100-v)/100*rh;
-  g.strokeStyle="#dbe7f3";g.lineWidth=1;g.strokeRect(0.5,0.5,W-padR,ph);g.strokeRect(0.5,r0+0.5,W-padR,rh);
-  for(let i=i0;i<all.length;i++){const c=all[i],up=c.c>=c.o;g.strokeStyle=g.fillStyle=up?"#22c55e":"#ef4444";g.lineWidth=1;
+  g.strokeStyle="#26364f";g.lineWidth=1;g.strokeRect(0.5,0.5,W-padR,ph);g.strokeRect(0.5,r0+0.5,W-padR,rh);
+  for(let i=i0;i<all.length;i++){const c=all[i],up=c.c>=c.o;g.strokeStyle=g.fillStyle=up?"#4caf7a":"#d4625c";g.lineWidth=1;
     g.beginPath();g.moveTo(X(i),Y(c.h));g.lineTo(X(i),Y(c.l));g.stroke();const y1=Y(Math.max(c.o,c.c)),y2=Y(Math.min(c.o,c.c));g.fillRect(X(i)-cw*0.32,y1,cw*0.64,Math.max(1,y2-y1));}
   g.fillStyle="rgba(239,68,68,0.08)";g.fillRect(0,YR(100),W-padR,YR(S.eg.ob)-YR(100));g.fillStyle="rgba(34,197,94,0.08)";g.fillRect(0,YR(S.eg.os),W-padR,YR(0)-YR(S.eg.os));
-  for(const v of [S.eg.os,S.eg.ob]){g.strokeStyle="#475569";g.setLineDash([3,3]);g.beginPath();g.moveTo(0,YR(v));g.lineTo(W-padR,YR(v));g.stroke();g.setLineDash([]);}
-  g.strokeStyle="#9333ea";g.lineWidth=1.4;g.beginPath();let s=false;for(let i=i0;i<all.length;i++){if(!Number.isFinite(I.rsi[i])){s=false;continue;}s?g.lineTo(X(i),YR(I.rsi[i])):g.moveTo(X(i),YR(I.rsi[i]));s=true;}g.stroke();
+  for(const v of [S.eg.os,S.eg.ob]){g.strokeStyle="#5a6a85";g.setLineDash([3,3]);g.beginPath();g.moveTo(0,YR(v));g.lineTo(W-padR,YR(v));g.stroke();g.setLineDash([]);}
+  g.strokeStyle="#b48be8";g.lineWidth=1.4;g.beginPath();let s=false;for(let i=i0;i<all.length;i++){if(!Number.isFinite(I.rsi[i])){s=false;continue;}s?g.lineTo(X(i),YR(I.rsi[i])):g.moveTo(X(i),YR(I.rsi[i]));s=true;}g.stroke();
   for(let i=Math.max(i0,1);i<all.length;i++){const e=egEval(I,i);if(!e.key)continue;const up=e.dir>0;
-    if(e.side){g.fillStyle=up?"#22c55e":"#ef4444";g.font="bold 15px system-ui";g.fillText(up?"▲":"▼",X(i)-6,up?Math.min(ph-2,Y(all[i].l)+16):Math.max(14,Y(all[i].h)-5));
+    if(e.side){g.fillStyle=up?"#4caf7a":"#d4625c";g.font="bold 15px system-ui";g.fillText(up?"▲":"▼",X(i)-6,up?Math.min(ph-2,Y(all[i].l)+16):Math.max(14,Y(all[i].h)-5));
       g.font="10px system-ui";g.fillText(e.conf+"%",X(i)-8,up?Math.min(ph-2,Y(all[i].l)+27):Math.max(24,Y(all[i].h)-18));}
-    else{g.fillStyle="#5b7186";g.font="bold 12px system-ui";g.fillText("×",X(i)-3,up?Math.min(ph-2,Y(all[i].l)+13):Math.max(12,Y(all[i].h)-4));}}
+    else{g.fillStyle="#8f9cb1";g.font="bold 12px system-ui";g.fillText("×",X(i)-3,up?Math.min(ph-2,Y(all[i].l)+13):Math.max(12,Y(all[i].h)-4));}}
   for(const q of egTrades().filter(q=>q.pair===pair)){const i=all.findIndex(c=>c.t+TF()===q.closeT);if(i<i0||i<0)continue;
-    if(q.res==="W"||q.res==="L"){g.fillStyle=q.res==="W"?"#15803d":"#dc2626";g.font="bold 12px system-ui";g.fillText(q.res==="W"?"✓":"✗",X(Math.min(L,i+q.exp))-4,14);}}
-  g.font="11px system-ui";g.fillStyle="#9333ea";g.fillText("RSI "+S.eg.rsi+": "+egF(I.rsi[L]),4,H-4);
-  g.fillStyle="#5b7186";g.fillText(fpx(pair,hi),W-padR+2,12);g.fillText(fpx(pair,lo),W-padR+2,ph-2);g.fillText(String(S.eg.ob),W-padR+2,YR(S.eg.ob)+4);g.fillText(String(S.eg.os),W-padR+2,YR(S.eg.os)+4);g.fillText(uM(all[L].t),W-padR+2,H-4);
+    if(q.res==="W"||q.res==="L"){g.fillStyle=q.res==="W"?"#7fd0a2":"#e07a72";g.font="bold 12px system-ui";g.fillText(q.res==="W"?"✓":"✗",X(Math.min(L,i+q.exp))-4,14);}}
+  g.font="11px system-ui";g.fillStyle="#b48be8";g.fillText("RSI "+S.eg.rsi+": "+egF(I.rsi[L]),4,H-4);
+  g.fillStyle="#8f9cb1";g.fillText(fpx(pair,hi),W-padR+2,12);g.fillText(fpx(pair,lo),W-padR+2,ph-2);g.fillText(String(S.eg.ob),W-padR+2,YR(S.eg.ob)+4);g.fillText(String(S.eg.os),W-padR+2,YR(S.eg.os)+4);g.fillText(uM(all[L].t),W-padR+2,H-4);
 }
 function renderEG(){
   const el=$("egpanel");if(!el||IS_WATCHER)return;if(S.mkt!=="eg"){el.innerHTML="";return;}
@@ -1730,7 +1748,7 @@ function renderEG(){
   const be=1/(1+po),LA=lstats(EGLOG),wp=s=>s.wins+s.losses?(s.winPct*100).toFixed(1)+"%":"-";
   const cd=(pair,c)=>c&&c.t?`${uM(c.t)} UAE: O ${fpx(pair,c.open)} H ${fpx(pair,c.high)} L ${fpx(pair,c.low)} C ${fpx(pair,c.close)}`:"-";
   const sigRow=q=>{const b=q.eg||{},s=bbStatus(q,now),up=q.side==="CALL";return `<div class="bg"><span class="r" style="color:${s.col}">${s.until?`VALID · <span data-until="${s.until}">${mmss(Math.max(0,Math.ceil((s.until-now)/1000)))}</span> to expiry`:s.txt}</span>
-    <b style="color:${up?"#22c55e":"#ef4444"}">${up?"▲ HIGHER":"▼ LOWER"}</b> <b>${esc(q.pair)}</b> · End Game · AI RSI Reversal · signal ${uS(q.closeT)} UAE · 1-minute candles · expiry ${expLbl(q.exp)} (${uM(q.expiryAt)})
+    <b style="color:${up?"#4caf7a":"#d4625c"}">${up?"▲ HIGHER":"▼ LOWER"}</b> <b>${esc(q.pair)}</b> · End Game · AI RSI Reversal · signal ${uS(q.closeT)} UAE · 1-minute candles · expiry ${expLbl(q.exp)} (${uM(q.expiryAt)})
     <br><small>Entry reference ${q.entryFinal?fpx(q.pair,q.entry)+" (open of the next candle)":"= open of the next candle (≈ "+fpx(q.pair,q.entry)+")"}${q.exit!=null?" → expiry close "+fpx(q.pair,q.exit):""}
     ${b.parts?`<br><b>AI confidence ${b.conf}%</b> (checklist score, not a win probability) · RSI ${egF(b.prsi)} → ${egF(b.rsi)} · ${up?"lowest":"highest"} ${egF(b.ext&&b.ext.rsi)} over ${b.ext?b.ext.len:"-"} candle(s)
     <br>Candle confirmation: ${esc(b.pat?b.pat.name:"-")} · ${cd(q.pair,b)}
@@ -1742,37 +1760,37 @@ function renderEG(){
       <small>${Bx.pairs.length} pair(s), closed 1-minute IQ Option candles from ${uM(Bx.from)} (${zzDay(Bx.from)}) to ${uM(Bx.to)} (${zzDay(Bx.to)}) UAE, ${m.days.toFixed(1)} days. Same rules and settings as live (RSI ${Bx.P.rsi}, ${Bx.P.os} / ${Bx.P.ob}, minimum confidence ${Bx.P.minConf}%). Entry = open of the candle after the signal candle; result = close ${expLbl(Bx.exp)} later. Each signal is tested only on candles that had closed before it (no look-ahead).${m.gapSkip?` ${m.gapSkip} signal(s) not graded (missing candles).`:""} Break-even at ${Bx.payout}%: ${(m.be*100).toFixed(1)}%.</small>
       <table class="bt" style="font-size:11px">${hdr}${row("All",m.all,m.be)}${row("HIGHER",m.bySide.HIGHER,m.be)}${row("LOWER",m.bySide.LOWER,m.be)}${row("Older 70%",m.is,m.be)}${row("Newest 30% (unseen check)",m.oos,m.be)}</table>
       <small>${m.all.draws?`${m.all.draws} draw(s), not counted in win % · `:""}longest losing run ${m.all.maxLossStreak} · net ${m.all.expectancy>=0?"+":""}${m.all.expectancy.toFixed(3)} units per signal · P/L ${m.all.pl>=0?"+":""}${m.all.pl.toFixed(1)} units (1 unit per signal) · ${m.setups} RSI reversal setup(s) found, ${m.setups-m.all.trades-m.gapSkip} rejected as NO TRADE</small>
-      <div style="margin:6px 0;padding:8px;border-radius:9px;background:${m.proven?"#dcfce7":"#fef3c7"};color:${m.proven?"#166534":"#b45309"}"><b>${m.proven?"Newest 30%: above break-even even in the worst case":"NOT shown to beat break-even on the newest 30%"}</b>. A win rate is only what this history shows, not a promise.</div>
+      <div style="margin:6px 0;padding:8px;border-radius:9px;background:${m.proven?"#1d3a2c":"#2e2818"};color:${m.proven?"#8fd6ac":"#e0b45c"}"><b>${m.proven?"Newest 30%: above break-even even in the worst case":"NOT shown to beat break-even on the newest 30%"}</b>. A win rate is only what this history shows, not a promise.</div>
       ${tbl("By expiry (same signals)",m.byExp,m.be)}${tbl("By AI confidence (does a higher score win more?)",m.byConf,m.be)}${tbl("By asset",m.byPair,m.be)}${tbl("By trading session (signal time)",m.bySession,m.be)}
       <small style="margin-top:6px"><b>Why setups were rejected</b>: ${Object.entries(m.rejected).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`${esc(k.replace(/#/g,"n"))} (${v})`).join(" · ")||"none"}</small>
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px"><small><b>Every signal</b> (newest first, losses included): ${m.trades.length}</small><button class="mini" data-egcsv="bt" style="margin:0;background:#e3f1fd;color:#1565c0">Download CSV</button></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px"><small><b>Every signal</b> (newest first, losses included): ${m.trades.length}</small><button class="mini" data-egcsv="bt" style="margin:0;background:#1d2d47;color:#d6b363">Download CSV</button></div>
       <div style="max-height:320px;overflow:auto"><table class="bt" style="font-size:11px"><tr><th>Time UAE</th><th>Asset</th><th>Dir</th><th>AI</th><th>Entry</th><th>Exit</th><th>Result</th></tr>
-      ${shown.map(x=>`<tr><td>${zzDay(x.signalAt).slice(5)} ${uM(x.signalAt)}</td><td>${esc(x.pair.replace("-OTC"," OTC"))}</td><td style="color:${x.side==="CALL"?"#22c55e":"#ef4444"}">${egHL(x.side)}</td><td>${x.conf}%</td><td>${fpx(x.pair,x.entry)}</td><td>${fpx(x.pair,x.exit)}</td><td style="color:${x.res==="W"?"#15803d":x.res==="L"?"#dc2626":"#64748b"}">${x.res==="W"?"WIN":x.res==="L"?"LOSS":"DRAW"}</td></tr>`).join("")}</table></div>
-      ${tr.length>30?`<button class="mini" data-egbtall="1" style="background:#e3f1fd;color:#1565c0">${EGS.btAll?"Show the newest 30":"Show all "+tr.length}</button>`:""}</div>`;}
+      ${shown.map(x=>`<tr><td>${zzDay(x.signalAt).slice(5)} ${uM(x.signalAt)}</td><td>${esc(x.pair.replace("-OTC"," OTC"))}</td><td style="color:${x.side==="CALL"?"#4caf7a":"#d4625c"}">${egHL(x.side)}</td><td>${x.conf}%</td><td>${fpx(x.pair,x.entry)}</td><td>${fpx(x.pair,x.exit)}</td><td style="color:${x.res==="W"?"#7fd0a2":x.res==="L"?"#e07a72":"#9aa5b5"}">${x.res==="W"?"WIN":x.res==="L"?"LOSS":"DRAW"}</td></tr>`).join("")}</table></div>
+      ${tr.length>30?`<button class="mini" data-egbtall="1" style="background:#1d2d47;color:#d6b363">${EGS.btAll?"Show the newest 30":"Show all "+tr.length}</button>`:""}</div>`;}
   const inp=(k,v,lo,hi,w)=>`<input type="number" data-egset="${k}" value="${v}" min="${lo}" max="${hi}" step="1" style="width:${w||62}px;padding:7px">`;
   el.innerHTML=`<div class="card"><b>🎯 End Game · AI RSI Reversal · ${expLbl(S.exp)} expiry</b>
     <details class="rules"><summary class="sm">📖 Rules (tap to read)</summary>
     <small><b>Rules on CLOSED 1-minute candles</b> (nothing from the candle still forming).
-    <b style="color:#15803d">HIGHER ▲</b>: RSI was below ${S.eg.os} and crosses back above it on the closed candle, AND that candle is a bullish engulfing, hammer or strong bullish rejection candle closing in the upper half of its range.
-    <b style="color:#dc2626">LOWER ▼</b>: RSI was above ${S.eg.ob} and crosses back below it, AND that candle is a bearish engulfing, shooting star or strong bearish rejection candle closing in the lower half of its range.
+    <b style="color:#7fd0a2">HIGHER ▲</b>: RSI was below ${S.eg.os} and crosses back above it on the closed candle, AND that candle is a bullish engulfing, hammer or strong bullish rejection candle closing in the upper half of its range.
+    <b style="color:#e07a72">LOWER ▼</b>: RSI was above ${S.eg.ob} and crosses back below it, AND that candle is a bearish engulfing, shooting star or strong bearish rejection candle closing in the lower half of its range.
     Never a signal just because RSI is below ${S.eg.os} or above ${S.eg.ob}. Then the AI analysis scores RSI depth and speed, the candle, price action (selling/buying pressure), support/resistance and market condition. A signal needs <b>AI confidence ≥ ${S.eg.minConf}%</b>; a flat or unstable market is always NO TRADE. Entry = start of the next 1-minute candle. One signal per reversal.</small>
-    <small style="color:#5b7186"><b>About the "AI"</b>: a fixed, transparent scoring engine on the real IQ Option candles. No language model, nothing invented. The confidence is a checklist score out of 100, <b>not</b> a chance of winning: the backtest shows whether higher scores really win more. Signals only: nothing is traded for you, no martingale.</small></details>
-    <div style="margin-top:6px;font-size:13px;line-height:2.1">RSI period ${inp("rsi",S.eg.rsi,2,50)} · oversold ${inp("os",S.eg.os,5,45)} · overbought ${inp("ob",S.eg.ob,55,95)} · minimum AI confidence ${inp("minConf",S.eg.minConf,0,100)}% <button class="mini" data-egdef="1" style="margin:0;background:#e3f1fd;color:#1565c0">Defaults (14 · 30 · 70 · 70%)</button>
-      <br><span style="color:#5b7186">Timeframe: 1-minute candles · expiry: the buttons above (1, 2, 3 or 5 min; default 1 min)</span></div>
+    <small style="color:#8f9cb1"><b>About the "AI"</b>: a fixed, transparent scoring engine on the real IQ Option candles. No language model, nothing invented. The confidence is a checklist score out of 100, <b>not</b> a chance of winning: the backtest shows whether higher scores really win more. Signals only: nothing is traded for you, no martingale.</small></details>
+    <div style="margin-top:6px;font-size:13px;line-height:2.1">RSI period ${inp("rsi",S.eg.rsi,2,50)} · oversold ${inp("os",S.eg.os,5,45)} · overbought ${inp("ob",S.eg.ob,55,95)} · minimum AI confidence ${inp("minConf",S.eg.minConf,0,100)}% <button class="mini" data-egdef="1" style="margin:0;background:#1d2d47;color:#d6b363">Defaults (14 · 30 · 70 · 70%)</button>
+      <br><span style="color:#8f9cb1">Timeframe: 1-minute candles · expiry: the buttons above (1, 2, 3 or 5 min; default 1 min)</span></div>
     <div style="margin-top:6px">Chart <select data-egpair="1" style="width:auto;padding:8px">${S.pairs.map(p=>`<option value="${p}" ${p===pair?"selected":""}>${lbl(p)}</option>`).join("")}</select>
-      <span style="font-size:12px"><b style="color:#9333ea">— RSI ${S.eg.rsi}</b> <b style="color:#15803d">▲</b><b style="color:#dc2626">▼</b> signal + AI % <b style="color:#5b7186">× rejected setup</b></span></div>
-    <canvas id="egCv" style="width:100%;height:320px;display:block;margin-top:6px;background:#f4f7fb;border-radius:10px"></canvas>
+      <span style="font-size:12px"><b style="color:#b48be8">— RSI ${S.eg.rsi}</b> <b style="color:#7fd0a2">▲</b><b style="color:#e07a72">▼</b> signal + AI % <b style="color:#8f9cb1">× rejected setup</b></span></div>
+    <canvas id="egCv" style="width:100%;height:320px;display:block;margin-top:6px;background:#111c2e;border-radius:10px"></canvas>
     ${HEART&&HEART.mkt==="eg"?`<small class="ok">Background watcher: last check ${uS(HEART.last||HEART.at)} · today ${HEART.today} notification signal(s)</small>`:""}
     <button data-egbt="1" ${EGS.busy?"disabled":""}>${EGS.busy?"Backtesting...":"Backtest this strategy on history (report)"}</button>
     <small><b>Today (UAE)</b>: ${T.length} signal(s) · ${W} win · ${L} loss${D?` · ${D} draw`:""}${P?` · ${P} active`:""} · win rate ${n?(W/n*100).toFixed(1)+"%":"-"}</small>
     ${EGLOG.length?`<small style="margin-top:6px"><b>Live record, all ${EGLOG.length} signal(s) on this phone</b>: win rate ${wp(LA)} · HIGHER ${wp(lstats(EGLOG.filter(q=>q.side==="CALL")))} · LOWER ${wp(lstats(EGLOG.filter(q=>q.side==="PUT")))} · longest losing run ${LA.maxLossStreak} · net ${LA.expectancy>=0?"+":""}${LA.expectancy.toFixed(3)} units per graded signal at ${S.payout}% payout</small>
       ${tbl("Live record by expiry",grpL(q=>expLbl(q.exp)),be)}${tbl("Live record by asset",grpL(q=>q.pair),be)}${tbl("Live record by trading session",grpL(q=>bbSession(q.closeT)),be)}
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px"><small><b>Signal history</b> (newest first, losses included)</small><button class="mini" data-egcsv="live" style="margin:0;background:#e3f1fd;color:#1565c0">Download CSV</button></div>
-      ${liveShown.map(sigRow).join("")}${liveAll.length>10?`<button class="mini" data-egliveall="1" style="background:#e3f1fd;color:#1565c0">${EGS.showAll?"Show the newest 10":"Show all "+liveAll.length}</button>`:""}`:`<small>No live signal yet.</small>`}</div>${bt}`;
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px"><small><b>Signal history</b> (newest first, losses included)</small><button class="mini" data-egcsv="live" style="margin:0;background:#1d2d47;color:#d6b363">Download CSV</button></div>
+      ${liveShown.map(sigRow).join("")}${liveAll.length>10?`<button class="mini" data-egliveall="1" style="background:#1d2d47;color:#d6b363">${EGS.showAll?"Show the newest 10":"Show all "+liveAll.length}</button>`:""}`:`<small>No live signal yet.</small>`}</div>${bt}`;
   egDrawChart();
 }
 function egLine(x){const z=x.egv;if(!z)return "";const up=z.side==="CALL";
-  const txt=!z.ok?"NO TRADE · "+esc(z.why):z.side&&!z.why?`<b style="color:${up?"#22c55e":"#ef4444"}">${up?"▲ HIGHER":"▼ LOWER"}</b> · AI confidence ${z.conf}% · ${esc(z.pat.name)} · enter at the start of the next candle`
+  const txt=!z.ok?"NO TRADE · "+esc(z.why):z.side&&!z.why?`<b style="color:${up?"#4caf7a":"#d4625c"}">${up?"▲ HIGHER":"▼ LOWER"}</b> · AI confidence ${z.conf}% · ${esc(z.pat.name)} · enter at the start of the next candle`
     :z.side?`NO TRADE · ${egHL(z.side)} conditions met but ${esc(z.why)}`:`${z.status} · ${esc(z.why)}${z.key?` (AI confidence ${z.conf}%)`:""}`;
   return `<div class="st" style="margin-top:8px">End Game: <b>${txt}</b> · candle ${uM(x.s.t)} UAE · RSI ${egF(z.prsi)} → ${egF(z.rsi)} · expiry ${expLbl(S.exp)}</div>`;}
 /* ---- Trendline + Fibonacci + S/R price-action strategy: live signal on the newly closed candle, with risk limits.
@@ -1833,32 +1851,32 @@ async function tfRunBacktest(){
 function tfDrawChart(){
   const cv=$("tfCv");if(IS_WATCHER||!cv||!cv.getContext)return;const pair=TFS.pair&&S.pairs.includes(TFS.pair)?TFS.pair:S.pairs[0],h0=pair&&hist[pair+"|"+tfm()];
   const W=cv.clientWidth||340,H=320,dpr=window.devicePixelRatio||1;cv.width=W*dpr;cv.height=H*dpr;const g=cv.getContext("2d");if(!g)return;g.scale(dpr,dpr);g.clearRect(0,0,W,H);
-  g.font="11px system-ui";g.fillStyle="#5b7186";if(!h0){g.fillText("Waiting for candles...",10,20);return;}
+  g.font="11px system-ui";g.fillStyle="#8f9cb1";if(!h0){g.fillText("Waiting for candles...",10,20);return;}
   const tfMs=TF(),all=closedOf(h0,tfMs).slice(-Math.max(600,+S.tf.srLook+150)),I=tfInd(all,tfP()),n=all.length,L=n-1,N=Math.min(80,n),i0=n-N,padR=56,ph=H-18;
   if(n<70){g.fillText("Collecting candles...",10,20);return;}
   const e=tfEval(I,L),q=e.pick,sh=S.tf.show;
   let hi=-Infinity,lo=Infinity;for(let i=i0;i<n;i++){hi=Math.max(hi,all[i].h);lo=Math.min(lo,all[i].l);}
   const rg=(hi-lo)||1e-9;hi+=rg*0.1;lo-=rg*0.1;const cw=(W-padR)/N,X=i=>(i-i0+0.5)*cw,Y=v=>6+(hi-v)/(hi-lo)*(ph-12),inY=v=>v>=lo&&v<=hi;
-  g.strokeStyle="#dbe7f3";g.strokeRect(0.5,0.5,W-padR,ph);
+  g.strokeStyle="#26364f";g.strokeRect(0.5,0.5,W-padR,ph);
   if(sh.sr)for(const z of e.zones.filter(z=>inY(z.mid)).sort((a,b)=>b.n-a.n).slice(0,6)){const sup=z.mid<all[L].c,y1=Y(z.hi+rg*0.01),y2=Y(z.lo-rg*0.01);
-    g.fillStyle=sup?"rgba(34,197,94,0.13)":"rgba(239,68,68,0.13)";g.fillRect(0,y1,W-padR,Math.max(3,y2-y1));g.fillStyle=sup?"#16a34a":"#dc2626";g.fillText(`${sup?"S":"R"} ×${z.n}`,W-padR+3,Y(z.mid)+4);}
+    g.fillStyle=sup?"rgba(34,197,94,0.13)":"rgba(239,68,68,0.13)";g.fillRect(0,y1,W-padR,Math.max(3,y2-y1));g.fillStyle=sup?"#4caf7a":"#e07a72";g.fillText(`${sup?"S":"R"} ×${z.n}`,W-padR+3,Y(z.mid)+4);}
   if(sh.fib&&q&&q.fib){g.setLineDash([5,4]);g.lineWidth=1;const x0=Math.max(0,X(Math.max(i0,q.fib.from.j)));
-    for(const lv of q.fib.levels){if(!inY(lv.p))continue;const act=q.fib.touched&&q.fib.touched.r===lv.r;g.strokeStyle=act?"#ca8a04":"rgba(202,138,4,0.55)";g.lineWidth=act?2:1;
-      g.beginPath();g.moveTo(x0,Y(lv.p));g.lineTo(W-padR,Y(lv.p));g.stroke();g.fillStyle="#ca8a04";g.fillText((lv.r*100).toFixed(1)+"%",W-padR+3,Y(lv.p)+4);}g.setLineDash([]);}
-  for(let i=i0;i<n;i++){const c=all[i],up=c.c>=c.o;g.strokeStyle=g.fillStyle=up?"#22c55e":"#ef4444";g.lineWidth=1;
+    for(const lv of q.fib.levels){if(!inY(lv.p))continue;const act=q.fib.touched&&q.fib.touched.r===lv.r;g.strokeStyle=act?"#d9b44a":"rgba(217,180,74,0.55)";g.lineWidth=act?2:1;
+      g.beginPath();g.moveTo(x0,Y(lv.p));g.lineTo(W-padR,Y(lv.p));g.stroke();g.fillStyle="#d9b44a";g.fillText((lv.r*100).toFixed(1)+"%",W-padR+3,Y(lv.p)+4);}g.setLineDash([]);}
+  for(let i=i0;i<n;i++){const c=all[i],up=c.c>=c.o;g.strokeStyle=g.fillStyle=up?"#4caf7a":"#d4625c";g.lineWidth=1;
     g.beginPath();g.moveTo(X(i),Y(c.h));g.lineTo(X(i),Y(c.l));g.stroke();const y1=Y(Math.max(c.o,c.c)),y2=Y(Math.min(c.o,c.c));g.fillRect(X(i)-cw*0.32,y1,cw*0.64,Math.max(1,y2-y1));}
-  if(sh.tl&&q&&q.tl){const t=q.tl,a=Math.max(i0,t.A.j),f=x=>t.A.p+t.slope*(x-t.A.j);g.strokeStyle=q.d>0?"#0284c7":"#f472b6";g.lineWidth=2;
+  if(sh.tl&&q&&q.tl){const t=q.tl,a=Math.max(i0,t.A.j),f=x=>t.A.p+t.slope*(x-t.A.j);g.strokeStyle=q.d>0?"#5ab0e0":"#f472b6";g.lineWidth=2;
     g.beginPath();g.moveTo(X(a),Y(f(a)));g.lineTo(X(L),Y(f(L)));g.stroke();for(const pt of [t.A,t.B])if(pt.j>=i0){g.fillStyle=g.strokeStyle;g.beginPath();g.arc(X(pt.j),Y(pt.p),3,0,7);g.fill();}}
   if(sh.mk){const keys=new Set();let busyUntil=0;const expMs=Math.round(S.exp*60)*1000;
     for(let i=Math.max(60,i0-200);i<n;i++){const T=all[i].t+tfMs;if(T<busyUntil)continue;const ev=tfEval(I,i);if(!ev.side||keys.has(ev.key))continue;keys.add(ev.key);busyUntil=T+expMs;
-      if(i<i0)continue;const up=ev.side==="CALL";g.fillStyle=up?"#22c55e":"#ef4444";g.font="bold 15px system-ui";g.fillText(up?"▲":"▼",X(i)-6,up?Math.min(ph-2,Y(all[i].l)+16):Math.max(14,Y(all[i].h)-5));}
+      if(i<i0)continue;const up=ev.side==="CALL";g.fillStyle=up?"#4caf7a":"#d4625c";g.font="bold 15px system-ui";g.fillText(up?"▲":"▼",X(i)-6,up?Math.min(ph-2,Y(all[i].l)+16):Math.max(14,Y(all[i].h)-5));}
     g.font="bold 13px system-ui";
     for(const tr of tfTrades().filter(x=>x.pair===pair)){const k=all.findIndex(c=>c.t+tfMs===tr.expiryAt),j=all.findIndex(c=>c.t+tfMs===tr.closeT);
-      if(!tr.res&&j>=i0){g.strokeStyle="#d97706";g.setLineDash([2,2]);g.beginPath();g.moveTo(X(j),Y(tr.entry));g.lineTo(W-padR,Y(tr.entry));g.stroke();g.setLineDash([]);
-        g.fillStyle="#d97706";g.fillText(`entry ${fpx(pair,tr.entry)} · ${Math.max(0,Math.ceil((tr.expiryAt-Date.now())/1000))}s`,4,Math.max(12,Y(tr.entry)-4));}
-      if(tr.res&&k>=i0&&tr.res!=="D"){g.fillStyle=tr.res==="W"?"#16a34a":"#dc2626";g.fillText(tr.res==="W"?"✓":"✗",X(k)-4,Math.max(12,Y(all[k].h)-18));}}}
-  g.font="11px system-ui";g.fillStyle="#5b7186";g.fillText(fpx(pair,hi),W-padR+3,12);g.fillText(fpx(pair,lo),W-padR+3,ph-2);g.fillText(uS(all[i0].t),2,H-3);g.fillText(uS(all[L].t),W-padR-50,H-3);
-  g.fillStyle="#64748b";g.fillText(e.structure,4,ph-6);
+      if(!tr.res&&j>=i0){g.strokeStyle="#e0b45c";g.setLineDash([2,2]);g.beginPath();g.moveTo(X(j),Y(tr.entry));g.lineTo(W-padR,Y(tr.entry));g.stroke();g.setLineDash([]);
+        g.fillStyle="#e0b45c";g.fillText(`entry ${fpx(pair,tr.entry)} · ${Math.max(0,Math.ceil((tr.expiryAt-Date.now())/1000))}s`,4,Math.max(12,Y(tr.entry)-4));}
+      if(tr.res&&k>=i0&&tr.res!=="D"){g.fillStyle=tr.res==="W"?"#4caf7a":"#e07a72";g.fillText(tr.res==="W"?"✓":"✗",X(k)-4,Math.max(12,Y(all[k].h)-18));}}}
+  g.font="11px system-ui";g.fillStyle="#8f9cb1";g.fillText(fpx(pair,hi),W-padR+3,12);g.fillText(fpx(pair,lo),W-padR+3,ph-2);g.fillText(uS(all[i0].t),2,H-3);g.fillText(uS(all[L].t),W-padR-50,H-3);
+  g.fillStyle="#9aa5b5";g.fillText(e.structure,4,ph-6);
 }
 function tfSel(k,vals,fmt){const cur=S.tf[k];if(!vals.some(v=>+v===+cur))vals=vals.concat([cur]).sort((a,b)=>a-b);return `<select data-tfk="${k}" style="width:auto;padding:7px;margin:2px 4px 2px 0">${vals.map(v=>`<option value="${v}" ${+v===+cur?"selected":""}>${fmt?fmt(v):v}</option>`).join("")}</select>`;}
 function tfNum(k,step){return `<input type="number" data-tfk="${k}" value="${S.tf[k]}" min="0" step="${step||1}" style="width:80px;padding:7px;margin:2px 4px 2px 0">`;}
@@ -1868,8 +1886,8 @@ function renderTF(){
   const T=tfTrades(zzToday()),W=T.filter(q=>q.res==="W").length,L=T.filter(q=>q.res==="L").length,D=T.filter(q=>q.res==="D").length,P=T.filter(q=>!q.res).length,n=W+L;
   const money=T.reduce((a,q)=>a+tfMoney(q),0),risk=tfRisk(),pair=TFS.pair&&S.pairs.includes(TFS.pair)?TFS.pair:S.pairs[0],sh=S.tf.show;
   const open=tfTrades().filter(q=>!q.res&&q.expiryAt>Date.now()-5000);
-  const recent=tfTrades().slice(-8).reverse().map(q=>`<div class="bg"><span class="r" style="color:${q.res==="W"?"#15803d":q.res==="L"?"#dc2626":q.res==="D"?"#64748b":"#d97706"}">${q.res==="W"?"WIN":q.res==="L"?"LOSS":q.res==="D"?"DRAW":`<span data-until="${q.expiryAt}">${mmss(Math.max(0,Math.ceil((q.expiryAt-Date.now())/1000)))}</span> left`}</span>
-    <b style="color:${q.side==="CALL"?"#22c55e":"#ef4444"}">${q.side==="CALL"?"▲ HIGHER":"▼ LOWER"}</b> <b>${esc(q.pair)}</b> · ${q.cfg?q.cfg.tfSec+"s candles":""} · entry ${fpx(q.pair,q.entry)} at ${uS(q.closeT)} · expiry ${expLbl(q.exp)} (${uS(q.expiryAt)})${q.exit!=null?" → "+fpx(q.pair,q.exit):""} · payout ${q.cfg?q.cfg.payout:S.payout}%
+  const recent=tfTrades().slice(-8).reverse().map(q=>`<div class="bg"><span class="r" style="color:${q.res==="W"?"#7fd0a2":q.res==="L"?"#e07a72":q.res==="D"?"#9aa5b5":"#e0b45c"}">${q.res==="W"?"WIN":q.res==="L"?"LOSS":q.res==="D"?"DRAW":`<span data-until="${q.expiryAt}">${mmss(Math.max(0,Math.ceil((q.expiryAt-Date.now())/1000)))}</span> left`}</span>
+    <b style="color:${q.side==="CALL"?"#4caf7a":"#d4625c"}">${q.side==="CALL"?"▲ HIGHER":"▼ LOWER"}</b> <b>${esc(q.pair)}</b> · ${q.cfg?q.cfg.tfSec+"s candles":""} · entry ${fpx(q.pair,q.entry)} at ${uS(q.closeT)} · expiry ${expLbl(q.exp)} (${uS(q.expiryAt)})${q.exit!=null?" → "+fpx(q.pair,q.exit):""} · payout ${q.cfg?q.cfg.payout:S.payout}%
     ${q.cfg&&q.cfg.reasons?`<br><small>Score ${q.cfg.score}/100: ${q.cfg.reasons.map(esc).join(" · ")}</small>`:""}</div>`).join("");
   let bt="";const Bx=TFS.bt;
   if(Bx){const m=Bx.B,row=(k,x)=>`<tr><td>${esc(k)}</td><td>${x.trades}</td><td>${x.wins}</td><td>${x.losses}</td><td class="${x.wins+x.losses&&x.winPct>m.be?"g":""}">${x.wins+x.losses?(x.winPct*100).toFixed(1)+"%":"-"}</td><td>${x.pl>=0?"+":""}${x.pl.toFixed(1)}</td><td>${x.maxLossStreak}</td><td>${x.maxDD.toFixed(1)}</td></tr>`,
@@ -1878,22 +1896,22 @@ function renderTF(){
       ${Bx.cfg!==JSON.stringify(tfP())?'<small class="bad">Settings changed since this backtest: run it again.</small>':""}
       <small>${Bx.pairs.length} pair(s), ${m.days.toFixed(1)} days of closed candles. Same rules as live, one trade at a time per pair, one signal per setup. Entry ${Bx.delay?`${Bx.delay}s after the candle close (next candle's open price)`:"at the candle close"}; result = close of the candle that ends at or after entry + ${Bx.expSec}s. Payout ${Bx.payout}% (break-even ${(m.be*100).toFixed(1)}%). P/L and drawdown in units of the fixed amount (${Bx.stake}).${m.skipped?` ${m.skipped} signal(s) skipped (missing candles).`:""}</small>
       <table class="bt" style="font-size:11px">${hdr}${row("All",m.all)}${row("Older 70%",m.is)}${row("Newest 30% (unseen check)",m.oos)}</table>
-      <div style="margin:6px 0;padding:8px;border-radius:9px;background:${m.proven?"#dcfce7":"#fef3c7"};color:${m.proven?"#166534":"#b45309"}"><b>${m.proven?"Newest 30%: above break-even even in the worst case":"NOT shown to beat break-even on the newest 30%"}</b>. This is history only: forward-test on the practice account before trusting it.</div>
+      <div style="margin:6px 0;padding:8px;border-radius:9px;background:${m.proven?"#1d3a2c":"#2e2818"};color:${m.proven?"#8fd6ac":"#e0b45c"}"><b>${m.proven?"Newest 30%: above break-even even in the worst case":"NOT shown to beat break-even on the newest 30%"}</b>. This is history only: forward-test on the practice account before trusting it.</div>
       ${tbl("By asset",m.byPair)}${Bx.byExp&&Object.keys(Bx.byExp).length>1?tbl("By expiry (same "+Bx.tfSec+"s candles)",Bx.byExp):""}${Object.keys(Bx.byTf).length>1?tbl("By candle timeframe",Bx.byTf):""}${tbl("By market condition",m.byCond)}${tbl("By direction",m.bySide)}${tbl("By score",m.byScore)}
       <small style="margin-top:8px"><b>By payout</b> (same trades)</small><table class="bt"><tr><th>Payout</th><th>Break-even</th><th>P/L</th><th>Max DD</th></tr>${m.byPayout.map(x=>`<tr><td>${x.payout}%</td><td>${(100/(1+x.payout/100)).toFixed(1)}%</td><td>${x.pl>=0?"+":""}${x.pl.toFixed(1)}</td><td>${x.maxDD.toFixed(1)}</td></tr>`).join("")}</table>
       <small>The score counts confluences; it is not a probability. Past results never guarantee future wins.</small></div>`;}
   const fibChk=[0.236,0.382,0.5,0.618].map(r=>`<label style="margin-right:8px"><input type="checkbox" data-tffib="${r}" ${S.tf.fibLevels.includes(r)?"checked":""}> ${(r*100).toFixed(1)}%</label>`).join("");
   el.innerHTML=`<div class="card"><b>Trendline + Fibonacci + S/R price action</b>
     <details class="rules"><summary class="sm">📖 Rules (tap to read)</summary>
-    <small>Signals on the CLOSED ${S.tf.tfSec}-second candle, expiry ${expLbl(S.exp)} (expiry buttons above). <b style="color:#15803d">HIGHER ▲</b>: uptrend (higher highs + higher lows), price touches the ascending trendline or a Fibonacci support, ideally at a horizontal support zone, and a bullish confirmation candle closes. <b style="color:#dc2626">LOWER ▼</b>: the mirror image. Score = trendline 25 + Fibonacci 25 + support/resistance 25 + candle 25, minimum ${S.tf.minScore}. The score is not a win probability. <b>Signals only</b>: nothing is traded for you, so a signal is never an order.</small>
+    <small>Signals on the CLOSED ${S.tf.tfSec}-second candle, expiry ${expLbl(S.exp)} (expiry buttons above). <b style="color:#7fd0a2">HIGHER ▲</b>: uptrend (higher highs + higher lows), price touches the ascending trendline or a Fibonacci support, ideally at a horizontal support zone, and a bullish confirmation candle closes. <b style="color:#e07a72">LOWER ▼</b>: the mirror image. Score = trendline 25 + Fibonacci 25 + support/resistance 25 + candle 25, minimum ${S.tf.minScore}. The score is not a win probability. <b>Signals only</b>: nothing is traded for you, so a signal is never an order.</small>
     <small class="bad">The reference video could not be watched here. These are explicit rules from your written brief; values it does not fix (swing strength, touch tolerance, which Fibonacci levels count, zone grouping, wick sizes) are assumptions you can change under Settings.</small></details>
-    <div style="margin-top:6px;padding:8px;border-radius:9px;background:${risk?"#fef3c7":"#dcfce7"};color:${risk?"#b45309":"#166534"}"><b>${risk?"⏸ Not signalling: "+esc(risk):"✅ Risk limits OK: signals active"}</b>
+    <div style="margin-top:6px;padding:8px;border-radius:9px;background:${risk?"#2e2818":"#1d3a2c"};color:${risk?"#e0b45c":"#8fd6ac"}"><b>${risk?"⏸ Not signalling: "+esc(risk):"✅ Risk limits OK: signals active"}</b>
       <br><small>Today: ${T.length}/${S.tf.maxDay} trades · ${W} win · ${L} loss${D?` · ${D} draw`:""}${P?` · ${P} running`:""} · win rate ${n?(W/n*100).toFixed(1)+"%":"-"} · P/L ${money>=0?"+":""}${money.toFixed(2)} (fixed amount ${S.tf.stake}, payout ${S.payout}%) · max daily loss ${S.tf.maxDayLoss}</small></div>
-    <button data-tfstop="1" style="background:${S.tf.stop||risk?"#15803d":"#991b1b"}">${S.tf.stop||risk?"▶ Resume trading":"⏹ Stop trading"}</button>
+    <button data-tfstop="1" style="background:${S.tf.stop||risk?"#2f6b4c":"#6e2f2d"};color:#f1ece2">${S.tf.stop||risk?"▶ Resume trading":"⏹ Stop trading"}</button>
     ${open.length?open.map(q=>`<small class="ok">Running: ${q.side==="CALL"?"▲ HIGHER":"▼ LOWER"} ${esc(q.pair)} · entry ${fpx(q.pair,q.entry)} · <b><span data-until="${q.expiryAt}">${mmss(Math.max(0,Math.ceil((q.expiryAt-Date.now())/1000)))}</span></b> to expiry</small>`).join(""):""}
     <div style="margin-top:6px">Chart <select data-tfpair="1" style="width:auto;padding:7px">${S.pairs.map(p=>`<option value="${p}" ${p===pair?"selected":""}>${lbl(p)}</option>`).join("")}</select></div>
-    <div style="font-size:12px">${[["tl","Trendline","#0284c7"],["fib","Fibonacci","#ca8a04"],["sr","S/R zones","#16a34a"],["mk","Markers","#64748b"]].map(([k,t,c])=>`<label style="margin-right:8px;color:${c}"><input type="checkbox" data-tfshow="${k}" ${sh[k]?"checked":""}> ${t}</label>`).join("")}</div>
-    <canvas id="tfCv" style="width:100%;height:320px;display:block;margin-top:6px;background:#f4f7fb;border-radius:10px"></canvas>
+    <div style="font-size:12px">${[["tl","Trendline","#5ab0e0"],["fib","Fibonacci","#d9b44a"],["sr","S/R zones","#4caf7a"],["mk","Markers","#9aa5b5"]].map(([k,t,c])=>`<label style="margin-right:8px;color:${c}"><input type="checkbox" data-tfshow="${k}" ${sh[k]?"checked":""}> ${t}</label>`).join("")}</div>
+    <canvas id="tfCv" style="width:100%;height:320px;display:block;margin-top:6px;background:#111c2e;border-radius:10px"></canvas>
     <small>Solid line = trendline (blue up, pink down) · dashed yellow = Fibonacci (bright = the touched level) · shaded bands = support (green) / resistance (red) zones · ▲▼ = signals the rules gave · ✓ ✗ = your graded signals · dotted = entry price with seconds left.</small>
     <details style="margin-top:6px"><summary style="cursor:pointer;color:var(--mut);padding:6px 0">Settings (strategy and risk)</summary>
       <small><b>Candles and signal</b></small>
@@ -1921,15 +1939,15 @@ async function loadBg(){try{const j=await (await fetch("api/signals",{cache:"no-
 function drawNotif(){const b=$("notifBtn");if(!b)return;b.className=S.notify?"on":"off";
   b.textContent=S.notify?"🔔 Notifications ON · tap to turn off":"🔕 Notifications OFF · tap to turn on (signals still show here)";}
 function renderHeart(st){const el=$("bghead");if(!el)return;const h=st&&st.heartbeat,age=h?Math.round((Date.now()-h.at)/1000):null;
-  el.innerHTML=!st.watcher?'<span style="color:#b45309">Background watcher is NOT running: no notifications. Restart the server in Termux (needs: pkg install nodejs termux-api).</span>'
-    :!h||age>150?'<span style="color:#b45309">Background watcher started but not reporting yet'+(age?` (last report ${age}s ago)`:"")+'.</span>'
-    :`<span style="color:#15803d">Background watcher OK</span> · notifications ${h.notify===false?'<b style="color:#b45309">OFF</b>':"ON"} · ${esc(MKTS[h.mkt]?MKTS[h.mkt].name:h.mkt)} · ${h.pairs} pair(s) · ${h.exp} min · last check ${uS(h.last||h.at)} · today ${h.today} signal(s)${h.limit?` · <b style="color:#b45309">daily limit ${h.maxDay} reached</b>`:""}${h.mkt!==S.mkt||h.exp!==S.exp?' · <b style="color:#b45309">different settings from this screen, syncing...</b>':""}`;}
+  el.innerHTML=!st.watcher?'<span style="color:#e0b45c">Background watcher is NOT running: no notifications. Restart the server in Termux (needs: pkg install nodejs termux-api).</span>'
+    :!h||age>150?'<span style="color:#e0b45c">Background watcher started but not reporting yet'+(age?` (last report ${age}s ago)`:"")+'.</span>'
+    :`<span style="color:#7fd0a2">Background watcher OK</span> · notifications ${h.notify===false?'<b style="color:#e0b45c">OFF</b>':"ON"} · ${esc(MKTS[h.mkt]?MKTS[h.mkt].name:h.mkt)} · ${h.pairs} pair(s) · ${h.exp} min · last check ${uS(h.last||h.at)} · today ${h.today} signal(s)${h.limit?` · <b style="color:#e0b45c">daily limit ${h.maxDay} reached</b>`:""}${h.mkt!==S.mkt||h.exp!==S.exp?' · <b style="color:#e0b45c">different settings from this screen, syncing...</b>':""}`;}
 function renderBg(){   // only the selected strategy's signals
   const el=$("bgsig");if(!el)return;const now=Date.now(),mine=[S.mkt],rows=BGS.filter(x=>mine.includes(x.mode||"fx")).slice(-10).reverse();
   if(!rows.length){el.innerHTML=`<p class="note">No background signals for ${esc(MKTS[S.mkt].name)} yet. They appear here with their results once the watcher sends a notification.</p>`;return;}
   el.innerHTML=rows.map(x=>{const open=!x.res&&now<x.until,up=x.side==="CALL";
-    const st=x.res?`<span class="r" style="color:${x.res==="W"?"#15803d":x.res==="L"?"#dc2626":"#64748b"}">${x.res==="W"?"WIN":x.res==="L"?"LOSS":"DRAW"}</span>`
-      :open?`<span class="r" style="color:#d97706">ENTER NOW · before ${uS(x.until)}</span>`:`<span class="r" style="color:var(--mut)">waiting · ${uM(x.expiryAt)}</span>`;
+    const st=x.res?`<span class="r" style="color:${x.res==="W"?"#7fd0a2":x.res==="L"?"#e07a72":"#9aa5b5"}">${x.res==="W"?"WIN":x.res==="L"?"LOSS":"DRAW"}</span>`
+      :open?`<span class="r" style="color:#e0b45c">ENTER NOW · before ${uS(x.until)}</span>`:`<span class="r" style="color:var(--mut)">waiting · ${uM(x.expiryAt)}</span>`;
     return `<div class="bg ${open?"open":""}">${st}<b class="${up?"callt":"putt"}">${esc(x.label||x.side)} ${up?"▲":"▼"}</b> <b>${esc(x.pair)}</b> · ${expLbl(+x.exp)} · ${(x.exp<1?uS:uM)(x.closeT)} → ${(x.exp<1?uS:uM)(x.expiryAt)}
       <br>Entry ${x.entry!=null?fpx(x.pair,x.entry):"-"}${x.exit!=null?" → "+fpx(x.pair,x.exit):""}${x.conf!=null?" · confidence "+x.conf+"%":""}${x.info?"<br>"+esc(x.info):""}</div>`;}).join("");
 }
@@ -2159,6 +2177,7 @@ async function runAll(){
   }
   $("status").textContent=`Updated ${uS(Date.now())} UAE | data: IQ Option (practice) via Termux`;
   busy=false;$("refresh").disabled=false;$("refresh").textContent="Analyse now";render();
+  REFRESHED_AT=Date.now();if(!IS_WATCHER&&!reduced){document.querySelectorAll("#pairs .pc").forEach(c=>{c.classList.remove("fresh");void c.offsetWidth;c.classList.add("fresh");setTimeout(()=>c.classList.remove("fresh"),1500);});}
   PatternAgent.refresh().catch(()=>{});
 }
 function schedule(){clearTimeout(timer);if(!S.auto)return;const tf=TF(),now=Date.now(),next=Math.ceil(now/tf)*tf+(tf<60000?1200:3000);   // IQ Option feed: closed candle is ready within seconds
@@ -2204,7 +2223,7 @@ async function findBest(){
 }
 const PMIN={};   // minimized result panels
 function panelHead(key,title){return `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px"><b>${title}</b><span style="white-space:nowrap">
-  <button class="mini" data-pmin="${key}" style="margin:0;background:#e3f1fd;color:#1565c0">${PMIN[key]?"▸ Expand":"▾ Minimize"}</button><button class="mini" data-pclose="${key}" style="margin:0 0 0 4px;background:#fee2e2;color:#b91c1c" title="Close">✕</button></span></div>`;}
+  <button class="mini" data-pmin="${key}" style="margin:0;background:#1d2d47;color:#d6b363">${PMIN[key]?"▸ Expand":"▾ Minimize"}</button><button class="mini" data-pclose="${key}" style="margin:0 0 0 4px;background:#3a1f24;color:#e08a84" title="Close">✕</button></span></div>`;}
 document.addEventListener("click",e=>{const m=e.target.closest("[data-pmin]"),c=e.target.closest("[data-pclose]");if(!m&&!c)return;const k=(m||c).dataset[m?"pmin":"pclose"];
   if(m)PMIN[k]=!PMIN[k];else{PMIN[k]=false;if(k==="best")bestRes=null;if(k==="tfbt")TFS.bt=null;if(k==="bbbt")BBS.bt=null;if(k==="rsbt")RSS.bt=null;if(k==="egbt")EGS.bt=null;}
   if(k==="best")renderBest();else{renderTF();renderBB();renderRS();renderEG();}});
@@ -2213,11 +2232,11 @@ function renderBest(){
   if(PMIN.best){out.innerHTML=`<div class="card">${panelHead("best","Find best expiry results")}</div>`;return;}
   const EX=Object.keys(Object.values(r.pairs).find(x=>!x.err)||{}).filter(k=>/^\d+$/.test(k)).map(Number),cell=(x,e)=>{if(x.err)return "";const b=x[e].b;
     return `<td class="${x.best===e?"win":""}">${b?`<span class="g">${pct(b.low)}</span><br><span style="font-size:10px;color:var(--mut)">${pct(b.wr)} / ${b.n}</span>`:"<span style='color:var(--mut)'>not proven</span>"}</td>`;};
-  const rows=Object.entries(r.pairs).map(([p,x])=>x.err?`<tr><td>${p}</td><td colspan="4" style="color:#c2410c">${esc(x.err)}</td></tr>`
+  const rows=Object.entries(r.pairs).map(([p,x])=>x.err?`<tr><td>${p}</td><td colspan="4" style="color:#e39a6b">${esc(x.err)}</td></tr>`
     :`<tr><td>${p}</td>${EX.map(e=>cell(x,e)).join("")}<td><b>${x.best?x.best+" min":"skip"}</b><br><span style="font-size:10px;color:var(--mut)">${x.best?x[x.best].b.src:""}</span></td></tr>`).join("");
   const head=r.top?`<div class="big" style="font-size:20px;font-weight:800">Recommended: ${r.top} min</div><small class="ok">Best for ${r.wins[r.top].length?r.wins[r.top].join(", "):"the most pairs overall"}. Numbers are the worst-case win rate on unseen history (break-even ${pct(r.be)}).</small>
       ${S.exp!==r.top?`<button id="useBest">Switch to ${r.top} min</button>`:`<small class="ok">You are already on ${r.top} min.</small>`}`
-    :`<div style="font-size:18px;font-weight:800;color:#c2410c">No expiry is proven right now</div><small class="bad">No AI, strategy or candle pattern beat break-even (${pct(r.be)}) with confidence on any pair. Wait for a better session, or practise on demo only.</small>`;
+    :`<div style="font-size:18px;font-weight:800;color:#e39a6b">No expiry is proven right now</div><small class="bad">No AI, strategy or candle pattern beat break-even (${pct(r.be)}) with confidence on any pair. Wait for a better session, or practise on demo only.</small>`;
   out.innerHTML=`<div class="card">${panelHead("best","Find best expiry results")}${head}<table class="bt"><tr><th>Pair</th>${EX.map(e=>`<th>${e} min</th>`).join("")}<th>Best</th></tr>${rows}</table>
     <small>Tested ${uM(r.at)} UAE at payout ${r.payout}%${r.strict?", strict filter on":""}. Big = worst-case %, small = past win rate / trades. Markets change: re-run every few hours.</small></div>`;
   const u=$("useBest");if(u)u.onclick=()=>{S.exp=r.top;save();resetAll();setChart();render();renderBest();refreshNow();};
@@ -2328,28 +2347,28 @@ function detailsHtml(x){
 }
 function fpLine(x){
   const f=x.d&&x.d.fp;if(!f)return "";
-  const head=!f.ready?"Fingerprint agent: scanning OTC price algorithms...":f.dir?`Fingerprint agent says <b style="color:${f.dir>0?"#15803d":"#dc2626"}">${f.dir>0?"▲ UP / CALL":"▼ DOWN / PUT"}</b> (${Math.round(f.strength*100)}% of the pattern vote)`
+  const head=!f.ready?"Fingerprint agent: scanning OTC price algorithms...":f.dir?`Fingerprint agent says <b style="color:${f.dir>0?"#7fd0a2":"#e07a72"}">${f.dir>0?"▲ UP / CALL":"▼ DOWN / PUT"}</b> (${Math.round(f.strength*100)}% of the pattern vote)`
     :f.split?"Fingerprint agent: its proven patterns disagree on this candle, no vote":"Fingerprint agent: no proven pattern fired on this candle";
   const list=f.reps.length?`<br>${f.reps.map(q=>`${q.dir>0?"▲":"▼"} ${esc(q.src.replace("OTC pattern: ",""))} (${pct(q.wr)} unseen)`).join("<br>")}`:"";
-  return `<div class="st" style="margin-top:8px;background:#fff7ed;color:#c2410c">${head}${list}</div>`;
+  return `<div class="st" style="margin-top:8px;background:#2a2018;color:#e39a6b">${head}${list}</div>`;
 }
 const sideLbl=sd=>S.mkt==="tf"||S.mkt==="eg"?(sd==="CALL"?"HIGHER":"LOWER"):sd;   // Trendline + Fib speaks IQ Option's HIGHER / LOWER
 function tfLine(x){const z=x.tfx;if(!z)return "";
-  const txt=z.side&&!z.blocked?`<b style="color:${z.side==="CALL"?"#22c55e":"#ef4444"}">${z.side==="CALL"?"▲ HIGHER":"▼ LOWER"}</b> · score ${z.score}/100 · ${z.reasons.map(esc).join(" · ")}`
+  const txt=z.side&&!z.blocked?`<b style="color:${z.side==="CALL"?"#4caf7a":"#d4625c"}">${z.side==="CALL"?"▲ HIGHER":"▼ LOWER"}</b> · score ${z.score}/100 · ${z.reasons.map(esc).join(" · ")}`
     :`WAIT · ${esc(z.why||"no setup")}${z.score?" · score "+z.score+"/100":""}`;
   return `<div class="st" style="margin-top:8px">Trendline + Fib: ${txt}${z.why===z.structure?"":" · "+esc(z.structure)} · ${S.tf.tfSec}s candle ${uS(x.s.t)} UAE · entry ${fpx(x.p,x.s.price)} · expiry ${expLbl(S.exp)}</div>`;}
 function bbLine(x){const z=x.bbv;if(!z)return "";
-  const txt=!z.ok?esc(z.why):z.side&&!z.why?`<b style="color:${z.side==="CALL"?"#22c55e":"#ef4444"}">${z.side==="CALL"?"▲ CALL":"▼ PUT"}</b> · all 4 conditions on the closed candle · enter at the open of the next candle`
+  const txt=!z.ok?esc(z.why):z.side&&!z.why?`<b style="color:${z.side==="CALL"?"#4caf7a":"#d4625c"}">${z.side==="CALL"?"▲ CALL":"▼ PUT"}</b> · all 4 conditions on the closed candle · enter at the open of the next candle`
     :z.side?`WAIT · ${z.side} conditions met but ${esc(z.why)}`:`WAIT · ${esc(z.why)}`;
   return `<div class="st" style="margin-top:8px">Bollinger + EMA 200: <b>${txt}</b> · candle ${uM(x.s.t)} UAE · EMA 200 ${Number.isFinite(z.ema)?fpx(x.p,z.ema):"-"} · BB ${Number.isFinite(z.lo)?fpx(x.p,z.lo)+" / "+fpx(x.p,z.mid)+" / "+fpx(x.p,z.up):"-"} · expiry 5 min</div>`;}
 function rsLine(x){const z=x.rsv;if(!z)return "";
-  const txt=!z.ok?esc(z.why):z.side&&!z.why?`<b style="color:${z.side==="CALL"?"#22c55e":"#ef4444"}">${z.side==="CALL"?"▲ CALL":"▼ PUT"}</b> · extreme + close back inside + ${z.side==="CALL"?"bullish":"bearish"} candle · enter at the open of the next candle`
+  const txt=!z.ok?esc(z.why):z.side&&!z.why?`<b style="color:${z.side==="CALL"?"#4caf7a":"#d4625c"}">${z.side==="CALL"?"▲ CALL":"▼ PUT"}</b> · extreme + close back inside + ${z.side==="CALL"?"bullish":"bearish"} candle · enter at the open of the next candle`
     :z.side?`WAIT · ${z.side} conditions met but ${esc(z.why)}`:`WAIT · ${esc(z.why)}`;
   return `<div class="st" style="margin-top:8px">RSI + BB snap-back: <b>${txt}</b> · candle ${uM(x.s.t)} UAE · RSI ${Number.isFinite(z.rsi)?z.rsi.toFixed(1):"-"} · BB ${Number.isFinite(z.lo)?fpx(x.p,z.lo)+" / "+fpx(x.p,z.mid)+" / "+fpx(x.p,z.up):"-"} · expiry 5 min</div>`;}
 function cardHtml(x,idx){
   const rk=`<div class="rk ${["g","s","b"][idx]||""}">${idx+1}</div>`;
   if(x.kind==="init"||(x.kind==="busy"))return `<div class="r1">${rk}<div><div class="pn">${x.p}</div><div class="pp">${x.s&&x.s.busy?esc(x.s.busy):"Waiting..."}</div></div><span class="pill wait">…</span></div><div class="sk scan"></div><div class="sk scan" style="width:70%"></div>`;
-  if(x.kind==="err")return `<div class="r1">${rk}<div><div class="pn">${x.p}</div><div class="pp" style="color:#c2410c">${esc(x.s.err)}</div></div><span class="pill wait">ERROR</span></div>`;
+  if(x.kind==="err")return `<div class="r1">${rk}<div><div class="pn">${x.p}</div><div class="pp" style="color:#e39a6b">${esc(x.s.err)}</div></div><span class="pill wait">ERROR</span></div>`;
   const sc=x.side.toLowerCase(),arrow=x.dir>0?"▲":"▼";
   const pill=x.kind==="signal"?`<span class="pill ${sc}">${sideLbl(x.side)} ${arrow}</span>`:x.kind==="lean"?`<span class="pill lean ${sc}">${x.side}? ${arrow}</span>`
     :`<span class="pill wait">${{off:x.d.off==="OFF-HOURS"?"OFF-HOURS":"VOLATILE",closed:"CLOSED",conflict:"CONFLICT",weak:"SKIP",notrade:"NO TRADE",wait:"WAIT"}[x.kind]}</span>`;
@@ -2409,7 +2428,6 @@ function bannerHtml(){
     if(heroKey!==key){heroKey=key;b.className="";
       b.innerHTML=`<div class="wt">No signal right now</div>
        <div class="ws">Watching <b>${S.pairs.length} pair${S.pairs.length===1?"":"s"}</b> · ${esc(MKTS[S.mkt].name)} · expiry ${expLbl(S.exp)}</div>
-       <div class="wc">Next ${tfm()<1?Math.round(tfm()*60)+"-second":tfm()+"-minute"} candle closes in <b data-wleft="1">-</b> at <span data-next="1">${uS(nxt)}</span> UAE</div>
        <div class="wn">Trade only when a green or red signal card appears here.</div>`;}
     const n=b.querySelector("[data-next]");if(n)n.textContent=uS(nxt);const w=b.querySelector("[data-wleft]");if(w)w.textContent=mmss(Math.max(0,Math.ceil((nxt-now)/1000)));return;}
   const closeT=c.s.closeT,until=closeT+WIN[S.exp]*1000,expiryAt=closeT+S.exp*60000,ok=c.kind==="signal";
@@ -2435,10 +2453,10 @@ function patternCard(){
   const R=PatternAgent.res,st=PatternAgent.busy?"analysing OTC price algorithms...":!R?"waiting for 1,500+ candles per OTC asset":`${R.assets.length} assets · ${R.tested.length} patterns tested · <b>${R.rules.length} proven</b> at ${S.exp} min`;
   let det="";if(R){
     det=Object.entries(R.finger).map(([p,f])=>{const a=f.ac[0],sig=Math.abs(a)>f.sig;
-      return `<div class="agl"><b>${esc(p)}</b>: lag-1 autocorrelation ${a.toFixed(3)} ${sig?(a<0?"<b style='color:#b45309'>mean-reverting</b>":"<b style='color:#b45309'>trending</b>"):"(random-like)"} · avg run ${f.avgRun.toFixed(2)} (random ≈ 2.0)${f.minute?` · strongest minute :${String(f.minute.mn).padStart(2,"0")} ${(f.minute.f*100).toFixed(0)}% up`:""}${f.lead&&Math.abs(f.lead.cr)>0.1?` · <b style='color:#b45309'>follows ${esc(f.lead.B)} (${f.lead.cr.toFixed(2)})</b>`:""}</div>`;}).join("")
-      +(R.rules.length?R.rules.slice().sort((a,b)=>b.low-a.low).slice(0,16).map(q=>`<div class="agl"><b style="color:#15803d">PROVEN</b> ${esc(q.pair)}: ${esc(q.name.replace("OTC pattern: ",""))} · ${pct(q.wr)} on ${q.n} unseen</div>`).join("")
+      return `<div class="agl"><b>${esc(p)}</b>: lag-1 autocorrelation ${a.toFixed(3)} ${sig?(a<0?"<b style='color:#e0b45c'>mean-reverting</b>":"<b style='color:#e0b45c'>trending</b>"):"(random-like)"} · avg run ${f.avgRun.toFixed(2)} (random ≈ 2.0)${f.minute?` · strongest minute :${String(f.minute.mn).padStart(2,"0")} ${(f.minute.f*100).toFixed(0)}% up`:""}${f.lead&&Math.abs(f.lead.cr)>0.1?` · <b style='color:#e0b45c'>follows ${esc(f.lead.B)} (${f.lead.cr.toFixed(2)})</b>`:""}</div>`;}).join("")
+      +(R.rules.length?R.rules.slice().sort((a,b)=>b.low-a.low).slice(0,16).map(q=>`<div class="agl"><b style="color:#7fd0a2">PROVEN</b> ${esc(q.pair)}: ${esc(q.name.replace("OTC pattern: ",""))} · ${pct(q.wr)} on ${q.n} unseen</div>`).join("")
         :`<div class="agl">No generator pattern beats break-even on unseen data right now. That means OTC behaves like a fair random process at the moment, so no pattern signals are given.</div>`);}
-  return `<div class="ag"><div class="ic" style="background:#ffedd5;color:#c2410c">P</div><div><b>OTC pattern agent (algorithm fingerprint)</b><small>${st}</small>
+  return `<div class="ag"><div class="ic" style="background:#3a2a1e;color:#e39a6b">P</div><div><b>OTC pattern agent (algorithm fingerprint)</b><small>${st}</small>
     ${R?`<details data-k="pat"><summary class="sm">Fingerprints and proven patterns</summary>${det}</details>`:""}</div></div>`;
 }
 function learnRows(){
@@ -2449,7 +2467,7 @@ function learnRows(){
 function learnHtml(){
   const rows=learnRows();
   if(!rows.length)return '<div class="agl">Nothing graded yet: every proven strategy that fires is checked automatically at expiry.</div>';
-  return rows.slice(0,30).map(r=>`<div class="agl"><b style="color:${r.q.susp?"#dc2626":"#15803d"}">${r.q.susp?"REMOVED":"ACTIVE"}</b> ${esc(r.p)} · ${esc(r.src)}: live ${r.L.w}/${r.L.n} · learned ${(r.q.p*100).toFixed(0)}%</div>`).join("");
+  return rows.slice(0,30).map(r=>`<div class="agl"><b style="color:${r.q.susp?"#e07a72":"#7fd0a2"}">${r.q.susp?"REMOVED":"ACTIVE"}</b> ${esc(r.p)} · ${esc(r.src)}: live ${r.L.w}/${r.L.n} · learned ${(r.q.p*100).toFixed(0)}%</div>`).join("");
 }
 function renderAgents(){
   const openL=document.querySelector('#agents details[data-k="learn"]')?.open,openP=document.querySelector('#agents details[data-k="pat"]')?.open;
@@ -2460,13 +2478,13 @@ function renderAgents(){
   const cool=Object.entries(Orchestrator.cool).filter(([p,u])=>u>Date.now()).map(([p,u])=>p+" until "+uM(u));
   const openN=AnalystAgent.paper.filter(q=>!q.res).length;
   const wr=r=>r.n?`${r.w}/${r.n} wins (${(100*r.w/r.n).toFixed(0)}%)`:"no finished signals yet";
-  el.innerHTML=`<div class="ag"><div class="ic" style="background:#e0f2fe;color:#0369a1">S</div><div><b>Scanner agent</b>
-     <small>${sc.length} pairs scanned · ${Object.entries(reg).map(([k,v])=>v+" "+k).join(", ")||"waiting"}${blocked?` · <span style="color:#b45309">${blocked} blocked</span>`:""}</small></div></div>
-   <div class="ag"><div class="ic" style="background:#f3e8ff;color:#7e22ce">A</div><div><b>Analyst agent (prediction + learning)</b>
+  el.innerHTML=`<div class="ag"><div class="ic" style="background:#1b3550;color:#7cc4ea">S</div><div><b>Scanner agent</b>
+     <small>${sc.length} pairs scanned · ${Object.entries(reg).map(([k,v])=>v+" "+k).join(", ")||"waiting"}${blocked?` · <span style="color:#e0b45c">${blocked} blocked</span>`:""}</small></div></div>
+   <div class="ag"><div class="ic" style="background:#2c2245;color:#c4a5f0">A</div><div><b>Analyst agent (prediction + learning)</b>
      <small>${AnalystAgent.shadow.length} strategy test(s) waiting for expiry · ${MKTS[S.mkt].name} live record ${S.exp} min: <b>${wr(rExp)}</b> · all expiries: ${wr(rAll)} · break-even ${pct(be)}</small>
      <small>${openN} signal(s) waiting for expiry · ${susp} source(s) suspended by learning</small></div></div>
    ${S.mkt==="otc"?patternCard():""}
-   <div class="ag"><div class="ic" style="background:#dcfce7;color:#15803d">O</div><div><b>Orchestrator agent</b>
+   <div class="ag"><div class="ic" style="background:#1d3a2c;color:#7fd0a2">O</div><div><b>Orchestrator agent</b>
      <small>${Orchestrator.decisions} signal(s) approved this session · ${cool.length?"paused: "+cool.join(", "):"no pairs paused"}</small></div></div>
    <details class="card" style="padding:4px 12px" data-k="learn"><summary>What the agents learned (${MKTS[S.mkt].name}, ${S.exp} min)</summary>${learnHtml()}</details>
    <details class="card" style="padding:4px 12px"><summary>Agent log (${AGLOG.length})</summary>
@@ -2478,7 +2496,7 @@ function logHtml(){
   const rows=[...LOG].reverse().slice(0,25),W=LOG.filter(x=>x.res==="W").length,L=LOG.filter(x=>x.res==="L").length,n=W+L,be=100/(1+S.payout/100);
   $("stats").textContent=n?`Results: ${W} wins, ${L} losses | win rate ${(W/n*100).toFixed(1)}% (break-even ${be.toFixed(1)}%). Marked automatically at expiry from the candle close; tap a result to correct it.`:"Signals are marked WIN or LOSS automatically at expiry.";
   $("log").innerHTML=rows.length?rows.map(x=>`<div class="lg"><div>${uM(x.closeT)} | ${x.pair} <b class="${x.side.toLowerCase()}t">${x.side}</b> | ${x.exp}m | ${x.validated?"validated "+(x.tier||""):"demo"} | exp ${uM(x.expiryAt)}</div>
-   <div>${x.res?`<span class="res ${x.res==="D"?"":x.res}" data-flip="${x.id}" title="tap to correct">${x.res==="W"?"WIN":x.res==="L"?"LOSS":"DRAW"}${x.auto?" · auto":""}</span>`:x.entry!=null&&Date.now()<x.expiryAt+3*TF()?`<span class="res" style="background:#e3f1fd;color:#1565c0">waiting · ${uM(x.expiryAt)}</span>`:`<button data-id="${x.id}" data-r="W" class="mini w">Win</button><button data-id="${x.id}" data-r="L" class="mini l">Loss</button>`}</div></div>`).join(""):"No trades logged yet.";
+   <div>${x.res?`<span class="res ${x.res==="D"?"":x.res}" data-flip="${x.id}" title="tap to correct">${x.res==="W"?"WIN":x.res==="L"?"LOSS":"DRAW"}${x.auto?" · auto":""}</span>`:x.entry!=null&&Date.now()<x.expiryAt+3*TF()?`<span class="res" style="background:#1d2d47;color:#d6b363">waiting · ${uM(x.expiryAt)}</span>`:`<button data-id="${x.id}" data-r="W" class="mini w">Win</button><button data-id="${x.id}" data-r="L" class="mini l">Loss</button>`}</div></div>`).join(""):"No trades logged yet.";
 }
 $("tfpanel").onchange=e=>{const t=e.target;
   if(t.dataset.tfpair){TFS.pair=t.value;tfDrawChart();return;}
@@ -2548,23 +2566,23 @@ function bnSwitch(i){const x=BNS.res&&BNS.res.rank[i];if(!x)return;
 function renderBN(){
   const el=$("bnpanel");if(!el||IS_WATCHER)return;$("bnBtn").textContent=BNS.busy?"Checking all strategies...":"🏆 Best strategy right now";$("bnBtn").disabled=BNS.busy;
   if(!BNS.open){el.innerHTML="";return;}
-  const r=BNS.res,now=Date.now(),cell=q=>q.n?`<b>${pct(q.pct)}</b> <span style="color:#5b7186">${q.w}/${q.n}</span>`:`<span style="color:#5b7186">no trades</span>`;
+  const r=BNS.res,now=Date.now(),cell=q=>q.n?`<b>${pct(q.pct)}</b> <span style="color:#8f9cb1">${q.w}/${q.n}</span>`:`<span style="color:#8f9cb1">no trades</span>`;
   if(BNS.busy||!r){el.innerHTML=`<div class="card"><b>Best strategy right now</b><small>${BNS.err?`<span class="bad">Could not finish: ${esc(BNS.err)}</span>`:esc(BNS.msg||"Starting...")}</small>
-    <small style="color:#5b7186">Every strategy is backtested on every pair. This takes a minute or two the first time.</small>${BNS.err?`<button class="mini" data-bnclose="1" style="background:#e3f1fd;color:#1565c0">Close</button>`:""}</div>`;return;}
+    <small style="color:#8f9cb1">Every strategy is backtested on every pair. This takes a minute or two the first time.</small>${BNS.err?`<button class="mini" data-bnclose="1" style="background:#1d2d47;color:#d6b363">Close</button>`:""}</div>`;return;}
   const R=r.rank,top=R[0],be=1/(1+r.payout/100),shown=BNS.all?R:R.slice(0,10);
   const lab=x=>`${esc(x.name)} · ${esc(x.pair.replace("-OTC"," OTC"))} · ${expLbl(x.exp)}`;
-  const best=top&&top.above?`<div style="margin:6px 0;padding:10px;border-radius:10px;background:#dcfce7;color:#14532d"><div style="font-size:16px"><b>⭐ ${lab(top)}</b></div>
-      <small style="color:#166534">At this time of day ${cell(top.time)} · in candle setups like now (${esc(top.cur||"-")}) ${cell(top.cond)} · all history ${cell(top.all)}${top.proven?" · ✓ above break-even even in the worst case":" · not proven yet (too few trades or too close to break-even)"}</small>
-      <button data-bnsw="0" style="background:#16a34a;margin-top:6px">Switch to this</button></div>`
-    :`<div style="margin:6px 0;padding:10px;border-radius:10px;background:#fef3c7;color:#b45309"><b>No strategy is above break-even (${(be*100).toFixed(1)}%) at this time and in this candle setup.</b> Waiting is the better choice right now. Check again later.</div>`;
-  el.innerHTML=`<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><b>Best strategy right now · ${uM(r.at)} UAE</b><button class="mini" data-bnclose="1" style="margin:0;background:#e3f1fd;color:#1565c0">Close</button></div>
+  const best=top&&top.above?`<div style="margin:6px 0;padding:10px;border-radius:10px;background:#1d3a2c;color:#b5e8c9"><div style="font-size:16px"><b>⭐ ${lab(top)}</b></div>
+      <small style="color:#8fd6ac">At this time of day ${cell(top.time)} · in candle setups like now (${esc(top.cur||"-")}) ${cell(top.cond)} · all history ${cell(top.all)}${top.proven?" · ✓ above break-even even in the worst case":" · not proven yet (too few trades or too close to break-even)"}</small>
+      <button data-bnsw="0" style="background:#4caf7a;margin-top:6px">Switch to this</button></div>`
+    :`<div style="margin:6px 0;padding:10px;border-radius:10px;background:#2e2818;color:#e0b45c"><b>No strategy is above break-even (${(be*100).toFixed(1)}%) at this time and in this candle setup.</b> Waiting is the better choice right now. Check again later.</div>`;
+  el.innerHTML=`<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><b>Best strategy right now · ${uM(r.at)} UAE</b><button class="mini" data-bnclose="1" style="margin:0;background:#1d2d47;color:#d6b363">Close</button></div>
     <small>${R.length} strategy + pair combinations on ${r.pairs.length} pair(s)${r.fxOpen?"":" (forex is closed: OTC only)"}${r.miss.length?` · no fresh candles for ${esc(r.miss.join(", "))}`:""} · payout ${r.payout}%, break-even ${(be*100).toFixed(1)}%.${now-r.at>15*60000?` <span class="bad">Checked ${Math.round((now-r.at)/60000)} min ago: check again.</span>`:""}</small>
     ${best}
     <div style="overflow:auto"><table class="bt" style="font-size:11px"><tr><th>#</th><th style="text-align:left">Strategy · pair</th><th>This time of day</th><th>Candle setup like now</th><th>All history</th><th></th></tr>
     ${shown.map((x,i)=>`<tr><td>${i+1}</td><td style="text-align:left"><b>${esc({tf:"Trend+Fib",bb:"BB+EMA200",rs:"RSI+BB",eg:"End Game"}[x.mode]||x.name)}</b> ${expLbl(x.exp)}${x.proven?' <b class="ok">✓</b>':""}<br>${esc(x.pair.replace("-OTC"," OTC"))}</td><td class="${x.time.n&&x.time.pct>be?"g":""}">${cell(x.time)}</td><td class="${x.cond.n&&x.cond.pct>be?"g":""}">${cell(x.cond)}</td><td>${cell(x.all)}</td>
-      <td><button class="mini" data-bnsw="${i}" style="margin:0;background:${x.above?"#16a34a":"#e3f1fd"};color:${x.above?"#fff":"#1565c0"}">Switch</button></td></tr>`).join("")}</table></div>
-    ${R.length>10?`<button class="mini" data-bnall="1" style="background:#e3f1fd;color:#1565c0">${BNS.all?"Show the top 10":"Show all "+R.length}</button>`:""}
-    <small style="color:#5b7186"><b>How it ranks:</b> each strategy's own rules and your settings, tested on past candles. "This time of day" = its past signals within 1 hour of the current time of day (UAE), on earlier days. "Candle setup like now" = its past signals when the pair's 1-minute candles looked like they look now: trending or ranging (last 30 candles) and high or low volatility (last 14), compared with that pair's usual. The order is the average of the two win rates, with small samples pulled toward 50% so that a lucky 3 of 3 does not come first. ✓ = above break-even even in the worst case on 30+ trades. "Switch" opens that strategy watching only that pair. Past results are not a promise.</small>
+      <td><button class="mini" data-bnsw="${i}" style="margin:0;background:${x.above?"#4caf7a":"#1d2d47"};color:${x.above?"#0f1a14":"#d6b363"}">Switch</button></td></tr>`).join("")}</table></div>
+    ${R.length>10?`<button class="mini" data-bnall="1" style="background:#1d2d47;color:#d6b363">${BNS.all?"Show the top 10":"Show all "+R.length}</button>`:""}
+    <small style="color:#8f9cb1"><b>How it ranks:</b> each strategy's own rules and your settings, tested on past candles. "This time of day" = its past signals within 1 hour of the current time of day (UAE), on earlier days. "Candle setup like now" = its past signals when the pair's 1-minute candles looked like they look now: trending or ranging (last 30 candles) and high or low volatility (last 14), compared with that pair's usual. The order is the average of the two win rates, with small samples pulled toward 50% so that a lucky 3 of 3 does not come first. ✓ = above break-even even in the worst case on 30+ trades. "Switch" opens that strategy watching only that pair. Past results are not a promise.</small>
     <button data-bnrun="1">Check again now</button></div>`;
 }
 $("bnBtn").onclick=()=>bnRun();
@@ -2578,15 +2596,31 @@ function render(){
   document.querySelectorAll("#seg button").forEach(b=>b.classList.toggle("on",+b.dataset.e===S.exp));
   bannerHtml();logHtml();renderAgents();if(S.mkt==="tf")renderTF();if(S.mkt==="bb")renderBB();if(S.mkt==="rs")renderRS();if(S.mkt==="eg")renderEG();
 }
+let REFRESHED_AT=0,TMR_LAST=-1;
+function renderTimer(now,tf,nxt,left){
+  const el=$("clock");if(!el||IS_WATCHER)return;
+  if(!$("tmr")){el.innerHTML=`<div class="tmr" id="tmr"><div class="tring"><svg viewBox="0 0 132 132"><circle class="tb" cx="66" cy="66" r="57"/><circle class="tf" id="tfc" cx="66" cy="66" r="57" stroke-dasharray="358.1" stroke-dashoffset="358.1"/></svg>
+      <div class="tnum"><b id="tnum">-</b><span>to close</span></div></div>
+      <div class="tinfo"><div class="tl1" id="tlbl">Next candle closes at</div><div class="tl2" id="tat">-</div><div class="tl3" id="tnow">-</div>
+      <div class="tstat" id="tstat">Waiting for the candle to close</div><div class="tbar"><i></i></div></div></div>`;}
+  const lastClose=nxt-tf,refreshing=busy||(S.auto&&now-lastClose<(tf<60000?1500:4000)&&now-REFRESHED_AT>now-lastClose),done=!refreshing&&now-REFRESHED_AT<5000;
+  const T=$("tmr"),C=358.1,frac=Math.min(1,Math.max(0,(now-lastClose)/tf)),fc=$("tfc");
+  if(fc){if(frac<TMR_LAST)fc.style.transition="none";else fc.style.transition="";fc.setAttribute("stroke-dashoffset",(C*(1-frac)).toFixed(1));TMR_LAST=frac;}
+  $("tnum").textContent=mmss(left);
+  $("tlbl").textContent=`Next ${tfm()<1?Math.round(tfm()*60)+"-second":tfm()+"-minute"} candle closes at`;
+  $("tat").textContent=uS(nxt)+" UAE";$("tnow").textContent=`Now ${uS(now)} UAE · ${MKTS[S.mkt].name} · ${S.pairs.length} pair${S.pairs.length===1?"":"s"}`;
+  T.classList.toggle("ref",refreshing);T.classList.toggle("done",done);T.classList.toggle("soon",!refreshing&&left<=10&&tf>=60000);
+  $("tstat").innerHTML=refreshing?`Candle closed · refreshing analysis<span class="tdots"></span>`:done?`✓ Updated at ${uS(REFRESHED_AT)} UAE`:S.auto?"Waiting for the candle to close":"Auto analyse is off: tap Analyse now";
+}
 function tick(){
   const tf=TF(),now=Date.now(),nxt=Math.ceil(now/tf)*tf,left=Math.ceil((nxt-now)/1000);
-  $("clock").innerHTML=`UAE <b>${uS(now)}</b> | next ${tfm()<1?Math.round(tfm()*60)+"s":tfm()+"m"} candle opens <b>${uS(nxt)}</b> in ${mmss(left)}`;bannerHtml();
+  renderTimer(now,tf,nxt,left);bannerHtml();
   if(now%10000<1000)loadBg();else if(BGS.some(x=>!x.res))renderBg();
   document.querySelectorAll("[data-until]").forEach(e=>{const l=Math.max(0,Math.ceil((+e.dataset.until-now)/1000));e.textContent=mmss(l);});
   if(now%5000<1000)renderPairs();
 }
 function setChart(){const pair=$("chartPair").value,iv=S.mkt==="otc"?"1":S.exp===15?"15":"5";if(!TV[pair])return;
-  $("tv").src=`https://s.tradingview.com/widgetembed/?symbol=${encodeURIComponent(TV[pair])}&interval=${iv}&theme=light&style=1&timezone=Asia%2FDubai&hidesidetoolbar=1&withdateranges=0&saveimage=0&locale=en`;}
+  $("tv").src=`https://s.tradingview.com/widgetembed/?symbol=${encodeURIComponent(TV[pair])}&interval=${iv}&theme=dark&style=1&timezone=Asia%2FDubai&hidesidetoolbar=1&withdateranges=0&saveimage=0&locale=en`;}
 /* pair selection folds away (remembered); while folded it shows what is selected */
 function pairSum(){const el=$("pairsum");if(el)el.textContent=`${S.pairs.length} selected: ${S.pairs.map(p=>p.replace("-OTC"," OTC")).join(", ")}`;
   const t=$("pairtg");if(t)t.textContent=$("pairsel").open?"tap to close ▴":"tap to choose ▾";}
@@ -2623,8 +2657,8 @@ async function start(){
 function stop(){clearTimeout(timer);clearInterval(ticker);try{wake&&wake.release();}catch(e){}$("main").style.display="none";$("setup").style.display="block";}
 
 try{$("payout").value=String(S.payout);}catch(e){}
-fetch("api/status",{cache:"no-store"}).then(r=>r.json()).then(j=>{$("srv").textContent="Termux server: "+(j.status==="connected"?"connected to IQ Option (practice)":j.status)+" · background alerts "+(j.watcher?"ON (notifications for signals and WIN/LOSS)":"OFF (run: pkg install nodejs termux-api)")+(Math.abs(j.clock_offset||0)>=2?` · note: phone clock is ${Math.abs(j.clock_offset)} s ${j.clock_offset>0?"ahead of":"behind"} IQ Option (candles are timed by IQ Option's clock)`:"");$("srv").style.color="#15803d";})
-  .catch(()=>{$("srv").textContent="Termux server not found. Open Termux and run: bash start.sh";$("srv").style.color="#c2410c";});
+fetch("api/status",{cache:"no-store"}).then(r=>r.json()).then(j=>{$("srv").textContent="Termux server: "+(j.status==="connected"?"connected to IQ Option (practice)":j.status)+" · background alerts "+(j.watcher?"ON (notifications for signals and WIN/LOSS)":"OFF (run: pkg install nodejs termux-api)")+(Math.abs(j.clock_offset||0)>=2?` · note: phone clock is ${Math.abs(j.clock_offset)} s ${j.clock_offset>0?"ahead of":"behind"} IQ Option (candles are timed by IQ Option's clock)`:"");$("srv").style.color="#7fd0a2";})
+  .catch(()=>{$("srv").textContent="Termux server not found. Open Termux and run: bash start.sh";$("srv").style.color="#e39a6b";});
 $("wipe").onclick=()=>{if(!confirm("Remove the trade log and all saved Premamulu Live data?"))return;
   try{localStorage.clear();sessionStorage.clear();}catch(e){}LOG=[];AnalystAgent.paper=[];AnalystAgent.learn={};stop();
   try{caches.keys().then(k=>k.forEach(n=>caches.delete(n)));}catch(e){}alert("All saved data removed from this phone.");};

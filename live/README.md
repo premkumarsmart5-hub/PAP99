@@ -180,7 +180,8 @@ Tap **🏆 Best strategy right now** (under the strategy buttons) to see which s
    * Trendline + Fib;
    * Bollinger + EMA 200;
    * RSI + BB snap-back;
-   * End Game, at every expiry (1, 2, 3 and 5 min).
+   * End Game, at every expiry (1, 2, 3 and 5 min);
+   * Currency Strength Heat, at every expiry, when forex is open (it needs all 10 forex pairs at once).
 
    Pairs are the OTC pairs, plus forex when the forex market is open. Each strategy uses its own unchanged rules and your settings.
 2. For each strategy, pair and expiry it measures three win rates:
@@ -200,6 +201,38 @@ The first check downloads history for every pair, so it takes a minute or two. L
 Past win rates are what the history shows, not a promise.
 
 Test: `node live/tests/best_now_test.js`
+
+## 🔥 Currency Strength Heat (forex only, 5-minute expiry by default)
+
+Its own strategy button. It works only on **normal forex pairs on weekdays**. OTC prices are IQ Option's own and don't move together like real currencies, so this mode doesn't use OTC. Signals only: nothing is traded for you, no martingale.
+
+**Strength of each currency** (recalculated on every closed 1-minute candle)
+* The app downloads all 10 forex pairs every minute, even the ones you didn't select: EUR/USD, GBP/USD, USD/JPY, AUD/USD, USD/CAD, EUR/JPY, GBP/JPY, EUR/GBP, NZD/USD, AUD/JPY.
+* Each pair's move over the last **15 candles** is measured in ATRs, so JPY pairs count like the others.
+* A currency's score averages its pairs (+ when it is the base, − when it is the quote). It runs from **−100 (weakest) to +100 (strongest)**.
+* +100 means the currency rose about 2.5 × ATR × √15 ≈ 9.7 ATR against the others. On this scale, pure chance reaches a gap of 60 only about 1 candle in 10.
+
+**Heat maps** (in the strategy panel)
+* **Currency heat map:** the 7 currencies over the last hour in 5-minute columns. Green is strong, red is weak, and brighter means more.
+* **Pair heat map:** the 10 pairs coloured by their strength gap (base − quote). A signal pair gets a gold border.
+* CAD and NZD are on only one pair each, so USD/CAD and NZD/USD are shown but never traded.
+
+**HIGHER on A/B** (LOWER is the mirror image)
+1. Strength of A − strength of B is **60 or more**.
+2. The gap is **wider than 5 minutes ago** (the move is still going).
+3. The last closed candle is **green with a body of at least 50%** of its range.
+4. **RSI 14 is below 70**, so it doesn't buy the top (LOWER: above 30).
+5. **Normal market:** no spike and not flat (same filter as End Game).
+
+Also: at least 8 of the 10 pairs must have the candle, and there is one signal per pair every 5 minutes. Entry is the start of the next 1-minute candle.
+
+**Settings:** gap, window, RSI limits and cooldown are in the panel. Expiry is 1, 2, 3 or 5 min.
+
+**Also included:** a backtest on history, its own live record with CSV, phone notifications from the background watcher, and a place in **🏆 Best strategy right now**.
+
+New strategy with no live results yet. Run the backtest and watch its live record before trusting it.
+
+Test: `node live/tests/currency_strength_test.js`
 
 ## 🎯 End Game strategy mode (AI RSI Reversal, 1-minute expiry by default)
 

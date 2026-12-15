@@ -398,7 +398,7 @@ def num(x, lo, hi):
 def clean_settings(v):
     """Only accept known keys with sane values (the background watcher reads these)."""
     out = {}
-    if v.get("mkt") in ("fx", "otc", "tf", "bb", "rs", "eg"):
+    if v.get("mkt") in ("fx", "otc", "tf", "bb", "rs", "eg", "cs"):
         out["mkt"] = v["mkt"]
     names = {k[:3] + "/" + k[3:] if "-OTC" not in k else k[:3] + "/" + k[3:] for k in ASSETS}
     if isinstance(v.get("pairs"), list):
@@ -438,6 +438,12 @@ def clean_settings(v):
               if isinstance(e.get(k), int) and not isinstance(e.get(k), bool) and lo <= e[k] <= hi}
         if eg:
             out["eg"] = eg
+    c = v.get("cs")
+    if isinstance(c, dict):  # Currency Strength Heat: gap, window (candles), RSI limits, cooldown (minutes), whole numbers
+        cs = {k: c[k] for k, lo, hi in (("gap", 20, 180), ("win", 5, 60), ("rsiHi", 55, 95), ("rsiLo", 5, 45), ("cool", 0, 60))
+              if isinstance(c.get(k), int) and not isinstance(c.get(k), bool) and lo <= c[k] <= hi}
+        if cs:
+            out["cs"] = cs
     return out
 
 
@@ -633,7 +639,7 @@ def sync_watchers():
             if k not in procs:
                 procs[k] = subprocess.Popen([node, os.path.join(HERE, "watcher.js"), "--port", str(port)], cwd=HERE)
                 WATCH["mkt"] = mkt
-                log("Background watcher now follows: " + {"fx": "Forex & commodities", "otc": "OTC", "tf": "Trendline + Fib", "bb": "Bollinger + EMA 200", "rs": "RSI + BB snap-back", "eg": "End Game (AI RSI Reversal)"}.get(mkt, mkt) + " only.")
+                log("Background watcher now follows: " + {"fx": "Forex & commodities", "otc": "OTC", "tf": "Trendline + Fib", "bb": "Bollinger + EMA 200", "rs": "RSI + BB snap-back", "eg": "End Game (AI RSI Reversal)", "cs": "Currency Strength Heat"}.get(mkt, mkt) + " only.")
 
 
 def stop_watchers():

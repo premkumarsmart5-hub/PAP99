@@ -181,7 +181,7 @@ Tap **🏆 Best strategy right now** (under the strategy buttons) to see which s
    * Bollinger + EMA 200;
    * RSI + BB snap-back;
    * End Game, at every expiry (1, 2, 3 and 5 min);
-   * Currency Strength Heat, at every expiry, when forex is open (it needs all 10 forex pairs at once).
+   * Currency Strength Heat, Strength Pullback and Strength Exhaustion Reversal, at every expiry, when forex is open (they need all 10 forex pairs at once).
 
    Pairs are the OTC pairs, plus forex when the forex market is open. Each strategy uses its own unchanged rules and your settings.
 2. For each strategy, pair and expiry it measures three win rates:
@@ -233,6 +233,41 @@ Also: at least 8 of the 10 pairs must have the candle, and there is one signal p
 New strategy with no live results yet. Run the backtest and watch its live record before trusting it.
 
 Test: `node live/tests/currency_strength_test.js`
+
+## 🧭 Strength Pullback and 🔄 Strength Exhaustion Reversal (forex only)
+
+These are two more heat-map strategies, each with its own button. **Currency Strength Heat is unchanged.** Both use the same currency strength score and heat maps, but their own entry rules.
+
+**Where the rules come from**
+* Trader guides say a strength meter works best as a filter that picks the strong-vs-weak pair, with price action timing the entry, mainly on pullbacks.
+* Very stretched moves often fade over short periods.
+* Strength readings often flip just after a session opens.
+
+These sources are trader guides, not tested systems, so both strategies must prove themselves in the backtest and the live record.
+
+**🧭 Strength Pullback** (default expiry 5 min). HIGHER on A/B; LOWER is the mirror image:
+1. The 1-hour (60-candle) strength gap A − B is **≥ 60**, and it has stayed ≥ 60 for the **last 10 candles**.
+2. The pair closes **above its EMA 200**.
+3. **Pullback:** at least 2 of the 4 candles before were red, and **RSI 7 dipped below 40**.
+4. **Resume:** the closed candle is green and **closes above the previous candle's high**.
+5. The 15-candle gap is not against the trend (≥ 0), and the market is normal.
+
+**🔄 Strength Exhaustion Reversal** (default expiry 3 min). LOWER on A/B after A got far too strong; HIGHER is the mirror image:
+1. Within the last 5 candles, the 15-candle gap reached **≥ 100**, with **RSI 14 above 70** on that candle.
+2. The gap is now at least **20 points back** from that peak.
+3. The closed candle is a **bearish reversal candle**: engulfing, shooting star or strong rejection, the same as End Game.
+4. The market is normal.
+
+**Both strategies**
+* At least 8 of the 10 forex pairs must have the candle. USD/CAD and NZD/USD are never traded.
+* One signal per pair every 5 minutes.
+* **Session filter** (on by default): no signal in the first 15 minutes after 08:00 London or 08:00 New York time. Daylight saving is handled.
+* Settings are in each panel.
+* Each has its own heat map, backtest, live record with CSV and notifications, and both join **🏆 Best strategy right now**.
+
+**Which is best?** It can't be known in advance. Tap **🏆 Best strategy right now** on a weekday: it backtests all three heat-map strategies, plus the others, on your real IQ Option candles and ranks them best first.
+
+Test: `node live/tests/heat_strategies_test.js`
 
 ## 🎯 End Game strategy mode (AI RSI Reversal, 1-minute expiry by default)
 

@@ -202,6 +202,36 @@ Past win rates are what the history shows, not a promise.
 
 Test: `node live/tests/best_now_test.js`
 
+## 📊 MTF Trend-Pullback Heat Map (regular forex and OTC, 2 / 3 / 5 / 10-minute expiry)
+
+A separate mode; no other strategy was changed. **Signals only**: it never places a trade or sends an order request,
+there is no martingale, and the IQ Option connection is used only to read candles.
+
+- **Timeframes** (entry / main trend / confirmation): 2, 3 and 5 min expiry = 1m / 5m / 15m; 10 min expiry = 5m / 15m / 30m.
+  The 5, 15 and 30-minute candles are built from complete 1-minute IQ Option candles only.
+- **Indicators** (completed candles only): EMA 20, EMA 50, RSI 14, ADX 14 with +DI / -DI, ATR 14 (Wilder), and the ATR
+  percentile against the previous 200 candles.
+- **Trend**: bullish = EMA 20 > EMA 50, EMA 20 higher than 3 candles ago, close > EMA 20; bearish = the mirror; else neutral.
+- **CALL**: main trend bullish; confirmation not bearish; entry RSI 52-68 and rising; main ADX ≥ 18 with +DI > -DI;
+  entry candle low within 0.15 ATR of EMA 20; close above EMA 20 and above the previous high; bullish candle with body
+  ≥ 45% of its range; ATR percentile 20-90; nearest confirmed swing resistance ≥ 0.6 ATR away (swing points use 3 candles
+  on each side and only count after those 3 later candles have closed). **PUT** = the exact inverse.
+- **Score** (bull and bear, 0-100, a checklist, not a win chance): main trend 20, broader trend 10, entry pullback and
+  confirmation 25, RSI 15, ADX/DI 15, volatility 5, support/resistance room 10. A signal needs every rule and score ≥ 80.
+- **Before a signal is shown** it also needs: the expiry ticked as available, a fresh 5-second quote taken after the candle
+  closed, price within 0.15 ATR of the reference, and the 10-second validity window. Each signal has an ID
+  (`MT-asset-expiry-candle-direction`); the same asset, expiry, candle and direction never signals twice.
+- **Expiry availability**: the app's IQ Option connection reads candles only, so it cannot ask IQ Option which expiries
+  exist right now. Tick the expiries you see in the IQ Option app (2, 3, 5 on by default; 10 min off, because IQ Option's
+  short-term options usually stop at 5 min). An unticked expiry never gives a signal.
+- **Heat map**: rows 1m / 5m / 15m / 30m × trend, EMA alignment, RSI momentum, ADX strength, DI direction, ATR volatility.
+  Green = bullish, red = bearish, yellow = weak or warning, grey = neutral. Gold labels = timeframes used at the chosen expiry.
+- **Backtest** (selected assets, all 4 expiries): the same engine candle by candle in time order, entry = open of the next
+  1-minute candle, result = close at expiry. Wins, losses, win rate, break-even, EV, longest losing run, by expiry, asset,
+  market type and session. Walk-forward: newest 30% of the time is the unseen check. **VALIDATED** needs at least 40 unseen
+  results with a worst-case (95%) win rate above break-even; fewer = **INSUFFICIENT DATA**.
+- Settings: validity seconds, max move (% of ATR), minimum score, ADX minimum, cooldown. Test: `node live/tests/mtf_pullback_test.js`.
+
 ## 🔥 Currency Strength Heat (forex only, 5-minute expiry by default)
 
 Its own strategy button. It works only on **normal forex pairs on weekdays**. OTC prices are IQ Option's own and don't move together like real currencies, so this mode doesn't use OTC. Signals only: nothing is traded for you, no martingale.

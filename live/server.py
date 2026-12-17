@@ -398,7 +398,7 @@ def num(x, lo, hi):
 def clean_settings(v):
     """Only accept known keys with sane values (the background watcher reads these)."""
     out = {}
-    if v.get("mkt") in ("fx", "otc", "tf", "bb", "rs", "eg", "cs"):
+    if v.get("mkt") in ("fx", "otc", "tf", "bb", "rs", "eg", "cs", "sp", "sx"):
         out["mkt"] = v["mkt"]
     names = {k[:3] + "/" + k[3:] if "-OTC" not in k else k[:3] + "/" + k[3:] for k in ASSETS}
     if isinstance(v.get("pairs"), list):
@@ -444,6 +444,14 @@ def clean_settings(v):
               if isinstance(c.get(k), int) and not isinstance(c.get(k), bool) and lo <= c[k] <= hi}
         if cs:
             out["cs"] = cs
+    # Strength Pullback / Strength Exhaustion Reversal (whole numbers; sess = 1 skips the first 15 min after session opens)
+    for mode, lims in (("sp", (("gap", 20, 180), ("lwin", 30, 240), ("hold", 1, 30), ("rsi7", 10, 49), ("cool", 0, 60), ("sess", 0, 1))),
+                       ("sx", (("peak", 60, 190), ("drop", 5, 100), ("win", 5, 60), ("rsiHi", 55, 95), ("rsiLo", 5, 45), ("cool", 0, 60), ("sess", 0, 1)))):
+        c = v.get(mode)
+        if isinstance(c, dict):
+            d = {k: c[k] for k, lo, hi in lims if isinstance(c.get(k), int) and not isinstance(c.get(k), bool) and lo <= c[k] <= hi}
+            if d:
+                out[mode] = d
     return out
 
 
@@ -639,7 +647,7 @@ def sync_watchers():
             if k not in procs:
                 procs[k] = subprocess.Popen([node, os.path.join(HERE, "watcher.js"), "--port", str(port)], cwd=HERE)
                 WATCH["mkt"] = mkt
-                log("Background watcher now follows: " + {"fx": "Forex & commodities", "otc": "OTC", "tf": "Trendline + Fib", "bb": "Bollinger + EMA 200", "rs": "RSI + BB snap-back", "eg": "End Game (AI RSI Reversal)", "cs": "Currency Strength Heat"}.get(mkt, mkt) + " only.")
+                log("Background watcher now follows: " + {"fx": "Forex & commodities", "otc": "OTC", "tf": "Trendline + Fib", "bb": "Bollinger + EMA 200", "rs": "RSI + BB snap-back", "eg": "End Game (AI RSI Reversal)", "cs": "Currency Strength Heat", "sp": "Strength Pullback", "sx": "Strength Exhaustion Reversal"}.get(mkt, mkt) + " only.")
 
 
 def stop_watchers():

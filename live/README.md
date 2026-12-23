@@ -202,6 +202,35 @@ Past win rates are what the history shows, not a promise.
 
 Test: `node live/tests/best_now_test.js`
 
+## 🌐 All strategies (every strategy at once, each at its own best expiry)
+
+So you don't miss a good signal from a strategy that isn't selected, this mode scans these strategies at the same time on
+every selected pair:
+- Bollinger + EMA 200
+- RSI + BB snap-back
+- End Game
+- MTF Trend-Pullback
+- Currency Strength
+- Strength Pullback
+- Exhaustion Reversal
+
+Each strategy uses its own unchanged rules and the settings from its own mode.
+
+- **Best expiry**: every 3 hours, and when the payout or a strategy setting changes, each strategy is backtested on each
+  pair (closed 1-minute candles, about 2 weeks) at every expiry it supports. The expiry with the best worst-case win rate
+  is kept, using only expiries with at least 20 results.
+- **Signals**: a strategy alerts on a pair only when its best expiry there is **above break-even** at your payout.
+  - If several strategies agree, the one with the best backtest is shown and the others are listed.
+  - If two point opposite ways on the same candle: no trade.
+  - Entry is at the start of the next 1-minute candle. Results are graded at the strategy's expiry.
+- **Panel**: active signals, a table of each strategy × pair (best expiry, win rate, number of results; bold = signals
+  on), live record by strategy, expiry and asset, signal history and CSV. You can switch strategies on or off and change
+  the minimum number of results and the re-test hours.
+- **Notifications**: the background watcher follows this mode too and names the strategy and expiry in every alert.
+- **Not included**: Currency Strength, Strength Pullback and Exhaustion Reversal need regular forex on weekdays.
+  Trendline + Fib (5-second candles) and the AI Forex / OTC modes are not scanned.
+- A backtest is history, not a promise. Signals only. Test: `node live/tests/all_strategies_test.js`.
+
 ## 📊 MTF Trend-Pullback Heat Map (regular forex and OTC, 2 / 3 / 5 / 10-minute expiry)
 
 A separate mode; no other strategy was changed. **Signals only**: it never places a trade or sends an order request,

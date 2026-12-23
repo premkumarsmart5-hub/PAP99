@@ -398,7 +398,7 @@ def num(x, lo, hi):
 def clean_settings(v):
     """Only accept known keys with sane values (the background watcher reads these)."""
     out = {}
-    if v.get("mkt") in ("fx", "otc", "tf", "bb", "rs", "eg", "cs", "sp", "sx", "mt"):
+    if v.get("mkt") in ("fx", "otc", "tf", "bb", "rs", "eg", "cs", "sp", "sx", "mt", "as"):
         out["mkt"] = v["mkt"]
     names = {k[:3] + "/" + k[3:] if "-OTC" not in k else k[:3] + "/" + k[3:] for k in ASSETS}
     if isinstance(v.get("pairs"), list):
@@ -458,6 +458,12 @@ def clean_settings(v):
         d = {k: c[k] for k, lo, hi in lims if isinstance(c.get(k), int) and not isinstance(c.get(k), bool) and lo <= c[k] <= hi}
         if d:
             out["mt"] = d
+    c = v.get("as")
+    if isinstance(c, dict):  # All strategies: minimum backtest results, hours between re-tests, strategies switched on (0/1)
+        lims = (("minN", 10, 200), ("hours", 1, 12)) + tuple(("on_" + s, 0, 1) for s in ("bb", "rs", "eg", "mt", "cs", "sp", "sx"))
+        d = {k: c[k] for k, lo, hi in lims if isinstance(c.get(k), int) and not isinstance(c.get(k), bool) and lo <= c[k] <= hi}
+        if d:
+            out["as"] = d
     return out
 
 
@@ -653,7 +659,7 @@ def sync_watchers():
             if k not in procs:
                 procs[k] = subprocess.Popen([node, os.path.join(HERE, "watcher.js"), "--port", str(port)], cwd=HERE)
                 WATCH["mkt"] = mkt
-                log("Background watcher now follows: " + {"fx": "Forex & commodities", "otc": "OTC", "tf": "Trendline + Fib", "bb": "Bollinger + EMA 200", "rs": "RSI + BB snap-back", "eg": "End Game (AI RSI Reversal)", "cs": "Currency Strength Heat", "sp": "Strength Pullback", "sx": "Strength Exhaustion Reversal", "mt": "MTF Trend-Pullback Heat Map"}.get(mkt, mkt) + " only.")
+                log("Background watcher now follows: " + {"fx": "Forex & commodities", "otc": "OTC", "tf": "Trendline + Fib", "bb": "Bollinger + EMA 200", "rs": "RSI + BB snap-back", "eg": "End Game (AI RSI Reversal)", "cs": "Currency Strength Heat", "sp": "Strength Pullback", "sx": "Strength Exhaustion Reversal", "mt": "MTF Trend-Pullback Heat Map", "as": "All strategies"}.get(mkt, mkt) + " only.")
 
 
 def stop_watchers():

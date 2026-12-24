@@ -168,6 +168,7 @@ At 85% payout a strategy needs **more than 54.1% wins** to break even. These are
 * **RSI + BB snap-back:** too new to have live results yet. Check its live record and backtest after about 30 trades.
 * **🎯 End Game (AI RSI Reversal):** new, no live results yet. Backtest it on your pairs before trading it.
 * **🐊 Alligator + RSI 50:** new, 30-second candles with a 1-minute expiry. No live results yet. Run its backtest first.
+* **🔺 Fractal + RSI 50:** new, from your video. 1-minute trades on every candle of a cycle. No live results yet; run its backtest first.
 * **Forex & commodities, OTC:** the general analysis modes, unchanged.
 
 If ZigZag or All 3 was selected on the phone, the app switches to Bollinger + EMA 200 and says so in the log.
@@ -221,6 +222,46 @@ from its own mode.
 - **Notifications**: the background watcher follows this mode too and names the strategy and expiry in every alert.
 - Not scanned: Trendline + Fib (5-second candles) and the AI Forex / OTC modes. A backtest is history, not a promise.
   Signals only. Test: `node live/tests/all_strategies_test.js`.
+
+## 🔺 Fractal + RSI 50 strategy mode (1-minute candles, 1-minute trades)
+
+A separate mode, built from the strategy video you sent (Pocket Option, AUD/NZD OTC). Tap **🔺 Fractal + RSI 50**. Other strategies are not changed.
+
+**Indicators:**
+* **Fractal**, period 2: a candle whose high (or low) beats the 2 candles on each side. A red fractal marks a swing high; a green fractal marks a swing low.
+* **RSI**, period 5. Only the 50 line is used.
+
+**Signals:**
+
+| | BUY ▲ | SELL ▼ |
+|---|---|---|
+| Start | a green fractal, then RSI crosses above 50 | a red fractal, then RSI crosses below 50 |
+| Each trade | at the start of the next 1-minute candle, 1-minute expiry | same |
+| Repeat | a new trade at the start of every candle in the same direction (one card and one notification each) | same |
+
+**When the cycle stops** (panel setting):
+* **At the opposite fractal** (default): the video's final method. Losses do not stop the cycle.
+* **At the first loss**: the video's first examples. The cycle still stops at the opposite fractal if that comes first.
+
+**Honest notes:**
+* A period-2 fractal is only known after the 2 candles that follow it have closed. The video marks fractals with hindsight. The app counts a fractal only once it is confirmed, so its signals can come later than the video's (no look-ahead).
+* The video's "pattern recognition" re-entries are the speaker's own judgement and are not automated.
+* The video's results came from a hand-counted session. Run the backtest on your own pairs before trading.
+
+**Card:** BUY / SELL / WAIT with a countdown. It shows:
+* whether this is a new cycle or which trade of the cycle it is;
+* ticks for the fractal and the RSI;
+* the RSI value;
+* a mini chart with the confirmed fractals;
+* the Setup bar (how many rules are met, not a win chance);
+* the real live win rate, shown from 100 trades.
+
+**Panel:**
+* A chart with the fractals, RSI 5, the 50 line, and the candles a cycle trades (shaded).
+* The live record: all trades, first trades of a cycle, and later trades, also by asset, with CSV download.
+* A backtest report. It covers first versus later trades, both halves of the data, and the other stop method for comparison, and warns below 300 trades.
+
+Test: `node live/tests/fractal_rsi_test.js`. Signals only: no auto-trading, constant stake, no martingale.
 
 ## 🐊 Alligator + RSI 50 strategy mode (30-second candles, 1-minute expiry)
 

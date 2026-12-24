@@ -100,6 +100,12 @@ vm.runInThisContext(`
     AnalystAgent.open=function(pair,side,closeT,entry,stats,mode){
       const had=this.paper.length;open0(pair,side,closeT,entry,stats,mode);if(this.paper.length===had)return;
       const rec=this.paper[this.paper.length-1];
+      if(rec.mode==="fr"){const z=rec.fr||{},exp=closeT+60000,until=closeT+WIN[S.exp]*1000,call=side==="CALL";__hour.signals++;
+        __notify((call?"🟢 BUY ▲ ":"🔴 SELL ▼ ")+pair+" · 1 min · Fractal + RSI 50 · "+(z.k===1?"NEW CYCLE":"cycle trade "+z.k),
+          "Enter at the START of this 1-minute candle ("+uS(closeT)+" UAE): tap "+(call?"HIGHER (CALL)":"LOWER (PUT)")+", expiry 1 min → "+uM(exp)+" UAE (enter before "+uS(until)+")\\n"+
+          (z.k===1?(call?"Green":"Red")+" fractal + RSI 5 crossed "+(call?"above":"below")+" 50 ("+(Number.isFinite(z.rsi)?z.rsi.toFixed(1):"-")+")":"The cycle continues: the "+(call?"green":"red")+" fractal is still the newest · RSI "+(Number.isFinite(z.rsi)?z.rsi.toFixed(1):"-")),
+          {alert:true,color:call?"00ff00":"ff0000",id:7000+(closeT/60000)%1000});
+        __post({id:pair+"|"+closeT+"|"+S.exp,pair,side,label:call?"BUY":"SELL",mode:"fr",exp:S.exp,closeT,expiryAt:exp,until,entry,conf:null,info:(z.k===1?"new cycle":"cycle trade "+z.k)+" · RSI "+(Number.isFinite(z.rsi)?z.rsi.toFixed(1):"-")});return;}
       if(rec.mode==="ag"||rec.mode==="age"){const z=rec.ag||{},early=rec.mode==="age",exp=closeT+S.exp*60000,until=closeT+WIN[S.exp]*1000,call=side==="CALL";
         if(z.paused){__log("Alligator + RSI 50 "+(early?"EARLY ":"")+pair+" "+side+" recorded without an alert: PAUSED - below break-even");return;}
         __hour.signals++;
@@ -139,7 +145,7 @@ vm.runInThisContext(`
       for(const x of open){if(!x.res||x.res==="X")continue;if(x.res==="W")__hour.wins++;else if(x.res==="L")__hour.losses++;
         const r=this.record(x.exp),win=x.res==="W";
         const sideTxt=x.mode==="tf"||x.mode==="eg"||x.mode==="cs"||x.mode==="sp"||x.mode==="sx"?(x.side==="CALL"?"HIGHER":"LOWER"):x.side;
-        __notify((win?"✅ WIN ":x.res==="L"?"❌ LOSS ":"➖ DRAW ")+x.pair+" "+sideTxt+" · "+expLbl(x.exp)+(x.mode==="tf"?" · Trendline + Fib":x.mode==="eg"?" · End Game":x.mode==="cs"?" · Currency Strength":x.mode==="sp"?" · Strength Pullback":x.mode==="sx"?" · Exhaustion Reversal":x.mode==="mt"?" · MTF Trend-Pullback":x.mode==="as"?" · "+(x.as&&x.as.name||"All strategies"):x.mode==="ag"?" · Alligator + RSI 50":x.mode==="age"?" · Alligator + RSI 50 EARLY":x.mode==="bb"?" · Bollinger + EMA 200":x.mode==="rs"?" · RSI + BB snap-back":""),
+        __notify((win?"✅ WIN ":x.res==="L"?"❌ LOSS ":"➖ DRAW ")+x.pair+" "+sideTxt+" · "+expLbl(x.exp)+(x.mode==="tf"?" · Trendline + Fib":x.mode==="eg"?" · End Game":x.mode==="cs"?" · Currency Strength":x.mode==="sp"?" · Strength Pullback":x.mode==="sx"?" · Exhaustion Reversal":x.mode==="mt"?" · MTF Trend-Pullback":x.mode==="as"?" · "+(x.as&&x.as.name||"All strategies"):x.mode==="ag"?" · Alligator + RSI 50":x.mode==="fr"?" · Fractal + RSI 50"+(x.fr&&x.fr.k?" (trade "+x.fr.k+")":""):x.mode==="age"?" · Alligator + RSI 50 EARLY":x.mode==="bb"?" · Bollinger + EMA 200":x.mode==="rs"?" · RSI + BB snap-back":""),
           "Entry "+fmtP(x.pair,x.entry)+" at "+(x.exp<1||x.mode==="ag"||x.mode==="age"?uS:uM)(x.closeT)+" → expiry "+fmtP(x.pair,x.exit)+" at "+(x.exp<1||x.mode==="ag"||x.mode==="age"?uS:uM)(x.expiryAt)+" UAE\\n"+
           "Live record "+expLbl(x.exp)+": "+(r.n?r.w+"/"+r.n+" wins ("+Math.round(100*r.w/r.n)+"%)":"-"),
           {alert:false,id:8000+(x.mode==="ag"||x.mode==="age"?Math.floor(x.closeT/30000):x.closeT/60000)%1000});
@@ -148,7 +154,7 @@ vm.runInThisContext(`
     };
     // 3b) count every newly analysed candle for the hourly status
     const pp0=processPair,lastT={};globalThis.processPair=async function(p){const r=await pp0(p);__lastCycle=Date.now();const s=state[p];if(s&&s.t&&s.t!==lastT[p]){lastT[p]=s.t;__hour.candles++;}return r;};
-    globalThis.__heart=function(){const today=S.mkt==="tf"?tfTrades(zzToday()).length:S.mkt==="eg"?egTrades(zzToday()).length:S.mkt==="as"?asTrades(zzToday()).length:S.mkt==="ag"?alTrades("ag",zzToday()).length+alTrades("age",zzToday()).length:S.mkt==="bb"?bbTrades(zzToday()).length:S.mkt==="rs"?rsTrades(zzToday()).length:AnalystAgent.paper.filter(q=>q.mode===S.mkt&&new Date(q.closeT+4*3600e3).toISOString().slice(0,10)===new Date(Date.now()+4*3600e3).toISOString().slice(0,10)).length;
+    globalThis.__heart=function(){const today=S.mkt==="tf"?tfTrades(zzToday()).length:S.mkt==="eg"?egTrades(zzToday()).length:S.mkt==="as"?asTrades(zzToday()).length:S.mkt==="ag"?alTrades("ag",zzToday()).length+alTrades("age",zzToday()).length:S.mkt==="fr"?frTrades(zzToday()).length:S.mkt==="bb"?bbTrades(zzToday()).length:S.mkt==="rs"?rsTrades(zzToday()).length:AnalystAgent.paper.filter(q=>q.mode===S.mkt&&new Date(q.closeT+4*3600e3).toISOString().slice(0,10)===new Date(Date.now()+4*3600e3).toISOString().slice(0,10)).length;
       return {at:Date.now(),last:__lastCycle||null,notify:S.notify!==false,mkt:S.mkt,exp:S.exp,pairs:S.pairs.length,today};};
     globalThis.__status=function(){
       let strat=0,pats=0,ai=0;const tops=[];
@@ -156,7 +162,7 @@ vm.runInThisContext(`
         const sp=(v.rules||[]).filter(r=>r.pass&&!AnalystAgent.suspended(p,S.exp,r.name,r.wr)).length,pp=(v.pats||[]).filter(q=>q.pass&&!AnalystAgent.suspended(p,S.exp,q.name,q.wr)).length;
         strat+=sp;pats+=pp;if(v.edge)ai++;if(sp||pp||v.edge)tops.push(p+": "+(sp+pp+(v.edge?1:0)));}
       const fp=PatternAgent.res&&PatternAgent.res.k===KC[S.exp]?PatternAgent.res.rules.length:null,r=AnalystAgent.record(S.exp);
-      return {mkt:MKTS[S.mkt].name,zz:S.mkt==="tf"||S.mkt==="bb"||S.mkt==="rs"||S.mkt==="eg"||S.mkt==="ag"||S.mkt==="as",exp:S.exp,pairs:S.pairs.length,strat,pats,ai,fp,tops,rec:r,closed:marketClosed()};
+      return {mkt:MKTS[S.mkt].name,zz:S.mkt==="tf"||S.mkt==="bb"||S.mkt==="rs"||S.mkt==="eg"||S.mkt==="ag"||S.mkt==="fr"||S.mkt==="as",exp:S.exp,pairs:S.pairs.length,strat,pats,ai,fp,tops,rec:r,closed:marketClosed()};
     };
     // graded signals -> server (kept across restarts for the live results analysis)
     globalThis.__rec=x=>({id:x.pair+"|"+x.closeT+"|"+x.exp+(x.mode==="age"?"|e":""),mode:x.mode||"fx",pair:x.pair,side:x.side,exp:x.exp,closeT:x.closeT,res:x.res,dev:x.cfg?x.cfg.dev:null,cool:x.cfg?x.cfg.cool:null,frozen:x.cfg?!!x.cfg.frozen:false});
@@ -165,11 +171,12 @@ vm.runInThisContext(`
     // 4) follow the app's settings (market, pairs, expiry, payout, filters)
     globalThis.__applySettings=function(v){
       if(!v||typeof v!=="object")return false;let ch=false;
-      if((v.mkt==="fx"||v.mkt==="otc"||v.mkt==="tf"||v.mkt==="bb"||v.mkt==="rs"||v.mkt==="eg"||v.mkt==="ag"||v.mkt==="as")&&v.mkt!==S.mkt){S.mkt=v.mkt;S.pairs=[];ch=true;}
+      if((v.mkt==="fx"||v.mkt==="otc"||v.mkt==="tf"||v.mkt==="bb"||v.mkt==="rs"||v.mkt==="eg"||v.mkt==="ag"||v.mkt==="fr"||v.mkt==="as")&&v.mkt!==S.mkt){S.mkt=v.mkt;S.pairs=[];ch=true;}
       if(v.tf&&typeof v.tf==="object"){for(const k in v.tf)if(k in S.tf&&JSON.stringify(v.tf[k])!==JSON.stringify(S.tf[k])){S.tf[k]=v.tf[k];if(k!=="show"&&k!=="stop"&&k!=="resumeAt"&&k!=="stake"&&k!=="maxStake"&&k!=="maxDayLoss"&&k!=="maxConsec"&&k!=="maxDay")ch=true;}}
       if(v.bb&&typeof v.bb==="object"&&typeof v.bb.cool==="number"&&v.bb.cool!==S.bb.cool){S.bb.cool=v.bb.cool;__log("Bollinger + EMA 200 cooldown: "+v.bb.cool+" candle(s)");}
       if(v.eg&&typeof v.eg==="object"){for(const k of ["rsi","os","ob","minConf"])if(typeof v.eg[k]==="number"&&v.eg[k]!==S.eg[k]){S.eg[k]=v.eg[k];ch=true;__log("End Game setting: "+k+" = "+v.eg[k]);}}
       if(v.as&&typeof v.as==="object"){for(const k of AS_LIM.map(x=>x[0]).concat(["bb","rs","eg"].map(s=>"on_"+s)))if(typeof v.as[k]==="number"&&v.as[k]!==S.as[k]){S.as[k]=v.as[k];ch=true;__log("All strategies setting: "+k+" = "+v.as[k]);}}
+      if(v.fr&&typeof v.fr==="object"&&(v.fr.stop==="loss"||v.fr.stop==="fractal")&&v.fr.stop!==S.fr.stop){S.fr.stop=v.fr.stop;ch=true;__log("Fractal + RSI 50: a cycle stops "+(v.fr.stop==="loss"?"at the first loss":"at the opposite fractal"));}
       if(v.ag&&typeof v.ag==="object"){if((v.ag.tfSec===30||v.ag.tfSec===60)&&v.ag.tfSec!==S.ag.tfSec){S.ag.tfSec=v.ag.tfSec;ch=true;__log("Alligator + RSI 50: "+v.ag.tfSec+"-second candles");}
         if((v.ag.early===0||v.ag.early===1)&&v.ag.early!==S.ag.early){S.ag.early=v.ag.early;ch=true;__log("Alligator + RSI 50 EARLY signals "+(v.ag.early?"ON":"OFF"));}}
       if(v.rs&&typeof v.rs==="object"&&typeof v.rs.cool==="number"&&v.rs.cool!==S.rs.cool){S.rs.cool=v.rs.cool;__log("RSI + BB snap-back cooldown: "+v.rs.cool+" candle(s)");}

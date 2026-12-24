@@ -167,6 +167,7 @@ At 85% payout a strategy needs **more than 54.1% wins** to break even. These are
 * **Trendline + Fib:** kept because you asked for it. Its live record is **below break-even** (43.1%, −20.6). Watch its record in the app, and use **🏆 Best strategy right now** to see when it is doing well.
 * **RSI + BB snap-back:** too new to have live results yet. Check its live record and backtest after about 30 trades.
 * **🎯 End Game (AI RSI Reversal):** new, no live results yet. Backtest it on your pairs before trading it.
+* **🐊 Alligator + RSI 50:** new, 30-second candles with a 1-minute expiry. No live results yet. Run its backtest first.
 * **Forex & commodities, OTC:** the general analysis modes, unchanged.
 
 If ZigZag or All 3 was selected on the phone, the app switches to Bollinger + EMA 200 and says so in the log.
@@ -220,6 +221,64 @@ from its own mode.
 - **Notifications**: the background watcher follows this mode too and names the strategy and expiry in every alert.
 - Not scanned: Trendline + Fib (5-second candles) and the AI Forex / OTC modes. A backtest is history, not a promise.
   Signals only. Test: `node live/tests/all_strategies_test.js`.
+
+## 🐊 Alligator + RSI 50 strategy mode (30-second candles, 1-minute expiry)
+
+A separate mode: tap **🐊 Alligator + RSI 50**. Other strategies are not changed.
+
+**Chart setup:** IQ Option's own 30-second candles (the original strategy), expiry 2 candles = **1 minute**.
+* Alligator **lips** = smoothed MA 3 of the close, shift 1. Alligator **jaws** = smoothed MA 10 of the close, shift 5.
+* Teeth are not used. The close is used, not the median price.
+* **RSI 10** (Wilder); only the 50 level counts.
+* Shift means the line is drawn that many candles forward. So at the close of candle i, the lips are compared with the jaws from 4 candles earlier.
+
+**Signals** (decided at the candle close):
+
+| | CALL ▲ | PUT ▼ |
+|---|---|---|
+| Lines | lips cross from below to above the jaws on this candle | lips cross below the jaws |
+| RSI side | RSI above 50 | RSI below 50 |
+| RSI cross | RSI crossed 50 within the last 5 candles | same |
+
+* **One signal per cross.** Enter at the **start of the next candle**.
+* The card shows **LATE - SKIP** once the signal is older than 10 seconds (20 seconds with 1-minute candles).
+
+**Card:**
+* CALL / PUT / WAIT, with a countdown.
+* Three ticks: lines crossed, RSI side, RSI crossed recently.
+* The RSI value, and a small chart of price, lips and jaws.
+* An animated **Setup** bar: how many of the 3 rules are met now. It is not a win chance.
+* The **real win rate**: this phone's live results on that pair and expiry, for example "53% of 128". Below 100 results it says "not enough data".
+
+**CONFIRMED and EARLY** (panel setting):
+* **CONFIRMED** (default) uses closed candles only, and a signal never changes afterwards.
+* **CONFIRMED + EARLY** also checks the candle still forming, 8 seconds before it closes (15 seconds with 1-minute candles). It shows an orange **EARLY - may disappear** badge.
+* EARLY results are recorded **separately** from CONFIRMED.
+
+**PAUSED:** if the last 100 results of CONFIRMED (or of EARLY) are below break-even, the card shows **PAUSED - below break-even** and no alert is sent.
+* Signals are still recorded, so you can see when the record recovers.
+* Break-even = 1 / (1 + payout): 54.1% at 85%, 52.1% at 92%. Set the payout in the settings.
+
+**Candle size:** 30 seconds (original) or 1 minute. With 1-minute candles the expiry becomes **2 minutes**, which keeps the same 2-candle ratio. The panel says this is the adapted version.
+
+**Prices:** IQ Option's own candles from your practice account, the same OTC and forex prices the broker shows. Candles are never invented. If the newest candle is old, the card says **No fresh data**.
+
+**Learning and record:** every signal is kept with its pair, time, direction, mode (CONFIRMED / EARLY), expiry, entry, exit and result (win / loss / tie). The records are separate from the other strategies, and you can download them as CSV.
+
+**Backtest:** the button in the panel runs the backtest on this phone's IQ Option history.
+* Entry = open of the candle after the signal; result = close 2 candles later; equal price = tie.
+* It shows signals, wins, losses, ties, win rate, break-even and profit per 1 unit, for the first and second half of the data.
+* It warns below 300 signals.
+
+**Backtest on a CSV file** (`time,open,high,low,close`, plain Python, no numpy or pandas needed):
+
+```
+python3 ~/PAP99/live/tools/alligator_backtest.py yourfile.csv --strategy alligator --hold 2 --payout 0.85
+```
+
+Test: `node live/tests/alligator_rsi_test.js`. It checks the app against the reference Python code, no look-ahead, one signal per cross, about 50% on random prices, and the backtest grading.
+
+Signals only: nothing is traded for you, no martingale. A backtest is history, not a promise.
 
 ## 🎯 End Game strategy mode (AI RSI Reversal, 1-minute expiry by default)
 

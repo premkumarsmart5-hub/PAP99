@@ -398,7 +398,7 @@ def num(x, lo, hi):
 def clean_settings(v):
     """Only accept known keys with sane values (the background watcher reads these)."""
     out = {}
-    if v.get("mkt") in ("fx", "otc", "tf", "bb", "rs", "eg", "cs", "sp", "sx", "mt", "as"):
+    if v.get("mkt") in ("fx", "otc", "tf", "bb", "rs", "eg", "as"):
         out["mkt"] = v["mkt"]
     names = {k[:3] + "/" + k[3:] if "-OTC" not in k else k[:3] + "/" + k[3:] for k in ASSETS}
     if isinstance(v.get("pairs"), list):
@@ -438,29 +438,9 @@ def clean_settings(v):
               if isinstance(e.get(k), int) and not isinstance(e.get(k), bool) and lo <= e[k] <= hi}
         if eg:
             out["eg"] = eg
-    c = v.get("cs")
-    if isinstance(c, dict):  # Currency Strength Heat: gap, window (candles), RSI limits, cooldown (minutes), whole numbers
-        cs = {k: c[k] for k, lo, hi in (("gap", 20, 180), ("win", 5, 60), ("rsiHi", 55, 95), ("rsiLo", 5, 45), ("cool", 0, 60))
-              if isinstance(c.get(k), int) and not isinstance(c.get(k), bool) and lo <= c[k] <= hi}
-        if cs:
-            out["cs"] = cs
-    # Strength Pullback / Strength Exhaustion Reversal (whole numbers; sess = 1 skips the first 15 min after session opens)
-    for mode, lims in (("sp", (("gap", 20, 180), ("lwin", 30, 240), ("hold", 1, 30), ("rsi7", 10, 49), ("cool", 0, 60), ("sess", 0, 1))),
-                       ("sx", (("peak", 60, 190), ("drop", 5, 100), ("win", 5, 60), ("rsiHi", 55, 95), ("rsiLo", 5, 45), ("cool", 0, 60), ("sess", 0, 1)))):
-        c = v.get(mode)
-        if isinstance(c, dict):
-            d = {k: c[k] for k, lo, hi in lims if isinstance(c.get(k), int) and not isinstance(c.get(k), bool) and lo <= c[k] <= hi}
-            if d:
-                out[mode] = d
-    c = v.get("mt")
-    if isinstance(c, dict):  # MTF Trend-Pullback: validity (sec), max move (% of ATR), min score, ADX, cooldown (min), expiries available (0/1)
-        lims = (("valid", 3, 60), ("dev", 5, 50), ("minScore", 50, 100), ("adx", 10, 40), ("cool", 0, 60), ("av2", 0, 1), ("av3", 0, 1), ("av5", 0, 1), ("av10", 0, 1))
-        d = {k: c[k] for k, lo, hi in lims if isinstance(c.get(k), int) and not isinstance(c.get(k), bool) and lo <= c[k] <= hi}
-        if d:
-            out["mt"] = d
     c = v.get("as")
     if isinstance(c, dict):  # All strategies: minimum backtest results, hours between re-tests, strategies switched on (0/1)
-        lims = (("minN", 10, 200), ("hours", 1, 12)) + tuple(("on_" + s, 0, 1) for s in ("bb", "rs", "eg", "mt", "cs", "sp", "sx"))
+        lims = (("minN", 10, 200), ("hours", 1, 12)) + tuple(("on_" + s, 0, 1) for s in ("bb", "rs", "eg"))
         d = {k: c[k] for k, lo, hi in lims if isinstance(c.get(k), int) and not isinstance(c.get(k), bool) and lo <= c[k] <= hi}
         if d:
             out["as"] = d
@@ -659,7 +639,7 @@ def sync_watchers():
             if k not in procs:
                 procs[k] = subprocess.Popen([node, os.path.join(HERE, "watcher.js"), "--port", str(port)], cwd=HERE)
                 WATCH["mkt"] = mkt
-                log("Background watcher now follows: " + {"fx": "Forex & commodities", "otc": "OTC", "tf": "Trendline + Fib", "bb": "Bollinger + EMA 200", "rs": "RSI + BB snap-back", "eg": "End Game (AI RSI Reversal)", "cs": "Currency Strength Heat", "sp": "Strength Pullback", "sx": "Strength Exhaustion Reversal", "mt": "MTF Trend-Pullback Heat Map", "as": "All strategies"}.get(mkt, mkt) + " only.")
+                log("Background watcher now follows: " + {"fx": "Forex & commodities", "otc": "OTC", "tf": "Trendline + Fib", "bb": "Bollinger + EMA 200", "rs": "RSI + BB snap-back", "eg": "End Game (AI RSI Reversal)", "as": "All strategies"}.get(mkt, mkt) + " only.")
 
 
 def stop_watchers():

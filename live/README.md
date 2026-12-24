@@ -171,6 +171,8 @@ At 85% payout a strategy needs **more than 54.1% wins** to break even. These are
 
 If ZigZag or All 3 was selected on the phone, the app switches to Bollinger + EMA 200 and says so in the log.
 
+**Also removed:** Currency Strength Heat, Strength Pullback, Strength Exhaustion Reversal and MTF Trend-Pullback Heat Map (your choice). If one of them was selected on the phone, the app switches to 🌐 All strategies.
+
 ## 🏆 Best strategy right now (button)
 
 Tap **🏆 Best strategy right now** (under the strategy buttons) to see which strategy, pair and expiry has the best **win probability now**. The best one comes first. Nothing changes until you tap **Switch**.
@@ -181,7 +183,6 @@ Tap **🏆 Best strategy right now** (under the strategy buttons) to see which s
    * Bollinger + EMA 200;
    * RSI + BB snap-back;
    * End Game, at every expiry (1, 2, 3 and 5 min);
-   * Currency Strength Heat, Strength Pullback and Strength Exhaustion Reversal, at every expiry, when forex is open (they need all 10 forex pairs at once).
 
    Pairs are the OTC pairs, plus forex when the forex market is open. Each strategy uses its own unchanged rules and your settings.
 2. For each strategy, pair and expiry it measures three win rates:
@@ -204,129 +205,21 @@ Test: `node live/tests/best_now_test.js`
 
 ## 🌐 All strategies (every strategy at once, each at its own best expiry)
 
-So you don't miss a good signal from a strategy that isn't selected, this mode scans these strategies at the same time on
-every selected pair:
-- Bollinger + EMA 200
-- RSI + BB snap-back
-- End Game
-- MTF Trend-Pullback
-- Currency Strength
-- Strength Pullback
-- Exhaustion Reversal
-
-Each strategy uses its own unchanged rules and the settings from its own mode.
+So you don't miss a good signal from a strategy that isn't selected, this mode scans **Bollinger + EMA 200, RSI + BB
+snap-back and End Game** at the same time on every selected pair. Each one uses its own unchanged rules and the settings
+from its own mode.
 
 - **Best expiry**: every 3 hours, and when the payout or a strategy setting changes, each strategy is backtested on each
   pair (closed 1-minute candles, about 2 weeks) at every expiry it supports. The expiry with the best worst-case win rate
   is kept, using only expiries with at least 20 results.
-- **Signals**: a strategy alerts on a pair only when its best expiry there is **above break-even** at your payout.
-  - If several strategies agree, the one with the best backtest is shown and the others are listed.
-  - If two point opposite ways on the same candle: no trade.
-  - Entry is at the start of the next 1-minute candle. Results are graded at the strategy's expiry.
-- **Panel**: active signals, a table of each strategy × pair (best expiry, win rate, number of results; bold = signals
-  on), live record by strategy, expiry and asset, signal history and CSV. You can switch strategies on or off and change
-  the minimum number of results and the re-test hours.
+- **Signals**: checked on every closed 1-minute candle. A strategy alerts on a pair only when its best expiry there is
+  **above break-even** at your payout. If several agree, the best backtest is shown and the others are listed. If two point
+  opposite ways on the same candle: no trade. Entry is at the start of the next 1-minute candle.
+- **Panel**: active signals, a strategy × pair table (best expiry, win rate, results), strategy on/off switches, live
+  record by strategy, expiry and asset, signal history and CSV.
 - **Notifications**: the background watcher follows this mode too and names the strategy and expiry in every alert.
-- **Not included**: Currency Strength, Strength Pullback and Exhaustion Reversal need regular forex on weekdays.
-  Trendline + Fib (5-second candles) and the AI Forex / OTC modes are not scanned.
-- A backtest is history, not a promise. Signals only. Test: `node live/tests/all_strategies_test.js`.
-
-## 📊 MTF Trend-Pullback Heat Map (regular forex and OTC, 2 / 3 / 5 / 10-minute expiry)
-
-A separate mode; no other strategy was changed. **Signals only**: it never places a trade or sends an order request,
-there is no martingale, and the IQ Option connection is used only to read candles.
-
-- **Timeframes** (entry / main trend / confirmation): 2, 3 and 5 min expiry = 1m / 5m / 15m; 10 min expiry = 5m / 15m / 30m.
-  The 5, 15 and 30-minute candles are built from complete 1-minute IQ Option candles only.
-- **Indicators** (completed candles only): EMA 20, EMA 50, RSI 14, ADX 14 with +DI / -DI, ATR 14 (Wilder), and the ATR
-  percentile against the previous 200 candles.
-- **Trend**: bullish = EMA 20 > EMA 50, EMA 20 higher than 3 candles ago, close > EMA 20; bearish = the mirror; else neutral.
-- **CALL**: main trend bullish; confirmation not bearish; entry RSI 52-68 and rising; main ADX ≥ 18 with +DI > -DI;
-  entry candle low within 0.15 ATR of EMA 20; close above EMA 20 and above the previous high; bullish candle with body
-  ≥ 45% of its range; ATR percentile 20-90; nearest confirmed swing resistance ≥ 0.6 ATR away (swing points use 3 candles
-  on each side and only count after those 3 later candles have closed). **PUT** = the exact inverse.
-- **Score** (bull and bear, 0-100, a checklist, not a win chance): main trend 20, broader trend 10, entry pullback and
-  confirmation 25, RSI 15, ADX/DI 15, volatility 5, support/resistance room 10. A signal needs every rule and score ≥ 80.
-- **Before a signal is shown** it also needs: the expiry ticked as available, a fresh 5-second quote taken after the candle
-  closed, price within 0.15 ATR of the reference, and the 10-second validity window. Each signal has an ID
-  (`MT-asset-expiry-candle-direction`); the same asset, expiry, candle and direction never signals twice.
-- **Expiry availability**: the app's IQ Option connection reads candles only, so it cannot ask IQ Option which expiries
-  exist right now. Tick the expiries you see in the IQ Option app (2, 3, 5 on by default; 10 min off, because IQ Option's
-  short-term options usually stop at 5 min). An unticked expiry never gives a signal.
-- **Heat map**: rows 1m / 5m / 15m / 30m × trend, EMA alignment, RSI momentum, ADX strength, DI direction, ATR volatility.
-  Green = bullish, red = bearish, yellow = weak or warning, grey = neutral. Gold labels = timeframes used at the chosen expiry.
-- **Backtest** (selected assets, all 4 expiries): the same engine candle by candle in time order, entry = open of the next
-  1-minute candle, result = close at expiry. Wins, losses, win rate, break-even, EV, longest losing run, by expiry, asset,
-  market type and session. Walk-forward: newest 30% of the time is the unseen check. **VALIDATED** needs at least 40 unseen
-  results with a worst-case (95%) win rate above break-even; fewer = **INSUFFICIENT DATA**.
-- Settings: validity seconds, max move (% of ATR), minimum score, ADX minimum, cooldown. Test: `node live/tests/mtf_pullback_test.js`.
-
-## 🔥 Currency Strength Heat (forex only, 5-minute expiry by default)
-
-Its own strategy button. It works only on **normal forex pairs on weekdays**. OTC prices are IQ Option's own and don't move together like real currencies, so this mode doesn't use OTC. Signals only: nothing is traded for you, no martingale.
-
-**Strength of each currency** (recalculated on every closed 1-minute candle)
-* The app downloads all 10 forex pairs every minute, even the ones you didn't select: EUR/USD, GBP/USD, USD/JPY, AUD/USD, USD/CAD, EUR/JPY, GBP/JPY, EUR/GBP, NZD/USD, AUD/JPY.
-* Each pair's move over the last **15 candles** is measured in ATRs, so JPY pairs count like the others.
-* A currency's score averages its pairs (+ when it is the base, − when it is the quote). It runs from **−100 (weakest) to +100 (strongest)**.
-* +100 means the currency rose about 2.5 × ATR × √15 ≈ 9.7 ATR against the others. On this scale, pure chance reaches a gap of 60 only about 1 candle in 10.
-
-**Heat maps** (in the strategy panel)
-* **Currency heat map:** the 7 currencies over the last hour in 5-minute columns. Green is strong, red is weak, and brighter means more.
-* **Pair heat map:** the 10 pairs coloured by their strength gap (base − quote). A signal pair gets a gold border.
-* CAD and NZD are on only one pair each, so USD/CAD and NZD/USD are shown but never traded.
-
-**HIGHER on A/B** (LOWER is the mirror image)
-1. Strength of A − strength of B is **60 or more**.
-2. The gap is **wider than 5 minutes ago** (the move is still going).
-3. The last closed candle is **green with a body of at least 50%** of its range.
-4. **RSI 14 is below 70**, so it doesn't buy the top (LOWER: above 30).
-5. **Normal market:** no spike and not flat (same filter as End Game).
-
-Also: at least 8 of the 10 pairs must have the candle, and there is one signal per pair every 5 minutes. Entry is the start of the next 1-minute candle.
-
-**Settings:** gap, window, RSI limits and cooldown are in the panel. Expiry is 1, 2, 3 or 5 min.
-
-**Also included:** a backtest on history, its own live record with CSV, phone notifications from the background watcher, and a place in **🏆 Best strategy right now**.
-
-New strategy with no live results yet. Run the backtest and watch its live record before trusting it.
-
-Test: `node live/tests/currency_strength_test.js`
-
-## 🧭 Strength Pullback and 🔄 Strength Exhaustion Reversal (forex only)
-
-These are two more heat-map strategies, each with its own button. **Currency Strength Heat is unchanged.** Both use the same currency strength score and heat maps, but their own entry rules.
-
-**Where the rules come from**
-* Trader guides say a strength meter works best as a filter that picks the strong-vs-weak pair, with price action timing the entry, mainly on pullbacks.
-* Very stretched moves often fade over short periods.
-* Strength readings often flip just after a session opens.
-
-These sources are trader guides, not tested systems, so both strategies must prove themselves in the backtest and the live record.
-
-**🧭 Strength Pullback** (default expiry 5 min). HIGHER on A/B; LOWER is the mirror image:
-1. The 1-hour (60-candle) strength gap A − B is **≥ 60**, and it has stayed ≥ 60 for the **last 10 candles**.
-2. The pair closes **above its EMA 200**.
-3. **Pullback:** at least 2 of the 4 candles before were red, and **RSI 7 dipped below 40**.
-4. **Resume:** the closed candle is green and **closes above the previous candle's high**.
-5. The 15-candle gap is not against the trend (≥ 0), and the market is normal.
-
-**🔄 Strength Exhaustion Reversal** (default expiry 3 min). LOWER on A/B after A got far too strong; HIGHER is the mirror image:
-1. Within the last 5 candles, the 15-candle gap reached **≥ 100**, with **RSI 14 above 70** on that candle.
-2. The gap is now at least **20 points back** from that peak.
-3. The closed candle is a **bearish reversal candle**: engulfing, shooting star or strong rejection, the same as End Game.
-4. The market is normal.
-
-**Both strategies**
-* At least 8 of the 10 forex pairs must have the candle. USD/CAD and NZD/USD are never traded.
-* One signal per pair every 5 minutes.
-* **Session filter** (on by default): no signal in the first 15 minutes after 08:00 London or 08:00 New York time. Daylight saving is handled.
-* Settings are in each panel.
-* Each has its own heat map, backtest, live record with CSV and notifications, and both join **🏆 Best strategy right now**.
-
-**Which is best?** It can't be known in advance. Tap **🏆 Best strategy right now** on a weekday: it backtests all three heat-map strategies, plus the others, on your real IQ Option candles and ranks them best first.
-
-Test: `node live/tests/heat_strategies_test.js`
+- Not scanned: Trendline + Fib (5-second candles) and the AI Forex / OTC modes. A backtest is history, not a promise.
+  Signals only. Test: `node live/tests/all_strategies_test.js`.
 
 ## 🎯 End Game strategy mode (AI RSI Reversal, 1-minute expiry by default)
 

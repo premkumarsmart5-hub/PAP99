@@ -168,7 +168,7 @@ details.rules{margin:6px 0;background:#132033;border:1px solid var(--line);borde
 <div id="main" style="display:none">
   <section class="card">
     <div class="sh">1 · Strategy</div>
-    <div id="mkt"><button data-m="fx">Forex &amp; commodities</button><button data-m="otc">OTC</button><button data-m="tf">Trendline + Fib</button><button data-m="bb">Bollinger + EMA 200</button><button data-m="rs">RSI + Bollinger snap-back</button><button data-m="eg">🎯 End Game (AI RSI Reversal)</button><button data-m="cs">🔥 Currency Strength Heat</button><button data-m="sp">🧭 Strength Pullback</button><button data-m="sx">🔄 Strength Exhaustion Reversal</button><button data-m="mt">📊 MTF Trend-Pullback Heat Map</button><button data-m="as">🌐 All strategies</button></div>
+    <div id="mkt"><button data-m="fx">Forex &amp; commodities</button><button data-m="otc">OTC</button><button data-m="tf">Trendline + Fib</button><button data-m="bb">Bollinger + EMA 200</button><button data-m="rs">RSI + Bollinger snap-back</button><button data-m="eg">🎯 End Game (AI RSI Reversal)</button><button data-m="as">🌐 All strategies</button></div>
     <button id="bnBtn">🏆 Best strategy right now</button>
     <div id="bnpanel"></div>
   </section>
@@ -201,10 +201,6 @@ details.rules{margin:6px 0;background:#132033;border:1px solid var(--line);borde
   <div id="bbpanel"></div>
   <div id="rspanel"></div>
   <div id="egpanel"></div>
-  <div id="cspanel"></div>
-  <div id="sppanel"></div>
-  <div id="sxpanel"></div>
-  <div id="mtpanel"></div>
   <div id="aspanel"></div>
 
   <div class="lh"><b>5 · Pairs</b><button id="pview" class="btn-soft">☰ List view</button></div>
@@ -1072,371 +1068,6 @@ function egBacktest(series,R){
     byConf:grp(trades,x=>x.conf>=90?"90-100%":x.conf>=80?"80-89%":x.conf>=70?"70-79%":"below 70%"),
     byExp:Object.fromEntries(EG.exps.map(x=>[x+" min",sum(byExpRaw[x])])),tradesByExp:byExpRaw,trades};
 }
-/* =====================================================================
-   CURRENCY STRENGTH HEAT (mode "cs", HIGHER / LOWER, closed 1-minute candles, default 5-minute expiry). FOREX ONLY:
-   OTC prices are IQ Option's own and do not move together like real currencies.
-   Strength (recalculated on every closed 1-minute candle):
-     move of a pair = (close now - close `win` (15) candles ago) / that pair's ATR 14, so JPY pairs count like the others;
-     a currency's raw strength = average of +move on the pairs where it is the base and -move where it is the quote;
-     score = raw / (2.5 x sqrt(win)) x 100, capped to -100..+100. Random moves grow with the square root of time, so
-     +100 means a currency rose 2.5 x ATR x sqrt(15) = about 9.7 ATR against the others in 15 minutes, whatever the window,
-     and a gap of 60 is a move that pure chance reaches only about 1 candle in 10.
-   HIGHER on A/B (all on CLOSED candles; LOWER is the mirror image):
-     1. strength gap A - B >= `gap` (60);
-     2. the gap is still growing: wider than it was `grow` (5) candles ago;
-     3. the last closed candle on A/B is green with a body >= 50% of its range;
-     4. RSI 14 on A/B is below `rsiHi` (70) (LOWER: above `rsiLo`, 30), so it does not buy the top;
-     5. normal market on A/B: ATR 14 between 0.5x and 2.5x its usual level, candle range under 4x ATR (as End Game).
-   Data checks: at least 8 of the 10 pairs must have the candle, and each currency of the pair must be on 2+ pairs
-   (CAD and NZD are on one pair each here: shown on the heat map, never traded).
-   One signal per pair every `cool` (5) minutes. Entry reference = open of the next 1-minute candle, expiry N minutes later.
-   ===================================================================== */
-const CS={win:15,gap:60,grow:5,rsi:14,rsiHi:70,rsiLo:30,body:0.5,cool:5,full:2.5,minPairs:8,need:60,tf:60000,atr:14,atrMed:200,exps:[1,2,3,5],
-  pairs:["EUR/USD","GBP/USD","USD/JPY","AUD/USD","USD/CAD","EUR/JPY","GBP/JPY","EUR/GBP","NZD/USD","AUD/JPY"],ccy:["EUR","GBP","USD","JPY","AUD","CAD","NZD"]};
-const csLegs=p=>String(p).split("/");
-CS.count=Object.fromEntries(CS.ccy.map(c=>[c,CS.pairs.filter(p=>csLegs(p).includes(c)).length]));
-CS.trade=CS.pairs.filter(p=>csLegs(p).every(c=>CS.count[c]>=2));   // the 8 pairs that can give a signal
-function csBuild(series,P){   // per-pair candles + indicators + time index, shared by every strength lookup
-  P=Object.assign({},CS,P||{});const X={P,pairs:{},cache:new Map()};
-  for(const p of CS.pairs){const cs=series[p];if(!cs||cs.length<30)continue;const I=egInd(cs,{rsi:CS.rsi}),at=new Map();
-    for(let i=0;i<I.n;i++)at.set(I.t[i],i);X.pairs[p]={I,at};}
-  return X;}
-function csStrength(X,t){   // every currency's score on the candle that opened at t
-  const hit=X.cache.get(t);if(hit)return hit;
-  const P=X.P,sum={},cnt={},mv={};let n=0;for(const c of CS.ccy){sum[c]=0;cnt[c]=0;}
-  for(const p in X.pairs){const {I,at}=X.pairs[p],i=at.get(t),j=at.get(t-P.win*CS.tf);if(i===undefined||j===undefined)continue;const a=I.atr[i];if(!(a>0))continue;
-    const m=(I.c[i]-I.c[j])/a,[b,q]=csLegs(p);mv[p]=m;n++;sum[b]+=m;cnt[b]++;sum[q]-=m;cnt[q]++;}
-  const sc={};for(const c of CS.ccy)sc[c]=cnt[c]?Math.max(-100,Math.min(100,sum[c]/cnt[c]/(CS.full*Math.sqrt(P.win))*100)):null;
-  const r={t,n,sc,cnt,mv};if(X.cache.size>50000)X.cache.clear();X.cache.set(t,r);return r;}
-function csEval(X,pair,t){
-  const P=X.P,[A,B]=csLegs(pair),r={pair,t,status:"WAIT",side:null,ok:false,why:"",base:A,quote:B,gap:NaN,gapPrev:NaN,sA:null,sB:null,key:null,dir:0};
-  const no=w=>{r.status="NO TRADE";r.why=w;return r;};
-  if(!CS.pairs.includes(pair))return no("currency strength works on the 10 real forex pairs only (not OTC)");
-  if(!CS.trade.includes(pair))return no(`${CS.count[A]<2?A:B} is on only one pair here, so its strength is not reliable: shown on the heat map, never traded`);
-  const x=X.pairs[pair];if(!x)return no("no candles for this pair yet");
-  const I=x.I,i=x.at.get(t);if(i===undefined)return no("this candle is missing for the pair");
-  Object.assign(r,{i,open:I.o[i],high:I.h[i],low:I.l[i],close:I.c[i],rsi:I.rsi[i]});
-  if(!(I.run[i]>=CS.need))return no(`not enough consecutive closed candles yet (needs ${CS.need}): waiting for complete data`);
-  if(![I.rsi[i],I.atr[i],I.atr[i-1]].every(Number.isFinite))return no("RSI / ATR not available yet");
-  const S0=csStrength(X,t),S1=csStrength(X,t-P.grow*CS.tf);r.n=S0.n;r.sc=S0.sc;
-  if(S0.n<CS.minPairs)return no(`only ${S0.n} of ${CS.pairs.length} pairs have this candle (needs ${CS.minPairs}): strength not reliable`);
-  if(S0.cnt[A]<2||S0.cnt[B]<2)return no(`${S0.cnt[A]<2?A:B} has fewer than 2 pairs with this candle: strength not reliable`);
-  r.sA=S0.sc[A];r.sB=S0.sc[B];r.gap=r.sA-r.sB;
-  if(S1.n>=CS.minPairs&&S1.cnt[A]>=2&&S1.cnt[B]>=2)r.gapPrev=S1.sc[A]-S1.sc[B];
-  r.ok=true;const f=v=>(v>0?"+":"")+v.toFixed(0);
-  if(Math.abs(r.gap)<P.gap){r.why=`strength gap ${f(r.gap)} (${A} ${f(r.sA)} vs ${B} ${f(r.sB)}) is below ${P.gap}: no clear strong-vs-weak pair`;return r;}
-  const up=r.gap>0,nm=up?"HIGHER":"LOWER";r.dir=up?1:-1;r.dirTry=nm;r.key=(up?"CALL":"PUT")+"|"+t;
-  const a=I.atr[i-1],rg=I.h[i]-I.l[i],body=I.c[i]-I.o[i],bp=rg>0?Math.abs(body)/rg:0;r.bodyPct=bp;
-  const AA=[];for(let j=Math.max(CS.atr,i-CS.atrMed);j<i;j++)if(Number.isFinite(I.atr[j]))AA.push(I.atr[j]);AA.sort((p,q)=>p-q);
-  const med=AA.length?AA[AA.length>>1]:a,ratio=med>0?I.atr[i]/med:1;r.atrRatio=ratio;
-  const strong=up?A:B,weak=up?B:A;r.status="NO TRADE";
-  if(!Number.isFinite(r.gapPrev))r.why="the strength gap 5 minutes ago is not available";
-  else if(up?r.gap<=r.gapPrev:r.gap>=r.gapPrev)r.why=`the gap is not growing (now ${f(r.gap)}, ${P.grow} min ago ${f(r.gapPrev)}): the ${strong} vs ${weak} move is fading`;
-  else if(up?!(body>0&&bp>=P.body):!(body<0&&bp>=P.body))r.why=`the last candle is not a strong ${up?"green":"red"} candle (body ${Math.round(bp*100)}% of its range${(up?body<=0:body>=0)?", wrong colour":""}; needs ${Math.round(P.body*100)}%)`;
-  else if(up?!(I.rsi[i]<P.rsiHi):!(I.rsi[i]>P.rsiLo))r.why=`RSI ${I.rsi[i].toFixed(1)} is already ${up?"at or above "+P.rsiHi:"at or below "+P.rsiLo}: too stretched`;
-  else if(ratio<0.5)r.why=`flat market (volatility ${ratio.toFixed(2)}x usual): no trade`;
-  else if(ratio>2.5||(a>0&&rg>4*a))r.why=`unstable market (volatility ${ratio.toFixed(2)}x usual${a>0&&rg>4*a?", candle range "+(rg/a).toFixed(1)+"x ATR":""}): no trade`;
-  else{r.status=nm;r.side=up?"CALL":"PUT";}
-  return r;}
-/* backtest: the same csEval on closed candles of all 10 pairs together. Entry = open of the next candle; result =
-   close of the candle that ends `exp` minutes after the entry. Every expiry in CS.exps is graded; the main numbers use R.exp. */
-function csBacktest(series,R){
-  const X=csBuild(series,R.P),P=X.P,exp=R.exp||5,be=1/(1+R.payout),trades=[],byExpRaw={};let gapSkip=0,setups=0,cooled=0,rejected={};
-  for(const e of CS.exps)byExpRaw[e]=[];
-  for(const pair of CS.trade){const x=X.pairs[pair];if(!x)continue;const I=x.I;let last=-Infinity;
-    for(let i=1;i<I.n;i++){const t=I.t[i],e=csEval(X,pair,t);
-      if(e.status==="NO TRADE"&&e.key){setups++;const k=e.why.split(":")[0].replace(/\([^)]*\)/g,"").replace(/[+-]?[\d.]+/g,"#").replace(/\s+/g," ").trim();rejected[k]=(rejected[k]||0)+1;}
-      if(!e.side)continue;setups++;
-      if(t-last<P.cool*CS.tf){cooled++;continue;}last=t;
-      for(const xx of CS.exps){const k=i+xx;if(k>=I.n||I.t[k]-I.t[i]!==xx*CS.tf){if(xx===exp)gapSkip++;continue;}
-        const entry=I.o[i+1],exit=I.c[k],tr={pair,t,signalAt:t+CS.tf,side:e.side,exp:xx,entry,exit,res:exit===entry?"D":((exit>entry)===(e.side==="CALL")?"W":"L"),
-          session:bbSession(t+CS.tf),gap:e.gap,gapPrev:e.gapPrev,sA:e.sA,sB:e.sB,rsi:e.rsi,cO:e.open,cH:e.high,cL:e.low,cC:e.close};
-        byExpRaw[xx].push(tr);if(xx===exp)trades.push(tr);}}}
-  trades.sort((a,b)=>a.t-b.t);
-  const sum=a=>{let w=0,lo=0,d=0,run=0,mx=0;for(const x of a){if(x.res==="W"){w++;run=0;}else if(x.res==="L"){lo++;run++;if(run>mx)mx=run;}else d++;}
-    const n=w+lo;return {trades:a.length,calls:a.filter(x=>x.side==="CALL").length,puts:a.filter(x=>x.side==="PUT").length,wins:w,losses:lo,draws:d,winPct:n?w/n:0,maxLossStreak:mx,
-      pl:w*R.payout-lo,expectancy:a.length?(w*R.payout-lo)/a.length:0,low:wilsonLow(w,n,2.58)};};
-  const grp=(a,f)=>{const g={};for(const x of a)(g[f(x)]=g[f(x)]||[]).push(x);return Object.fromEntries(Object.entries(g).sort().map(([k,v])=>[k,sum(v)]));};
-  const t0=trades.length?trades[0].t:0,t1=trades.length?trades[trades.length-1].t:0,cut=t0+(t1-t0)*0.7,oos=sum(trades.filter(x=>x.t>cut));
-  return {be,exp,all:sum(trades),is:sum(trades.filter(x=>x.t<=cut)),oos,proven:oos.wins+oos.losses>=40&&oos.low>be,days:Math.max(1/1440,(t1-t0)/86400000),gapSkip,setups,cooled,rejected,
-    byPair:grp(trades,x=>x.pair),bySide:{HIGHER:sum(trades.filter(x=>x.side==="CALL")),LOWER:sum(trades.filter(x=>x.side==="PUT"))},bySession:grp(trades,x=>x.session),
-    byGap:grp(trades,x=>{const g=Math.abs(x.gap);return g>=100?"gap 100+":g>=80?"gap 80-99":"gap under 80";}),
-    byExp:Object.fromEntries(CS.exps.map(x=>[x+" min",sum(byExpRaw[x])])),tradesByExp:byExpRaw,trades};
-}
-/* =====================================================================
-   HEAT MAP STRATEGIES 2 and 3 (separate modes, forex only, closed 1-minute candles). They reuse the Currency Strength
-   score (csBuild / csStrength) but NOT its entry rules; Currency Strength Heat itself is unchanged.
-   Research basis: a strength meter is best used as a FILTER that picks the strong-vs-weak pair, with price action timing
-   the entry on a pullback; very stretched strength tends to fade over short horizons; readings often flip right after
-   a session opens.
-   Shared: 8 of 10 pairs with the candle, each currency on 2+ pairs (no CAD / NZD trades), normal market (ATR 14
-   0.5x-2.5x its usual level, candle range under 4x ATR), one signal per pair every `cool` minutes, entry reference =
-   open of the next 1-minute candle. Session filter (on by default): no signal whose candle closes in the first 15
-   minutes after 08:00 London or 08:00 New York time (daylight saving handled).
-   ===================================================================== */
-const HM_OPEN=[["Europe/London","London"],["America/New_York","New York"]],hmTzOff=new Map();
-function hmLocalMin(t,tz){   // minutes since local midnight in time zone tz
-  const day=Math.floor(t/864e5),k=tz+"|"+day;let off=hmTzOff.get(k);
-  if(off===undefined){const d=new Date(day*864e5+12*3600e3),p={};
-    for(const x of new Intl.DateTimeFormat("en-US",{timeZone:tz,hourCycle:"h23",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"}).formatToParts(d))p[x.type]=x.value;
-    off=Math.round((Date.UTC(+p.year,+p.month-1,+p.day,+p.hour%24,+p.minute)-d.getTime())/60000);hmTzOff.set(k,off);}
-  return ((Math.floor(t/60000)+off)%1440+1440)%1440;}
-function hmSessionOpen(t){for(const [tz,nm] of HM_OPEN){const m=hmLocalMin(t,tz);if(m>=480&&m<495)return nm;}return null;}   // t = candle close time
-const hmF=v=>v!=null&&Number.isFinite(v)?(v>0?"+":"")+v.toFixed(0):"-",hmCl=v=>Math.max(-1,Math.min(1,v));
-function hmPre(X,pair,t,need,r){   // shared data checks; null = NO TRADE (reason in r)
-  const no=w=>{r.status="NO TRADE";r.why=w;return null;},[A,B]=csLegs(pair);
-  if(!CS.pairs.includes(pair))return no("works on the 10 real forex pairs only (not OTC)");
-  if(!CS.trade.includes(pair))return no(`${CS.count[A]<2?A:B} is on only one pair here, so its strength is not reliable: never traded`);
-  const x=X.pairs[pair];if(!x)return no("no candles for this pair yet");
-  const I=x.I,i=x.at.get(t);if(i===undefined)return no("this candle is missing for the pair");
-  Object.assign(r,{i,open:I.o[i],high:I.h[i],low:I.l[i],close:I.c[i],rsi:I.rsi[i],base:A,quote:B});
-  if(!(I.run[i]>=need))return no(`not enough consecutive closed candles yet (needs ${need}): waiting for complete data`);
-  if(![I.rsi[i],I.atr[i],I.atr[i-1]].every(Number.isFinite))return no("RSI / ATR not available yet");
-  const S0=csStrength(X,t);r.n=S0.n;r.sc=S0.sc;
-  if(S0.n<CS.minPairs)return no(`only ${S0.n} of ${CS.pairs.length} pairs have this candle (needs ${CS.minPairs}): strength not reliable`);
-  if(S0.cnt[A]<2||S0.cnt[B]<2)return no(`${S0.cnt[A]<2?A:B} has fewer than 2 pairs with this candle: strength not reliable`);
-  r.sA=S0.sc[A];r.sB=S0.sc[B];return {I,i,S0,A,B};}
-function hmMarket(I,i){   // same normal-market filter as End Game / Currency Strength
-  const a=I.atr[i-1],rg=I.h[i]-I.l[i],AA=[];for(let j=Math.max(CS.atr,i-CS.atrMed);j<i;j++)if(Number.isFinite(I.atr[j]))AA.push(I.atr[j]);AA.sort((p,q)=>p-q);
-  const med=AA.length?AA[AA.length>>1]:a,ratio=med>0?I.atr[i]/med:1;
-  return {ratio,bad:ratio<0.5?`flat market (volatility ${ratio.toFixed(2)}x usual): no trade`:ratio>2.5||(a>0&&rg>4*a)?`unstable market (volatility ${ratio.toFixed(2)}x usual${a>0&&rg>4*a?", candle range "+(rg/a).toFixed(1)+"x ATR":""}): no trade`:null};}
-
-/* --- 🧭 STRENGTH PULLBACK (mode "sp", default expiry 5 min). HIGHER on A/B (LOWER mirrored):
-   1. 1-hour strength gap A - B >= `gap` (60), measured like Currency Strength but over `lwin` (60) candles;
-   2. it has stayed >= `gap` on each of the previous `hold` (10) candles (a steady trend, not one spike);
-   3. the pair closes above its EMA 200;
-   4. pullback: at least 2 of the 4 candles before this one were red and RSI 7 dipped below `rsi7` (40) on one of them;
-   5. resume: this closed candle is green and closes above the previous candle's high;
-   6. the 15-candle strength gap is not against the trend (>= 0): the pullback is over;
-   7. normal market + session filter. --- */
-const SP={lwin:60,gap:60,hold:10,swin:15,rsi7:40,pb:4,pbMin:2,cool:5,ema:200,need:260,sess:1,exps:[1,2,3,5]};
-function spBuild(series,P){P=Object.assign({},SP,P||{});const L=csBuild(series,{win:P.lwin}),Sx={P:Object.assign({},L.P,{win:P.swin}),pairs:L.pairs,cache:new Map()};
-  for(const p in L.pairs){const I=L.pairs[p].I;I.r7=rsRsiArr(I.c,7);I.e200=bbEmaArr(I.c,P.ema);}
-  return {P,L,S:Sx};}
-function spEval(Z,pair,t){
-  const P=Z.P,r={pair,t,status:"WAIT",side:null,ok:false,why:"",gap:NaN,key:null,dir:0,parts:[],info:""};
-  const q=hmPre(Z.L,pair,t,P.need,r);if(!q)return r;const {I,i,A,B}=q;r.ok=true;r.gap=r.sA-r.sB;
-  const S1=csStrength(Z.S,t);r.gapS=S1.n>=CS.minPairs&&S1.cnt[A]>=2&&S1.cnt[B]>=2?S1.sc[A]-S1.sc[B]:NaN;
-  r.parts=[{k:"1-hour strength gap",v:hmCl(r.gap/100),note:`${A} ${hmF(r.sA)} vs ${B} ${hmF(r.sB)} = ${hmF(r.gap)} (needs ±${P.gap})`}];
-  if(Math.abs(r.gap)<P.gap){r.why=`1-hour strength gap ${hmF(r.gap)} (${A} ${hmF(r.sA)} vs ${B} ${hmF(r.sB)}) is below ${P.gap}: no strong-vs-weak trend`;return r;}
-  const up=r.gap>0,d=up?1:-1;r.dir=d;r.dirTry=up?"HIGHER":"LOWER";
-  let held=0;for(let k=1;k<=P.hold;k++){const s=csStrength(Z.L,t-k*CS.tf);if(s.n<CS.minPairs||s.cnt[A]<2||s.cnt[B]<2||(s.sc[A]-s.sc[B])*d<P.gap)break;held++;}
-  let opp=0,ext=up?Infinity:-Infinity;for(let j=i-P.pb;j<i;j++){if(j<0)continue;const b=I.c[j]-I.o[j];if(up?b<0:b>0)opp++;const v=I.r7[j];if(Number.isFinite(v))ext=up?Math.min(ext,v):Math.max(ext,v);}
-  const lim=up?P.rsi7:100-P.rsi7,pbOk=opp>=P.pbMin&&(up?ext<lim:ext>lim),trig=up?I.c[i]>I.o[i]&&I.c[i]>I.h[i-1]:I.c[i]<I.o[i]&&I.c[i]<I.l[i-1],ema=I.e200[i];
-  Object.assign(r,{held,pbOpp:opp,pbRsi:ext,ema});
-  r.parts.push({k:"Trend held",v:d*held/P.hold,note:`gap ≥ ${P.gap} on ${held} of the last ${P.hold} candles`},
-    {k:"Pullback",v:pbOk?d:0,note:`${opp} ${up?"red":"green"} of the last ${P.pb}, RSI 7 ${up?"low":"high"} ${Number.isFinite(ext)?ext.toFixed(1):"-"}`},
-    {k:"Resume candle",v:trig?d:0,note:trig?(up?"green, closed above the previous high":"red, closed below the previous low"):"not yet"});
-  r.info=`${A} ${hmF(r.sA)} vs ${B} ${hmF(r.sB)} (1 h) · pullback ${opp} candle(s), RSI 7 ${Number.isFinite(ext)?ext.toFixed(1):"-"} · resume candle`;
-  if(!trig){r.why=`${up?A+" strong vs "+B:B+" strong vs "+A} (1-hour gap ${hmF(r.gap)}): waiting for a pullback and a ${up?"green":"red"} resume candle`;return r;}
-  r.key=(up?"CALL":"PUT")+"|"+t;r.status="NO TRADE";const m=hmMarket(I,i);r.atrRatio=m.ratio;const ss=P.sess?hmSessionOpen(t+CS.tf):null;
-  if(held<P.hold)r.why=`the 1-hour gap has been ≥ ${P.gap} on only ${held} of the last ${P.hold} candles: not a steady trend yet`;
-  else if(!Number.isFinite(ema))r.why="EMA 200 not ready yet";
-  else if(up?!(I.c[i]>ema):!(I.c[i]<ema))r.why=`price is ${up?"below":"above"} its EMA 200: against the trend`;
-  else if(!pbOk)r.why=`no real pullback before this candle (${opp} ${up?"red":"green"} of the last ${P.pb}, RSI 7 ${up?"low":"high"} ${Number.isFinite(ext)?ext.toFixed(1):"-"}; needs ${P.pbMin}+ and RSI 7 ${up?"below":"above"} ${lim})`;
-  else if(!(r.gapS*d>=0))r.why=`the 15-candle gap (${hmF(r.gapS)}) is still against the trend: the pullback is not over`;
-  else if(m.bad)r.why=m.bad;
-  else if(ss)r.why=`first 15 minutes after the ${ss} open: strength readings often flip`;
-  else{r.status=up?"HIGHER":"LOWER";r.side=up?"CALL":"PUT";}
-  return r;}
-
-/* --- 🔄 STRENGTH EXHAUSTION REVERSAL (mode "sx", default expiry 3 min). LOWER on A/B after A got too strong
-   (HIGHER mirrored, after A got too weak):
-   1. within the last `look` (5) candles the 15-candle strength gap A - B reached >= `peak` (100) and RSI 14 on the pair
-      was above `rsiHi` (70) on that peak candle;
-   2. the gap is now at least `drop` (20) points below that peak (fading);
-   3. this closed candle is a bearish reversal candle (bearish engulfing, shooting star or strong rejection, as End Game);
-   4. normal market + session filter. --- */
-const SX={win:15,peak:100,drop:20,look:5,rsiHi:70,rsiLo:30,cool:5,need:60,sess:1,exps:[1,2,3,5]};
-function sxBuild(series,P){P=Object.assign({},SX,P||{});return {P,X:csBuild(series,{win:P.win})};}
-function sxEval(Z,pair,t){
-  const P=Z.P,r={pair,t,status:"WAIT",side:null,ok:false,why:"",gap:NaN,key:null,dir:0,parts:[],info:""};
-  const q=hmPre(Z.X,pair,t,P.need,r);if(!q)return r;const {I,i,S0,A,B}=q;r.ok=true;r.gap=r.sA-r.sB;
-  let hi={g:-Infinity,k:-1},lo={g:Infinity,k:-1};
-  for(let k=0;k<=P.look;k++){const s=k?csStrength(Z.X,t-k*CS.tf):S0;if(s.n<CS.minPairs||s.cnt[A]<2||s.cnt[B]<2)continue;const g=s.sc[A]-s.sc[B];if(g>hi.g)hi={g,k};if(g<lo.g)lo={g,k};}
-  r.parts=[{k:"Strength gap now",v:hmCl(r.gap/100),note:`${A} ${hmF(r.sA)} vs ${B} ${hmF(r.sB)} = ${hmF(r.gap)}`}];
-  const dn=hi.g>=P.peak,upC=lo.g<=-P.peak;
-  if(!dn&&!upC){const m=Math.max(Math.abs(hi.g),Math.abs(lo.g));r.why=`no stretched move: the 15-candle gap reached ${Number.isFinite(m)?m.toFixed(0):"-"} at most in the last ${P.look} candles (needs ±${P.peak})`;return r;}
-  const up=upC&&(!dn||-lo.g>hi.g),d=up?1:-1,pk=up?lo:hi;r.dir=d;r.dirTry=up?"HIGHER":"LOWER";
-  r.peak=pk.g;r.peakAgo=pk.k;r.drop=up?r.gap-pk.g:pk.g-r.gap;r.peakRsi=I.rsi[i-pk.k];
-  const pat=egPattern(I.o[i],I.h[i],I.l[i],I.c[i],I.o[i-1],I.c[i-1],up);r.pat=pat;
-  const strong=up?B:A,weak=up?A:B;
-  r.parts.push({k:"Stretched peak",v:d*hmCl(Math.abs(pk.g)/100),note:`gap ${hmF(pk.g)} ${pk.k} candle(s) ago, RSI ${Number.isFinite(r.peakRsi)?r.peakRsi.toFixed(1):"-"}`},
-    {k:"Fading",v:d*hmCl(r.drop/(2*P.drop)),note:`${r.drop.toFixed(0)} points back from the peak (needs ${P.drop})`},
-    {k:"Reversal candle",v:pat?d:0,note:pat?pat.name:"none yet"});
-  r.info=`${strong} was too strong vs ${weak} (gap ${hmF(pk.g)}, RSI ${Number.isFinite(r.peakRsi)?r.peakRsi.toFixed(1):"-"}) · now ${hmF(r.gap)}, ${r.drop.toFixed(0)} back · ${pat?pat.name:"-"}`;
-  if(!pat){r.why=`${strong} got very strong vs ${weak} (gap ${hmF(pk.g)}): waiting for a ${up?"bullish":"bearish"} reversal candle`;return r;}
-  r.key=(up?"CALL":"PUT")+"|"+t;r.status="NO TRADE";const m=hmMarket(I,i);r.atrRatio=m.ratio;const ss=P.sess?hmSessionOpen(t+CS.tf):null;
-  if(up?!(r.peakRsi<P.rsiLo):!(r.peakRsi>P.rsiHi))r.why=`RSI at the peak was ${Number.isFinite(r.peakRsi)?r.peakRsi.toFixed(1):"-"} (needs ${up?"below "+P.rsiLo:"above "+P.rsiHi}): the move was not stretched`;
-  else if(r.drop<P.drop)r.why=`the gap has only come back ${r.drop.toFixed(0)} from its peak ${hmF(pk.g)} (needs ${P.drop}): not fading yet`;
-  else if(m.bad)r.why=m.bad;
-  else if(ss)r.why=`first 15 minutes after the ${ss} open: strength readings often flip`;
-  else{r.status=up?"HIGHER":"LOWER";r.side=up?"CALL":"PUT";}
-  return r;}
-
-/* backtest for both: the same eval on closed candles of all 10 pairs. Entry = open of the next candle; result = close of
-   the candle that ends `exp` minutes after the entry. Every expiry is graded; the main numbers use R.exp. */
-function hmBacktest(Z,X,ev,R){
-  const P=Z.P,exp=R.exp||5,be=1/(1+R.payout),trades=[],byExpRaw={};let gapSkip=0,setups=0,cooled=0,rejected={};
-  for(const e of P.exps)byExpRaw[e]=[];
-  for(const pair of CS.trade){const x=X.pairs[pair];if(!x)continue;const I=x.I;let last=-Infinity;
-    for(let i=1;i<I.n;i++){const t=I.t[i],e=ev(Z,pair,t);
-      if(e.status==="NO TRADE"&&e.key){setups++;const k=e.why.split(":")[0].replace(/\([^)]*\)/g,"").replace(/[+-]?[\d.]+/g,"#").replace(/\s+/g," ").trim();rejected[k]=(rejected[k]||0)+1;}
-      if(!e.side)continue;setups++;
-      if(t-last<P.cool*CS.tf){cooled++;continue;}last=t;
-      for(const xx of P.exps){const k=i+xx;if(k>=I.n||I.t[k]-I.t[i]!==xx*CS.tf){if(xx===exp)gapSkip++;continue;}
-        const entry=I.o[i+1],exit=I.c[k],tr={pair,t,signalAt:t+CS.tf,side:e.side,exp:xx,entry,exit,res:exit===entry?"D":((exit>entry)===(e.side==="CALL")?"W":"L"),
-          session:bbSession(t+CS.tf),gap:e.gap,sA:e.sA,sB:e.sB,rsi:e.rsi,info:e.info,cO:e.open,cH:e.high,cL:e.low,cC:e.close};
-        byExpRaw[xx].push(tr);if(xx===exp)trades.push(tr);}}}
-  trades.sort((a,b)=>a.t-b.t);
-  const sum=a=>{let w=0,lo=0,d=0,run=0,mx=0;for(const x of a){if(x.res==="W"){w++;run=0;}else if(x.res==="L"){lo++;run++;if(run>mx)mx=run;}else d++;}
-    const n=w+lo;return {trades:a.length,calls:a.filter(x=>x.side==="CALL").length,puts:a.filter(x=>x.side==="PUT").length,wins:w,losses:lo,draws:d,winPct:n?w/n:0,maxLossStreak:mx,
-      pl:w*R.payout-lo,expectancy:a.length?(w*R.payout-lo)/a.length:0,low:wilsonLow(w,n,2.58)};};
-  const grp=(a,f)=>{const g={};for(const x of a)(g[f(x)]=g[f(x)]||[]).push(x);return Object.fromEntries(Object.entries(g).sort().map(([k,v])=>[k,sum(v)]));};
-  const t0=trades.length?trades[0].t:0,t1=trades.length?trades[trades.length-1].t:0,cut=t0+(t1-t0)*0.7,oos=sum(trades.filter(x=>x.t>cut));
-  return {be,exp,all:sum(trades),is:sum(trades.filter(x=>x.t<=cut)),oos,proven:oos.wins+oos.losses>=40&&oos.low>be,days:Math.max(1/1440,(t1-t0)/86400000),gapSkip,setups,cooled,rejected,
-    byPair:grp(trades,x=>x.pair),bySide:{HIGHER:sum(trades.filter(x=>x.side==="CALL")),LOWER:sum(trades.filter(x=>x.side==="PUT"))},bySession:grp(trades,x=>x.session),
-    byGap:grp(trades,x=>{const g=Math.abs(x.gap);return g>=100?"gap 100+":g>=80?"gap 80-99":"gap under 80";}),
-    byExp:Object.fromEntries(P.exps.map(x=>[x+" min",sum(byExpRaw[x])])),tradesByExp:byExpRaw,trades};
-}
-function spBacktest(series,R){const Z=spBuild(series,R.P);return hmBacktest(Z,Z.L,spEval,R);}
-function sxBacktest(series,R){const Z=sxBuild(series,R.P);return hmBacktest(Z,Z.X,sxEval,R);}
-/* =====================================================================
-   MTF TREND-PULLBACK HEAT MAP (mode "mt", CALL / PUT, expiries 2, 3, 5, 10 min). Isolated module: it reuses only
-   the shared EMA / RSI helpers (bbEmaArr = TradingView ta.ema, rsRsiArr = ta.rsi) and changes no other strategy.
-   Data: the closed 1-minute IQ Option candles; 5, 15 and 30-minute candles are built from them and a bucket is used
-   only when all of its 1-minute candles exist (incomplete candles are never used).
-   Timeframes (entry / main trend / confirmation): 2, 3, 5 min expiry = 1m / 5m / 15m; 10 min expiry = 5m / 15m / 30m.
-   Indicators on completed candles, identical live and in the backtest: EMA 20, EMA 50, RSI 14, ADX 14 with +DI / -DI
-   (TradingView ta.dmi, Wilder RMA), ATR 14 (Wilder RMA). ATR percentile = share of the preceding 200 ATR values
-   below the current one.
-   Trend of a timeframe: bullish = EMA 20 > EMA 50, EMA 20 above its value 3 candles earlier, close above EMA 20;
-   bearish = the mirror; otherwise neutral.
-   CALL: main bullish; confirmation not bearish; entry RSI 14 in 52-68 and rising; main ADX >= 18 and +DI > -DI;
-   entry candle low <= EMA 20 + 0.15 ATR (pullback), close > EMA 20, close > previous high, bullish, body >= 45% of
-   range; entry ATR percentile 20-90; nearest confirmed swing-pivot resistance >= 0.6 ATR above the close.
-   PUT: the exact inverse (RSI 32-48 falling, -DI > +DI, high >= EMA 20 - 0.15 ATR, support >= 0.6 ATR below).
-   Swing pivots: 3 candles each side, used only once the 3 later candles have closed (no look-ahead).
-   Confluence score per side (0-100, NOT a win probability): main trend 20; broader timeframe 10 (aligned 10,
-   neutral 5, opposing 0); entry candle 25 (pullback 10, close beyond EMA 20 and the previous high/low 10, candle
-   colour + body 5); RSI 15 (in range and moving the right way 15, in range only 8); ADX + DI 15 (both 15, one 7);
-   volatility 5; support / resistance clearance 10. A signal needs every mandatory condition and score >= minimum (80).
-   ===================================================================== */
-const MT={adxMin:18,rsiCall:[52,68],rsiPut:[32,48],pull:0.15,body:0.45,pctLo:20,pctHi:90,pctLook:200,clear:0.6,piv:3,pivLook:200,minScore:80,slope:3,
-  map:{2:[1,5,15],3:[1,5,15],5:[1,5,15],10:[5,15,30]},tfs:[1,5,15,30],exps:[2,3,5,10]};
-function mtAgg(cs,m){   // m-minute candles from closed 1-minute candles; only complete buckets
-  if(m===1)return cs;const ms=m*60000,out=[];let cur=null,k=0;
-  for(const x of cs){const b=Math.floor(x.t/ms)*ms;
-    if(!cur||cur.t!==b){if(cur&&k===m)out.push(cur);cur={t:b,o:x.o,h:x.h,l:x.l,c:x.c};k=1;}
-    else{if(x.h>cur.h)cur.h=x.h;if(x.l<cur.l)cur.l=x.l;cur.c=x.c;k++;}}
-  if(cur&&k===m)out.push(cur);return out;}
-function mtRma(src,n){   // TradingView ta.rma: seeded with the simple average of the first n values
-  const out=new Array(src.length).fill(NaN);let s=0,k=0,v=NaN;
-  for(let i=0;i<src.length;i++){const x=src[i];if(!Number.isFinite(x))continue;
-    if(k<n){s+=x;k++;if(k===n){v=s/n;out[i]=v;}}else{v=(v*(n-1)+x)/n;out[i]=v;}}
-  return out;}
-function mtInd(cs,tfMin){
-  const n=cs.length,t=cs.map(x=>x.t),o=cs.map(x=>x.o),h=cs.map(x=>x.h),l=cs.map(x=>x.l),c=cs.map(x=>x.c);
-  const tr=new Array(n).fill(NaN),pdm=new Array(n).fill(NaN),mdm=new Array(n).fill(NaN);
-  for(let i=0;i<n;i++){tr[i]=i?Math.max(h[i]-l[i],Math.abs(h[i]-c[i-1]),Math.abs(l[i]-c[i-1])):h[i]-l[i];
-    if(i){const up=h[i]-h[i-1],dn=l[i-1]-l[i];pdm[i]=up>dn&&up>0?up:0;mdm[i]=dn>up&&dn>0?dn:0;}}
-  const atr=mtRma(tr,14),trD=mtRma(tr.map((v,i)=>i?v:NaN),14),sp=mtRma(pdm,14),sm=mtRma(mdm,14),pdi=new Array(n).fill(NaN),mdi=new Array(n).fill(NaN),dx=new Array(n).fill(NaN);
-  for(let i=0;i<n;i++)if(trD[i]>0){pdi[i]=100*sp[i]/trD[i];mdi[i]=100*sm[i]/trD[i];const s=pdi[i]+mdi[i];dx[i]=100*Math.abs(pdi[i]-mdi[i])/(s===0?1:s);}
-  const adx=mtRma(dx,14),apct=new Array(n).fill(NaN);
-  for(let i=MT.pctLook;i<n;i++){if(!Number.isFinite(atr[i]))continue;let below=0,cnt=0;
-    for(let j=i-MT.pctLook;j<i;j++){if(!Number.isFinite(atr[j]))continue;cnt++;if(atr[j]<atr[i])below++;}
-    if(cnt===MT.pctLook)apct[i]=100*below/cnt;}
-  const ph=new Array(n).fill(false),pl=new Array(n).fill(false),P=MT.piv;   // pivot at j needs candles j-3..j+3 (used only when j+3 has closed)
-  for(let j=P;j<n-P;j++){let hi=true,lo=true;for(let k=1;k<=P;k++){if(!(h[j]>h[j-k]&&h[j]>=h[j+k]))hi=false;if(!(l[j]<l[j-k]&&l[j]<=l[j+k]))lo=false;}ph[j]=hi;pl[j]=lo;}
-  const at=new Map();for(let i=0;i<n;i++)at.set(t[i],i);
-  return {tfMin,tf:tfMin*60000,n,t,o,h,l,c,e20:bbEmaArr(c,20),e50:bbEmaArr(c,50),rsi:rsRsiArr(c,14),atr,pdi,mdi,adx,apct,ph,pl,at};}
-function mtBuild(cs1){return {c1:cs1,s:{1:mtInd(cs1,1),5:mtInd(mtAgg(cs1,5),5),15:mtInd(mtAgg(cs1,15),15),30:mtInd(mtAgg(cs1,30),30)}};}
-const mtIdx=(I,T)=>I.at.get(Math.floor(T/I.tf)*I.tf-I.tf);   // newest COMPLETE candle that closed at or before T
-function mtTrend(I,j){
-  if(j===undefined||j<MT.slope||![I.e20[j],I.e50[j],I.e20[j-MT.slope]].every(Number.isFinite))return "neutral";
-  if(I.e20[j]>I.e50[j]&&I.e20[j]>I.e20[j-MT.slope]&&I.c[j]>I.e20[j])return "bull";
-  if(I.e20[j]<I.e50[j]&&I.e20[j]<I.e20[j-MT.slope]&&I.c[j]<I.e20[j])return "bear";
-  return "neutral";}
-function mtRow(I,j,P){   // one heat-map row: trend, EMA alignment, RSI momentum, ADX strength, DI direction, ATR volatility
-  if(j===undefined||j<1)return null;const r=I.rsi[j],rp=I.rsi[j-1];
-  return {t:I.t[j],trend:mtTrend(I,j),ema:I.e20[j]>I.e50[j]?1:I.e20[j]<I.e50[j]?-1:0,rsi:r,rsiMom:r>50&&r>rp?1:r<50&&r<rp?-1:0,
-    adx:I.adx[j],adxOk:I.adx[j]>=(P&&P.adx||MT.adxMin),di:I.pdi[j]>I.mdi[j]?1:I.pdi[j]<I.mdi[j]?-1:0,pdi:I.pdi[j],mdi:I.mdi[j],apct:I.apct[j],volOk:I.apct[j]>=MT.pctLo&&I.apct[j]<=MT.pctHi};}
-function mtClear(I,i,up){   // distance (in ATR) to the nearest confirmed swing resistance above (CALL) / support below (PUT)
-  let lv=up?Infinity:-Infinity;
-  for(let j=i-MT.piv;j>=Math.max(MT.piv,i-MT.pivLook);j--){if(up&&I.ph[j]&&I.h[j]>I.c[i]&&I.h[j]<lv)lv=I.h[j];if(!up&&I.pl[j]&&I.l[j]<I.c[i]&&I.l[j]>lv)lv=I.l[j];}
-  return {lv,d:Number.isFinite(lv)?Math.abs(lv-I.c[i])/I.atr[i]:Infinity};}
-function mtEval(B,exp,T,P){   // T = close time of the completed entry candle
-  P=Object.assign({minScore:MT.minScore,adx:MT.adxMin},P||{});
-  const [ef,mf,cf]=MT.map[exp]||[],r={T,exp,status:"WAIT",side:null,ok:false,why:"",bull:0,bear:0,parts:[],checks:[],rows:{},key:null,dir:0,info:""};
-  for(const tf of MT.tfs){const I=B.s[tf];r.rows[tf]=I?mtRow(I,mtIdx(I,T),P):null;}
-  const no=w=>{r.status="NO TRADE";r.why=w;return r;};
-  if(!ef)return no("this expiry is not part of the strategy (2, 3, 5 or 10 min)");
-  const E=B.s[ef],M=B.s[mf],C=B.s[cf],i=E.at.get(T-E.tf),j=mtIdx(M,T),k=mtIdx(C,T);
-  if(i===undefined)return no(`the ${ef}-minute entry candle is missing or incomplete`);
-  if(j===undefined)return no(`the ${mf}-minute main-trend candle is missing or incomplete`);
-  if(k===undefined)return no(`the ${cf}-minute confirmation candle is missing or incomplete`);
-  Object.assign(r,{i,open:E.o[i],high:E.h[i],low:E.l[i],close:E.c[i],rsi:E.rsi[i],rsiPrev:E.rsi[i-1],ema20:E.e20[i],atr:E.atr[i],apct:E.apct[i],adx:M.adx[j],pdi:M.pdi[j],mdi:M.mdi[j],ef,mf,cf});
-  if(![E.e20[i],E.e50[i],E.rsi[i],E.rsi[i-1],E.atr[i],E.apct[i],M.e20[j],M.e50[j],M.e20[j-MT.slope],M.adx[j],M.pdi[j],M.mdi[j],C.e20[k],C.e50[k],C.e20[k-MT.slope]].every(Number.isFinite)||!(E.atr[i]>0))
-    return no("indicators have insufficient historical data on one of the timeframes");
-  r.ok=true;const mainT=mtTrend(M,j),confT=mtTrend(C,k);r.mainTrend=mainT;r.confTrend=confT;
-  const rg=E.h[i]-E.l[i],bodyP=rg>0?Math.abs(E.c[i]-E.o[i])/rg:0;r.bodyPct=bodyP;
-  const side=up=>{const want=up?"bull":"bear",opp=up?"bear":"bull",a=E.atr[i],[lo,hi]=up?MT.rsiCall:MT.rsiPut,cl=mtClear(E,i,up);
-    const c={main:mainT===want,broad:confT!==opp,pull:up?E.l[i]<=E.e20[i]+MT.pull*a:E.h[i]>=E.e20[i]-MT.pull*a,ema:up?E.c[i]>E.e20[i]:E.c[i]<E.e20[i],
-      prev:up?E.c[i]>E.h[i-1]:E.c[i]<E.l[i-1],col:up?E.c[i]>E.o[i]:E.c[i]<E.o[i],body:bodyP>=MT.body,rsiIn:E.rsi[i]>=lo&&E.rsi[i]<=hi,rsiDir:up?E.rsi[i]>E.rsi[i-1]:E.rsi[i]<E.rsi[i-1],
-      adx:M.adx[j]>=P.adx,di:up?M.pdi[j]>M.mdi[j]:M.mdi[j]>M.pdi[j],vol:E.apct[i]>=MT.pctLo&&E.apct[i]<=MT.pctHi,clr:cl.d>=MT.clear};
-    const pts={main:c.main?20:0,broad:confT===want?10:confT==="neutral"?5:0,entry:(c.pull?10:0)+(c.ema&&c.prev?10:0)+(c.col&&c.body?5:0),rsi:c.rsiIn&&c.rsiDir?15:c.rsiIn?8:0,
-      adx:c.adx&&c.di?15:c.adx||c.di?7:0,vol:c.vol?5:0,clr:c.clr?10:0};
-    return {up,c,pts,score:Object.values(pts).reduce((x,y)=>x+y,0),clear:cl};};
-  const U=side(true),D=side(false);r.bull=U.score;r.bear=D.score;
-  const S0=mainT==="bull"?U:mainT==="bear"?D:(U.score>=D.score?U:D),up=S0.up,c=S0.c,f1=v=>Number.isFinite(v)?v.toFixed(1):"-";
-  r.dir=up?1:-1;r.clear=S0.clear;
-  const nm=up?"CALL":"PUT",lvl=up?"resistance":"support",[lo,hi]=up?MT.rsiCall:MT.rsiPut;
-  r.checks=[["Main trend ("+mf+"m) "+(up?"bullish":"bearish"),c.main],["Confirmation ("+cf+"m) not "+(up?"bearish":"bullish"),c.broad],
-    ["Pullback to EMA 20 (within 0.15 ATR)",c.pull],["Close "+(up?"above":"below")+" EMA 20",c.ema],["Close "+(up?"above the previous high":"below the previous low"),c.prev],
-    [(up?"Bullish":"Bearish")+" candle, body ≥ 45%",c.col&&c.body],[`RSI 14 in ${lo}-${hi} and ${up?"rising":"falling"}`,c.rsiIn&&c.rsiDir],
-    [`ADX 14 ≥ ${P.adx} (${mf}m)`,c.adx],[(up?"+DI > -DI":"-DI > +DI")+" ("+mf+"m)",c.di],["ATR percentile 20-90",c.vol],[`${lvl[0].toUpperCase()+lvl.slice(1)} ≥ 0.6 ATR away`,c.clr]];
-  r.parts=[{k:"Main trend "+mf+"m",v:mainT==="bull"?1:mainT==="bear"?-1:0,note:mainT+" · "+S0.pts.main+"/20"},
-    {k:"Confirmation "+cf+"m",v:confT==="bull"?1:confT==="bear"?-1:0,note:confT+" · "+S0.pts.broad+"/10"},
-    {k:"Entry candle "+ef+"m",v:(up?1:-1)*S0.pts.entry/25,note:`${S0.pts.entry}/25 · body ${Math.round(bodyP*100)}%`},
-    {k:"RSI 14",v:(up?1:-1)*S0.pts.rsi/15,note:`${f1(E.rsi[i-1])} → ${f1(E.rsi[i])} · ${S0.pts.rsi}/15`},
-    {k:"ADX / DI "+mf+"m",v:(M.pdi[j]>M.mdi[j]?1:-1)*Math.min(1,M.adx[j]/40),note:`ADX ${f1(M.adx[j])}, +DI ${f1(M.pdi[j])} / -DI ${f1(M.mdi[j])} · ${S0.pts.adx}/15`},
-    {k:"Volatility",v:c.vol?(up?0.5:-0.5):0,note:`ATR percentile ${Math.round(E.apct[i])} · ${S0.pts.vol}/5`},
-    {k:up?"Room to resistance":"Room to support",v:c.clr?(up?1:-1):0,note:`${Number.isFinite(S0.clear.d)?S0.clear.d.toFixed(2)+" ATR":"none in 200 candles"} · ${S0.pts.clr}/10`}];
-  r.info=`main ${mf}m ${mainT}, confirmation ${cf}m ${confT} · pullback to EMA 20 and ${up?"close above the previous high":"close below the previous low"} · RSI ${f1(E.rsi[i])} · ADX ${f1(M.adx[j])} ${M.pdi[j]>M.mdi[j]?"+DI":"-DI"} leads · ATR pct ${Math.round(E.apct[i])} · ${lvl} ${Number.isFinite(S0.clear.d)?S0.clear.d.toFixed(1)+" ATR away":"clear"}`;
-  r.score=S0.score;
-  if(mainT==="neutral")return Object.assign(r,{why:`main trend (${mf}m) is neutral: no trend to follow`});
-  if(!(c.ema&&c.prev&&c.col)){r.why=`${mf}m trend is ${up?"bullish":"bearish"}: waiting for a pullback and a ${up?"bullish":"bearish"} confirmation candle`;return r;}
-  r.key=nm+"|"+T+"|"+exp;r.status="NO TRADE";const fail=r.checks.find(x=>!x[1]);
-  if(fail)r.why=`${fail[0]}: not met`+(fail[0].startsWith("Confirmation")?" (opposing higher-timeframe trend)":"");
-  else if(S0.score<P.minScore)r.why=`confluence score ${S0.score} is below ${P.minScore}`;
-  else{r.status=nm;r.side=nm;}
-  return r;}
-/* backtest: chronological, the same mtEval on each completed entry candle. Entry = open of the 1-minute candle right after
-   the entry candle (the realistic purchase price); skipped if it moved more than `dev` x ATR from the reference close.
-   Result = close of the 1-minute candle that ends `exp` minutes after the entry. Walk-forward: the newest 30% (by time)
-   is the out-of-sample check; VALIDATED needs 40+ out-of-sample results and its worst-case win rate above break-even. */
-function mtBacktest(series,R){
-  const P=Object.assign({},R.P||{}),dev=(P.dev||15)/100,po=R.payout,be=1/(1+po),trades=[];let devSkip=0,gapSkip=0,setups=0,rejected={};
-  for(const pair in series){const cs=series[pair];if(cs.length<600)continue;const B=mtBuild(cs),c1=B.s[1];
-    for(const ef of [1,5]){const E=B.s[ef],exps=MT.exps.filter(x=>MT.map[x][0]===ef);
-      for(let i=1;i<E.n;i++){const T=E.t[i]+E.tf,e=mtEval(B,exps[0],T,P);
-        if(e.status==="NO TRADE"&&e.key){setups++;const k=e.why.replace(/\([^)]*\)/g,"").replace(/[\d.]+/g,"#").replace(/\s+/g," ").trim();rejected[k]=(rejected[k]||0)+1;}
-        if(!e.side)continue;setups++;const ni=c1.at.get(T);if(ni===undefined){gapSkip++;continue;}
-        const entry=c1.o[ni];if(Math.abs(entry-e.close)>dev*e.atr){devSkip++;continue;}
-        for(const x of exps){const k=c1.at.get(T+(x-1)*60000);if(k===undefined){gapSkip++;continue;}const exit=c1.c[k];
-          trades.push({pair,market:/-OTC$/.test(pair)?"OTC":"Regular",t:E.t[i],signalAt:T,side:e.side,exp:x,ref:e.close,entry,exit,res:exit===entry?"D":((exit>entry)===(e.side==="CALL")?"W":"L"),
-            session:bbSession(T),score:e.score,rsi:e.rsi,adx:e.adx,main:e.mainTrend,conf:e.confTrend});}}}}
-  trades.sort((a,b)=>a.t-b.t||a.exp-b.exp);
-  const sum=a=>{let w=0,lo=0,d=0,run=0,mx=0;for(const x of a){if(x.res==="W"){w++;run=0;}else if(x.res==="L"){lo++;run++;if(run>mx)mx=run;}else d++;}
-    const n=w+lo;return {trades:a.length,calls:a.filter(x=>x.side==="CALL").length,puts:a.filter(x=>x.side==="PUT").length,wins:w,losses:lo,draws:d,winPct:n?w/n:0,maxLossStreak:mx,
-      ev:n?(w*po-lo)/n:0,pl:w*po-lo,low:wilsonLow(w,n,1.64)};};
-  const wf=a=>{a=a.slice().sort((x,y)=>x.t-y.t);if(!a.length)return {all:sum(a),is:sum(a),oos:sum(a),status:"INSUFFICIENT DATA"};const t0=a[0].t,t1=a[a.length-1].t,cut=t0+(t1-t0)*0.7,oos=sum(a.filter(x=>x.t>cut));
-    return {all:sum(a),is:sum(a.filter(x=>x.t<=cut)),oos,status:oos.wins+oos.losses<40?"INSUFFICIENT DATA":oos.low>be?"VALIDATED":"NOT VALIDATED"};};
-  const grp=(a,f)=>{const g={};for(const x of a)(g[f(x)]=g[f(x)]||[]).push(x);return Object.fromEntries(Object.entries(g).sort().map(([k,v])=>[k,sum(v)]));};
-  const byExp={},cells={};for(const x of MT.exps){const a=trades.filter(q=>q.exp===x);byExp[x]=wf(a);
-    for(const p of Object.keys(series))cells[p+"|"+x]=wf(a.filter(q=>q.pair===p));}
-  return {be,payout:po,trades,byExp,cells,devSkip,gapSkip,setups,rejected,group:(exp,f)=>grp(trades.filter(q=>q.exp===exp),f),sum};
-}
 /* ALL STRATEGIES scanner (mode "as"): for one strategy on one pair, pick the expiry whose backtest has the best worst-case
    win rate (Wilson lower bound, 90% one-sided) among expiries with at least minN graded results. Draws are not counted. */
 function asStats(trades){let w=0,l=0;for(const x of trades){if(x.res==="W")w++;else if(x.res==="L")l++;}const n=w+l;return {n,w,wr:n?w/n:0,low:n?wilsonLow(w,n,1.28):0};}
@@ -1698,10 +1329,6 @@ const MKTS={fx:{name:"Forex & commodities",list:FXP.concat(CMDP),TFMIN:{5:5,10:5
             bb:{name:"Bollinger + EMA 200",list:OTCP.concat(FXP),TFMIN:{5:1},KC:{5:5},WIN:{5:15},EX:[5],def:["EUR/USD-OTC","GBP/USD-OTC"]},
             rs:{name:"RSI + BB snap-back",list:OTCP.concat(FXP),TFMIN:{5:1},KC:{5:5},WIN:{5:15},EX:[5],def:["EUR/USD-OTC","GBP/USD-OTC"]},
             eg:{name:"End Game (AI RSI Reversal)",list:OTCP.concat(FXP),TFMIN:{1:1,2:1,3:1,5:1},KC:{1:1,2:2,3:3,5:5},WIN:{1:10,2:15,3:15,5:15},EX:[1,2,3,5],def:["EUR/USD-OTC","GBP/USD-OTC"]},   // 1-minute candles
-            cs:{name:"Currency Strength Heat",list:CS.trade,TFMIN:{1:1,2:1,3:1,5:1},KC:{1:1,2:2,3:3,5:5},WIN:{1:10,2:15,3:15,5:15},EX:[1,2,3,5],defExp:5,def:CS.trade.slice()},   // forex only, 1-minute candles
-            sp:{name:"Strength Pullback",list:CS.trade,TFMIN:{1:1,2:1,3:1,5:1},KC:{1:1,2:2,3:3,5:5},WIN:{1:10,2:15,3:15,5:15},EX:[1,2,3,5],defExp:5,def:CS.trade.slice()},
-            sx:{name:"Strength Exhaustion Reversal",list:CS.trade,TFMIN:{1:1,2:1,3:1,5:1},KC:{1:1,2:2,3:3,5:5},WIN:{1:10,2:15,3:15,5:15},EX:[1,2,3,5],defExp:3,def:CS.trade.slice()},
-            mt:{name:"MTF Trend-Pullback Heat Map",list:OTCP.concat(FXP),TFMIN:{2:1,3:1,5:1,10:1},KC:{2:2,3:3,5:5,10:10},WIN:{2:10,3:10,5:10,10:10},EX:[2,3,5,10],defExp:5,def:["EUR/USD-OTC","GBP/USD-OTC"]},   // 1-minute candles; 5/15/30-minute built from them
             as:{name:"All strategies",list:OTCP.concat(FXP),TFMIN:{1:1},KC:{1:1},WIN:{1:15,2:15,3:15,5:15,10:15},EX:[1],defExp:1,def:OTCP.concat(FXP)},   // every 1-minute strategy at once, each at its own best expiry
             otc:{name:"OTC",list:OTCP,TFMIN:{2:1,3:1,5:1},KC:{2:2,3:3,5:5},WIN:{2:20,3:25,5:30},EX:[2,3,5],def:OTCP.slice()}};
 let ALL,TV,TFMIN,KC,WIN,EXS;   // candle size (min), candles ahead, entry window (sec) for the active market
@@ -1709,32 +1336,23 @@ const STRICT=()=>S.strict&&S.mkt!=="otc";   // OTC runs 24/7: the trading-hours 
 const dp=v=>{v=Math.abs(+v);return v>=500?2:v>=20?3:5;};
 const lbl=p=>NICK[p]?`${NICK[p]} (${p})`:p;
 const CAP=1e9,FOCUS=99;   // local IQ Option server: no credit limits
-const HM_LIM={sp:[["gap",20,180,60],["lwin",30,240,60],["hold",1,30,10],["rsi7",10,49,40],["cool",0,60,5],["sess",0,1,1]],
-  sx:[["peak",60,190,100],["drop",5,100,20],["win",5,60,15],["rsiHi",55,95,70],["rsiLo",5,45,30],["cool",0,60,5],["sess",0,1,1]]};   // Strength Pullback / Exhaustion Reversal settings: [key, min, max, default]
-const MT_LIM=[["valid",3,60,10],["dev",5,50,15],["minScore",50,100,80],["adx",10,40,18],["cool",0,60,5]];   // MTF Trend-Pullback: validity (sec), max price move (% of ATR), min score, ADX, cooldown (min)
 const AS_LIM=[["minN",10,200,20],["hours",1,12,3]];   // All strategies: minimum backtest results per expiry, hours between re-tests
-const CS_LIM=[["gap",20,180,60],["win",5,60,15],["rsiHi",55,95,70],["rsiLo",5,45,30],["cool",0,60,5]];
 let S={key:"",exp:5,pairs:["EUR/USD","GBP/USD","USD/JPY"],strict:true,payout:85,auto:true,mkt:"fx"};
 S.remember=true;
-try{const st=JSON.parse(localStorage.getItem("live_set")||"{}");if(st&&typeof st==="object")for(const k of ["key","exp","pairs","strict","payout","auto","remember","mtf","mkt","pairs_fx","pairs_otc","exp_fx","exp_otc","pairs_tf","exp_tf","tf","pairs_bb","exp_bb","bb","pairs_rs","exp_rs","rs","pairs_eg","exp_eg","eg","pairs_cs","exp_cs","cs","pairs_sp","exp_sp","sp","pairs_sx","exp_sx","sx","pairs_mt","exp_mt","mt","pairs_as","exp_as","as","notify"])if(k in st)S[k]=st[k];}catch(e){}
+try{const st=JSON.parse(localStorage.getItem("live_set")||"{}");if(st&&typeof st==="object")for(const k of ["key","exp","pairs","strict","payout","auto","remember","mtf","mkt","pairs_fx","pairs_otc","exp_fx","exp_otc","pairs_tf","exp_tf","tf","pairs_bb","exp_bb","bb","pairs_rs","exp_rs","rs","pairs_eg","exp_eg","eg","pairs_as","exp_as","as","notify"])if(k in st)S[k]=st[k];}catch(e){}
 if(typeof S.key!=="string"||!KEY_RE.test(S.key))S.key="";if(!Array.isArray(S.pairs))S.pairs=[];
 S.exp=+S.exp;S.payout=[75,80,82,85,87,88,90,92,95].includes(+S.payout)?+S.payout:85;S.strict=S.strict!==false;S.auto=S.auto!==false;S.mtf=S.mtf!==false;
 const REMOVED_MODE=["zz","combo","al"].includes(S.mkt)?S.mkt:null;   // ZigZag and All 3 were removed (not profitable)
 if(REMOVED_MODE){S.mkt="bb";S.pairs=Array.isArray(S.pairs_bb)?S.pairs_bb.slice():[];S.exp=5;}
+if(["cs","sp","sx","mt"].includes(S.mkt)){S.mkt="as";S.pairs=Array.isArray(S.pairs_as)?S.pairs_as.slice():[];S.exp=1;}   // Currency Strength, Strength Pullback, Exhaustion Reversal and MTF were removed
 if(!MKTS[S.mkt])S.mkt="fx";
 S.notify=S.notify!==false;
 S.bb=Object.assign({cool:5},S.bb&&typeof S.bb==="object"?S.bb:{});if(!(+S.bb.cool>=0&&+S.bb.cool<=60))S.bb.cool=5;S.bb.cool=Math.round(+S.bb.cool);   // Bollinger + EMA 200: cooldown candles
 S.rs=Object.assign({cool:5},S.rs&&typeof S.rs==="object"?S.rs:{});if(!(+S.rs.cool>=0&&+S.rs.cool<=60))S.rs.cool=5;S.rs.cool=Math.round(+S.rs.cool);   // RSI + BB snap-back: cooldown candles
 S.eg=Object.assign({rsi:14,os:30,ob:70,minConf:70},S.eg&&typeof S.eg==="object"?S.eg:{});   // End Game: RSI period, oversold, overbought, minimum AI confidence
 for(const [k,lo,hi,d] of [["rsi",2,50,14],["os",5,45,30],["ob",55,95,70],["minConf",0,100,70]]){const v=Math.round(+S.eg[k]);S.eg[k]=v>=lo&&v<=hi?v:d;}
-S.cs=Object.assign({},S.cs&&typeof S.cs==="object"?S.cs:{});   // Currency Strength Heat: gap, window, RSI limits, cooldown (minutes)
-for(const [k,lo,hi,d] of CS_LIM){const v=Math.round(+S.cs[k]);S.cs[k]=v>=lo&&v<=hi?v:d;}
-for(const m of ["sp","sx"]){S[m]=Object.assign({},S[m]&&typeof S[m]==="object"?S[m]:{});for(const [k,lo,hi,d] of HM_LIM[m]){const v=Math.round(+S[m][k]);S[m][k]=v>=lo&&v<=hi?v:d;}}
-S.mt=Object.assign({},S.mt&&typeof S.mt==="object"?S.mt:{});for(const [k,lo,hi,d] of MT_LIM){const v=Math.round(+S.mt[k]);S.mt[k]=v>=lo&&v<=hi?v:d;}
-for(const x of [2,3,5,10]){const v=S.mt["av"+x];S.mt["av"+x]=v===0||v===1?v:(x===10?0:1);}   // expiries the user sees on IQ Option (10 min off by default)
 S.as=Object.assign({},S.as&&typeof S.as==="object"?S.as:{});for(const [k,lo,hi,d] of AS_LIM){const v=Math.round(+S.as[k]);S.as[k]=v>=lo&&v<=hi?v:d;}
-for(const st of ["bb","rs","eg","mt","cs","sp","sx"]){const v=S.as["on_"+st];S.as["on_"+st]=v===0?0:1;}   // strategies included in All strategies
-function mtWin(){for(const x in MKTS.mt.WIN)MKTS.mt.WIN[x]=S.mt.valid;}mtWin();
+for(const st of ["bb","rs","eg"]){const v=S.as["on_"+st];S.as["on_"+st]=v===0?0:1;}   // strategies included in All strategies
 /* Trendline + Fib strategy settings (all configurable). Assumed values (not fixed by the brief) are marked in TF_DEF. */
 const TF_SET={tfSec:5,pivot:3,tolMult:0.3,fibLevels:[0.382,0.5,0.618],zoneTol:0.5,minZone:2,srLook:300,minTouches:2,wick:2,strongBody:0.6,invLook:3,minScore:75,delaySec:2,
   stake:1,maxStake:10,maxDayLoss:10,maxConsec:4,maxDay:30,stop:false,resumeAt:0,show:{tl:true,fib:true,sr:true,mk:true}};
@@ -1752,7 +1370,7 @@ applyMarket();
 const save=()=>{try{localStorage.setItem("live_set",JSON.stringify(Object.assign({},S,{key:""})));}catch(e){}
   // the background watcher in Termux follows these settings
   if(typeof window!=="undefined"&&window.document&&window.document.title&&!window.__watcher)try{fetch("api/settings",{method:"POST",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({mkt:S.mkt,pairs:S.pairs,exp:S.exp,payout:S.payout,strict:S.strict,mtf:S.mtf,tf:S.tf,bb:S.bb,rs:S.rs,eg:S.eg,cs:S.cs,sp:S.sp,sx:S.sx,mt:S.mt,as:S.as,notify:S.notify})}).catch(()=>{});}catch(e){}};
+    body:JSON.stringify({mkt:S.mkt,pairs:S.pairs,exp:S.exp,payout:S.payout,strict:S.strict,mtf:S.mtf,tf:S.tf,bb:S.bb,rs:S.rs,eg:S.eg,as:S.as,notify:S.notify})}).catch(()=>{});}catch(e){}};
 let LOG=[];try{LOG=JSON.parse(localStorage.getItem("live_log")||"[]");}catch(e){}
 if(!Array.isArray(LOG))LOG=[];
 LOG=LOG.filter(x=>x&&FXP.concat(CMDP,OTCP).includes(x.pair)&&(x.side==="CALL"||x.side==="PUT")&&Number.isFinite(x.closeT)&&Number.isFinite(x.expiryAt)&&(x.res===null||x.res==="W"||x.res==="L"||x.res==="D"));
@@ -1773,7 +1391,7 @@ const addCredit=()=>{try{localStorage.setItem(dayKey(),used()+1);}catch(e){}};
 const reqTimes=[];
 async function throttle(){return;while(true){const now=Date.now();while(reqTimes.length&&now-reqTimes[0]>62000)reqTimes.shift();
   if(reqTimes.length<6)break;await sleep(reqTimes[0]+62000-now+200);}reqTimes.push(Date.now());}
-function marketClosed(){if(S.mkt==="otc"||S.mkt==="tf"||S.mkt==="bb"||S.mkt==="rs"||S.mkt==="eg"||S.mkt==="mt"||S.mkt==="as")return false;const d=new Date(),day=d.getUTCDay(),h=d.getUTCHours();return (day===5&&h>=22)||day===6||(day===0&&h<22);}
+function marketClosed(){if(S.mkt==="otc"||S.mkt==="tf"||S.mkt==="bb"||S.mkt==="rs"||S.mkt==="eg"||S.mkt==="as")return false;const d=new Date(),day=d.getUTCDay(),h=d.getUTCHours();return (day===5&&h>=22)||day===6||(day===0&&h<22);}
 
 async function fetchSeries(pair,size){
   await throttle();addCredit();
@@ -2189,136 +1807,6 @@ function egLine(x){const z=x.egv;if(!z)return "";const up=z.side==="CALL";
   const txt=!z.ok?"NO TRADE · "+esc(z.why):z.side&&!z.why?`<b style="color:${up?"#4caf7a":"#d4625c"}">${up?"▲ HIGHER":"▼ LOWER"}</b> · AI confidence ${z.conf}% · ${esc(z.pat.name)} · enter at the start of the next candle`
     :z.side?`NO TRADE · ${egHL(z.side)} conditions met but ${esc(z.why)}`:`${z.status} · ${esc(z.why)}${z.key?` (AI confidence ${z.conf}%)`:""}`;
   return `<div class="st" style="margin-top:8px">End Game: <b>${txt}</b> · candle ${uM(x.s.t)} UAE · RSI ${egF(z.prsi)} → ${egF(z.rsi)} · expiry ${expLbl(S.exp)}</div>`;}
-/* ---- Currency Strength Heat (mode "cs"): all 10 forex pairs are refreshed on every closed 1-minute candle, the heat map
-   shows every currency's strength, and the selected pairs get HIGHER / LOWER from csEval. Signals only. ---- */
-const CSS={bt:null,busy:false,showAll:false,btAll:false};
-let CSLOG=[];try{CSLOG=JSON.parse(localStorage.getItem("cs_log")||"[]");if(!Array.isArray(CSLOG))CSLOG=[];}catch(e){CSLOG=[];}
-const csP=()=>({gap:S.cs.gap,win:S.cs.win,rsiHi:S.cs.rsiHi,rsiLo:S.cs.rsiLo,cool:S.cs.cool});
-const csF=v=>v!=null&&Number.isFinite(v)?(v>0?"+":"")+v.toFixed(0):"-";
-function csTrades(day){return AnalystAgent.paper.filter(q=>q.mode==="cs"&&(!day||zzDay(q.closeT)===day));}
-function csSync(){   // every live signal is kept in its own list (wins AND losses, never removed automatically)
-  let ch=false;for(const q of csTrades()){const id=q.pair+"|"+q.closeT+"|"+q.exp,o=CSLOG.find(x=>x.id===id),v={id,pair:q.pair,side:q.side,exp:q.exp,closeT:q.closeT,expiryAt:q.expiryAt,entry:q.entry,entryFinal:!(q.cs&&q.cs.entryNext),exit:q.exit==null?null:q.exit,res:q.res||null,cs:q.cs||null};
-    if(!o){CSLOG.push(v);ch=true;}else if(JSON.stringify(o)!==JSON.stringify(v)){Object.assign(o,v);ch=true;}}
-  if(ch){CSLOG.sort((a,b)=>a.closeT-b.closeT);CSLOG=CSLOG.slice(-5000);try{localStorage.setItem("cs_log",JSON.stringify(CSLOG));}catch(e){}}}
-let CSX=null,CSXK="";
-function csLive(){   // strength engine on the newest closed candles of all 10 pairs (rebuilt only when new candles arrive)
-  const tf=CS.tf,k=Math.floor(Date.now()/tf)+"|"+JSON.stringify(csP())+"|"+CS.pairs.map(p=>{const h=hist[p+"|1"];return h&&h.length?h.length+":"+h[h.length-1].t:0;}).join(",");
-  if(CSX&&CSXK===k)return CSX;const ser={};for(const p of CS.pairs){const h=hist[p+"|1"];if(h)ser[p]=closedOf(h,tf).slice(-1500);}
-  CSX=csBuild(ser,csP());CSXK=k;return CSX;}
-async function csFetchAll(){   // the strength needs every forex pair on the newest closed candle, not only the selected ones
-  const tf=CS.tf,expected=Math.floor(Date.now()/tf)*tf-tf;let k=0;
-  for(const p of CS.pairs){k++;const hk=p+"|1";if(hist[hk]){const c=closedOf(hist[hk],tf);if(c.length&&c[c.length-1].t>=expected)continue;}
-    $("refresh").textContent=`Currency strength data ${k}/${CS.pairs.length}...`;
-    try{if(!hist[hk])hist[hk]=await fetchSeries(p,HIST);
-      else{const nw=await fetchSeries(p,60),last=hist[hk][hist[hk].length-1].t;hist[hk]=(nw.length&&last<nw[0].t-tf*1.5)?await fetchSeries(p,HIST):mergeC(hist[hk],nw);}}catch(e){}}}
-function processCS(pair,cs,tf,expected,mk){
-  const last=cs[cs.length-1],closeT=last.t+tf,stale=Date.now()-last.t>Math.max(20*60000,4*tf),fresh=last.t>=expected;
-  const scan=ScannerAgent.inspect(pair,cs,tf);AnalystAgent.resolve(pair,cs,tf);csSync();
-  const e=csEval(csLive(),pair,last.t);let why=e.side?"":e.why;   // closed candles only
-  if(e.side){const prev=csTrades().filter(q=>q.pair===pair&&q.closeT<=closeT);
-    if(prev.some(q=>q.closeT===closeT))why="already signalled on this candle";
-    else if(prev.some(q=>closeT-q.closeT<S.cs.cool*tf))why=`cooldown: one signal per pair every ${S.cs.cool} minutes`;
-    else if(!fresh)why="the newest candle is missing (data not up to date)";}
-  state[pair]={mk,t:last.t,price:last.c,cs:Object.assign({},e,{why}),scan,stale,fresh,closeT,at:Date.now()};
-  const v=verdict(pair);
-  if(v.kind==="signal"&&!logged[pair+closeT]){
-    logged[pair+closeT]=1;Orchestrator.decisions++;
-    AnalystAgent.open(pair,e.side,closeT,last.c,[{src:"Currency Strength",wr:v.win||0.5,n:0,dir:e.side==="CALL"?1:-1}]);csSync();
-    addLog(pair,e.side,"CS",["Currency Strength"],null,closeT,true,last.c);beep();
-    alog("Orchestrator",`CURRENCY STRENGTH SIGNAL ${pair} ${egHL(e.side)} ${expLbl(S.exp)} - ${e.base} ${csF(e.sA)} vs ${e.quote} ${csF(e.sB)}, gap ${csF(e.gap)} (${S.cs.grow||CS.grow} min ago ${csF(e.gapPrev)}), RSI ${egF(e.rsi)}`);
-  }
-}
-async function csRunBacktest(){
-  if(CSS.busy)return;CSS.busy=true;renderCS();
-  try{for(const p of CS.pairs){const hk=p+"|1";if(!hist[hk]||hist[hk].length<HIST/2){try{hist[hk]=await fetchSeries(p,HIST);}catch(e){}}}
-    await sleep(20);const ser={};for(const p of CS.pairs){const h=hist[p+"|1"];if(h){const c=closedOf(h,CS.tf);if(c.length>=CS.need+20)ser[p]=c;}}
-    if(Object.keys(ser).length<CS.minPairs){alog("Analyst",`Currency Strength backtest: only ${Object.keys(ser).length} of ${CS.pairs.length} forex pairs have history`);return;}
-    const B=csBacktest(ser,{payout:S.payout/100,exp:S.exp,P:csP()});
-    CSS.bt={B,at:Date.now(),payout:S.payout,exp:S.exp,P:csP(),pairs:Object.keys(ser),from:Math.min(...Object.values(ser).map(c=>c[0].t)),to:Math.max(...Object.values(ser).map(c=>c[c.length-1].t))};CSS.btAll=false;
-    alog("Analyst",`Currency Strength backtest: ${B.all.trades} signals (${B.all.calls} HIGHER, ${B.all.puts} LOWER), ${(B.all.winPct*100).toFixed(1)}% wins at ${expLbl(S.exp)}`);}
-  finally{CSS.busy=false;renderCS();render();}
-}
-function csCsv(rows,name){   // every signal, wins and losses
-  const h="asset,direction,strategy,signal_time_utc,expiry_min,entry_reference,exit_price,result,strength_base,strength_quote,gap,gap_5min_ago,rsi,open,high,low,close,session";
-  const f=v=>v==null||v===""||(typeof v==="number"&&!Number.isFinite(v))?"":typeof v==="number"&&Math.abs(v)<1000&&!Number.isInteger(v)&&Math.abs(v)>=1?v.toFixed(1):String(v),iso=t=>t?new Date(t).toISOString():"";
-  const lines=rows.map(r=>[r.pair,egHL(r.side),"Currency Strength Heat",iso(r.signalAt),r.exp,f(r.entry),f(r.exit),f(r.res),f(r.sA),f(r.sB),f(r.gap),f(r.gapPrev),f(r.rsi),f(r.cO),f(r.cH),f(r.cL),f(r.cC),r.session].join(","));
-  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([h+"\n"+lines.join("\n")+"\n"],{type:"text/csv"}));a.download=name;document.body.appendChild(a);a.click();
-  setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);}
-const csLiveRows=()=>CSLOG.map(q=>{const b=q.cs||{};return {pair:q.pair,side:q.side,exp:q.exp,signalAt:q.closeT,entry:q.entryFinal?q.entry:"",exit:q.exit,res:q.res||"",sA:b.sA,sB:b.sB,gap:b.gap,gapPrev:b.gapPrev,rsi:b.rsi,
-  cO:b.open,cH:b.high,cL:b.low,cC:b.close,session:bbSession(q.closeT)};});
-/* the heat maps: currencies x the last hour (5-minute steps) and the 10 pairs coloured by their strength gap */
-const csCol=v=>v==null||!Number.isFinite(v)?"#1a2840":v>=0?`rgba(76,175,122,${(0.1+0.8*Math.min(1,v/100)).toFixed(2)})`:`rgba(212,98,92,${(0.1+0.8*Math.min(1,-v/100)).toFixed(2)})`;
-function csHeatHtml(X){
-  const ends=Object.values(X.pairs).map(x=>x.I.t[x.I.n-1]).filter(Number.isFinite);if(!ends.length)return `<small>Downloading the 10 forex pairs...</small>`;
-  const t=Math.max(...ends),N=12,ts=[...Array(N)].map((_,k)=>t-(N-1-k)*5*CS.tf),cols=ts.map(tt=>csStrength(X,tt)),now=cols[N-1];
-  if(now.n<CS.minPairs)return `<small>Only ${now.n} of ${CS.pairs.length} forex pairs have the newest candle: waiting for the rest...</small>`;
-  const order=CS.ccy.slice().sort((a,b)=>(now.sc[b]==null?-999:now.sc[b])-(now.sc[a]==null?-999:now.sc[a]));
-  const head=`<div></div>${ts.map((tt,k)=>`<div style="font-size:9px;color:#8f9cb1;text-align:center;white-space:nowrap">${k%4===0?uM(tt+CS.tf):""}</div>`).join("")}<div style="font-size:9px;color:#8f9cb1;text-align:right">now</div>`;
-  const rows=order.map(c=>`<div style="font-weight:700;font-size:12px;color:${CS.count[c]<2?"#8f9cb1":"#dfe4ec"}">${c}</div>${cols.map(s=>`<div title="${c} ${csF(s.sc[c])} at ${uM(s.t+CS.tf)}" style="height:22px;border-radius:3px;background:${csCol(s.sc[c])}"></div>`).join("")}<div style="text-align:right;font-weight:800;font-size:13px;color:${now.sc[c]==null?"#8f9cb1":now.sc[c]>=0?"#8fd6ac":"#e8948e"}">${csF(now.sc[c])}</div>`).join("");
-  const pg=CS.pairs.map(p=>{const [a,b]=csLegs(p),g=now.sc[a]!=null&&now.sc[b]!=null?now.sc[a]-now.sc[b]:null;return {p,g,trade:CS.trade.includes(p)};}).sort((x,y)=>(y.trade-x.trade)||Math.abs(y.g||0)-Math.abs(x.g||0));
-  const pcell=x=>{const st=state[x.p]&&state[x.p].cs,sig=!!(st&&st.side&&!st.why&&S.pairs.includes(x.p)&&st.t===now.t),big=x.g!=null&&Math.abs(x.g)>=S.cs.gap;
-    return `<div style="padding:8px;border-radius:9px;background:${x.trade?csCol(x.g==null?null:Math.max(-100,Math.min(100,x.g/S.cs.gap*70))):"#18243a"};border:1px solid ${sig?"#c9a24e":big?"#3a5a48":"#24354f"};${x.trade?"":"opacity:.65"}">
-      <div style="display:flex;justify-content:space-between;gap:4px"><b style="font-size:13px">${x.p}</b><b style="font-size:13px">${x.g==null?"-":(x.g>0?"▲ ":"▼ ")+csF(x.g)}</b></div>
-      <div style="font-size:10px;color:#c3ccd9">${!x.trade?"shown only (CAD / NZD on one pair)":big?(x.g>0?csLegs(x.p)[0]+" strong vs "+csLegs(x.p)[1]:csLegs(x.p)[0]+" weak vs "+csLegs(x.p)[1])+(S.pairs.includes(x.p)?"":" · not selected"):"gap under "+S.cs.gap}${sig?` · <b style="color:#e3c57a">${x.g>0?"HIGHER":"LOWER"} SIGNAL</b>`:""}</div></div>`;};
-  return `<div style="font-size:12px;margin-top:6px"><b>Currency heat map</b> · candle ${uM(t)}–${uM(t+CS.tf)} UAE · ${now.n}/${CS.pairs.length} pairs</div>
-    <div style="display:grid;grid-template-columns:34px repeat(${N},minmax(0,1fr)) 36px;gap:2px;align-items:center;margin-top:4px">${head}${rows}</div>
-    <div style="font-size:10px;color:#8f9cb1;margin-top:3px">Green = strong, red = weak, brighter = stronger. Each column = 5 minutes, last hour. Number = strength now (−100 … +100) over the last ${S.cs.win} candles.</div>
-    <div style="font-size:12px;margin-top:10px"><b>Pair heat map</b> · strength gap (base − quote), signal side needs ±${S.cs.gap}</div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:4px">${pg.map(pcell).join("")}</div>`;}
-function renderCS(){
-  const el=$("cspanel");if(!el||IS_WATCHER)return;if(S.mkt!=="cs"){el.innerHTML="";return;}
-  if(el.contains(document.activeElement)&&document.activeElement.tagName==="INPUT")return;
-  csSync();const T=csTrades(zzToday()),W=T.filter(q=>q.res==="W").length,L=T.filter(q=>q.res==="L").length,D=T.filter(q=>q.res==="D").length,P=T.filter(q=>!q.res).length,n=W+L;
-  const now=Date.now(),po=S.payout/100;
-  const hdr=`<tr><th></th><th>Total</th><th>HIGHER</th><th>LOWER</th><th>Win</th><th>Loss</th><th>Win %</th><th>Net / signal</th></tr>`;
-  const row=(k,x,be)=>`<tr><td>${esc(k)}</td><td>${x.trades}</td><td>${x.calls}</td><td>${x.puts}</td><td>${x.wins}</td><td>${x.losses}</td><td class="${x.wins+x.losses&&x.winPct>be?"g":""}">${x.wins+x.losses?(x.winPct*100).toFixed(1)+"%":"-"}</td><td>${x.trades?(x.expectancy>=0?"+":"")+x.expectancy.toFixed(3):"-"}</td></tr>`;
-  const tbl=(title,o,be)=>`<small style="margin-top:8px"><b>${title}</b></small><table class="bt" style="font-size:11px">${hdr}${Object.entries(o).map(([k,v])=>row(k,v,be)).join("")||"<tr><td>none</td></tr>"}</table>`;
-  const lstats=a=>{let w=0,l=0,d=0,run=0,mx=0;for(const q of a.slice().sort((x,y)=>x.closeT-y.closeT)){if(q.res==="W"){w++;run=0;}else if(q.res==="L"){l++;run++;if(run>mx)mx=run;}else if(q.res==="D")d++;}
-    const g=w+l+d;return {trades:a.length,calls:a.filter(q=>q.side==="CALL").length,puts:a.filter(q=>q.side==="PUT").length,wins:w,losses:l,winPct:w+l?w/(w+l):0,maxLossStreak:mx,expectancy:g?(w*po-l)/g:0};};
-  const grpL=f=>{const g={};for(const q of CSLOG)(g[f(q)]=g[f(q)]||[]).push(q);return Object.fromEntries(Object.entries(g).sort().map(([k,v])=>[k,lstats(v)]));};
-  const be=1/(1+po),LA=lstats(CSLOG),wp=s=>s.wins+s.losses?(s.winPct*100).toFixed(1)+"%":"-";
-  const sigRow=q=>{const b=q.cs||{},s=bbStatus(q,now),up=q.side==="CALL";return `<div class="bg"><span class="r" style="color:${s.col}">${s.until?`VALID · <span data-until="${s.until}">${mmss(Math.max(0,Math.ceil((s.until-now)/1000)))}</span> to expiry`:s.txt}</span>
-    <b style="color:${up?"#4caf7a":"#d4625c"}">${up?"▲ HIGHER":"▼ LOWER"}</b> <b>${esc(q.pair)}</b> · Currency Strength · signal ${uS(q.closeT)} UAE · expiry ${expLbl(q.exp)} (${uM(q.expiryAt)})
-    <br><small>Entry reference ${q.entryFinal?fpx(q.pair,q.entry)+" (open of the next candle)":"= open of the next candle (≈ "+fpx(q.pair,q.entry)+")"}${q.exit!=null?" → expiry close "+fpx(q.pair,q.exit):""}
-    ${b.base?`<br>Strength ${esc(b.base)} ${csF(b.sA)} vs ${esc(b.quote)} ${csF(b.sB)} · gap ${csF(b.gap)} (5 min before ${csF(b.gapPrev)}) · RSI ${egF(b.rsi)} · candle body ${Math.round((b.bodyPct||0)*100)}% of its range`:""}</small></div>`;};
-  const liveAll=CSLOG.slice().reverse(),liveShown=CSS.showAll?liveAll:liveAll.slice(0,10);
-  let bt="";const Bx=CSS.bt;
-  if(Bx){const m=Bx.B;const tr=m.trades.slice().reverse(),shown=CSS.btAll?tr:tr.slice(0,30);
-    bt=PMIN.csbt?`<div class="card">${panelHead("csbt","Currency Strength backtest")}</div>`:`<div class="card">${panelHead("csbt",`Currency Strength backtest · ${expLbl(Bx.exp)} expiry · payout ${Bx.payout}%`)}
-      <small>${Bx.pairs.length} forex pairs, closed 1-minute IQ Option candles from ${uM(Bx.from)} (${zzDay(Bx.from)}) to ${uM(Bx.to)} (${zzDay(Bx.to)}) UAE, ${m.days.toFixed(1)} days. Same rules and settings as live (gap ${Bx.P.gap}, ${Bx.P.win} candles, RSI ${Bx.P.rsiLo} / ${Bx.P.rsiHi}, cooldown ${Bx.P.cool} min). Entry = open of the candle after the signal candle; result = close ${expLbl(Bx.exp)} later. Each signal uses only candles that had closed before it (no look-ahead).${m.gapSkip?` ${m.gapSkip} signal(s) not graded (missing candles).`:""} Break-even at ${Bx.payout}%: ${(m.be*100).toFixed(1)}%.</small>
-      <table class="bt" style="font-size:11px">${hdr}${row("All",m.all,m.be)}${row("HIGHER",m.bySide.HIGHER,m.be)}${row("LOWER",m.bySide.LOWER,m.be)}${row("Older 70%",m.is,m.be)}${row("Newest 30% (unseen check)",m.oos,m.be)}</table>
-      <small>${m.all.draws?`${m.all.draws} draw(s), not counted in win % · `:""}longest losing run ${m.all.maxLossStreak} · net ${m.all.expectancy>=0?"+":""}${m.all.expectancy.toFixed(3)} units per signal · P/L ${m.all.pl>=0?"+":""}${m.all.pl.toFixed(1)} units (1 unit per signal) · ${m.cooled} signal(s) skipped by the cooldown</small>
-      <div style="margin:6px 0;padding:8px;border-radius:9px;background:${m.proven?"#1d3a2c":"#2e2818"};color:${m.proven?"#8fd6ac":"#e0b45c"}"><b>${m.proven?"Newest 30%: above break-even even in the worst case":"NOT shown to beat break-even on the newest 30%"}</b>. A win rate is only what this history shows, not a promise.</div>
-      ${tbl("By expiry (same signals)",m.byExp,m.be)}${tbl("By strength gap (does a bigger gap win more?)",m.byGap,m.be)}${tbl("By asset",m.byPair,m.be)}${tbl("By trading session (signal time)",m.bySession,m.be)}
-      <small style="margin-top:6px"><b>Why setups were rejected</b>: ${Object.entries(m.rejected).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`${esc(k.replace(/#/g,"n"))} (${v})`).join(" · ")||"none"}</small>
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px"><small><b>Every signal</b> (newest first, losses included): ${m.trades.length}</small><button class="mini" data-cscsv="bt" style="margin:0;background:#1d2d47;color:#d6b363">Download CSV</button></div>
-      <div style="max-height:320px;overflow:auto"><table class="bt" style="font-size:11px"><tr><th>Time UAE</th><th>Asset</th><th>Dir</th><th>Gap</th><th>Entry</th><th>Exit</th><th>Result</th></tr>
-      ${shown.map(x=>`<tr><td>${zzDay(x.signalAt).slice(5)} ${uM(x.signalAt)}</td><td>${esc(x.pair)}</td><td style="color:${x.side==="CALL"?"#4caf7a":"#d4625c"}">${egHL(x.side)}</td><td>${csF(x.gap)}</td><td>${fpx(x.pair,x.entry)}</td><td>${fpx(x.pair,x.exit)}</td><td style="color:${x.res==="W"?"#7fd0a2":x.res==="L"?"#e07a72":"#9aa5b5"}">${x.res==="W"?"WIN":x.res==="L"?"LOSS":"DRAW"}</td></tr>`).join("")}</table></div>
-      ${tr.length>30?`<button class="mini" data-csbtall="1" style="background:#1d2d47;color:#d6b363">${CSS.btAll?"Show the newest 30":"Show all "+tr.length}</button>`:""}</div>`;}
-  const inp=(k,v,lo,hi)=>`<input type="number" data-csset="${k}" value="${v}" min="${lo}" max="${hi}" step="1" style="width:62px;padding:7px">`;
-  const heat=marketClosed()?`<div style="margin-top:8px;padding:10px;border-radius:10px;background:#2e2818;color:#e0b45c"><b>Forex market is closed (weekend).</b> The heat map and signals return when forex opens (Sunday 22:00 UTC). This mode does not use OTC.</div>`:csHeatHtml(csLive());
-  el.innerHTML=`<div class="card"><b>🔥 Currency Strength Heat · ${expLbl(S.exp)} expiry</b>
-    ${heat}
-    <details class="rules"><summary class="sm">📖 Rules (tap to read)</summary>
-    <small><b>Strength</b>: on every closed 1-minute candle, each of the 10 forex pairs' move over the last ${S.cs.win} candles is measured in ATRs (so JPY pairs count like the others). A currency's score averages its pairs (+ when it is the base, − when it is the quote), scaled to −100 … +100: +100 = it rose about ${(CS.full*Math.sqrt(S.cs.win)).toFixed(1)} ATR against the others.
-    <b style="color:#7fd0a2">HIGHER ▲</b> on A/B: strength A − B ≥ ${S.cs.gap}, the gap is wider than ${CS.grow} minutes ago, the last closed candle is green with a body ≥ 50% of its range, RSI 14 below ${S.cs.rsiHi}, and a normal market (no spike, not flat).
-    <b style="color:#e07a72">LOWER ▼</b>: the mirror image (B stronger by ${S.cs.gap}+, red candle, RSI above ${S.cs.rsiLo}).
-    At least ${CS.minPairs} of the 10 pairs must have the candle. CAD and NZD are on only one pair here, so USD/CAD and NZD/USD are shown but never traded. One signal per pair every ${S.cs.cool} minutes. Entry = start of the next 1-minute candle. Forex only, weekdays.</small>
-    <small style="color:#8f9cb1">Signals only: nothing is traded for you, no martingale. Run the backtest and watch the live record before trusting it.</small></details>
-    <div style="margin-top:6px;font-size:13px;line-height:2.1">Gap ${inp("gap",S.cs.gap,20,180)} · window ${inp("win",S.cs.win,5,60)} candles · RSI ${inp("rsiLo",S.cs.rsiLo,5,45)} / ${inp("rsiHi",S.cs.rsiHi,55,95)} · cooldown ${inp("cool",S.cs.cool,0,60)} min <button class="mini" data-csdef="1" style="margin:0;background:#1d2d47;color:#d6b363">Defaults (60 · 15 · 30/70 · 5)</button>
-      <br><span style="color:#8f9cb1">Timeframe: 1-minute candles · expiry: the buttons above (1, 2, 3 or 5 min; default 5 min)</span></div>
-    ${HEART&&HEART.mkt==="cs"?`<small class="ok">Background watcher: last check ${uS(HEART.last||HEART.at)} · today ${HEART.today} notification signal(s)</small>`:""}
-    <button data-csbt="1" ${CSS.busy?"disabled":""}>${CSS.busy?"Backtesting...":"Backtest this strategy on history (report)"}</button>
-    <small><b>Today (UAE)</b>: ${T.length} signal(s) · ${W} win · ${L} loss${D?` · ${D} draw`:""}${P?` · ${P} active`:""} · win rate ${n?(W/n*100).toFixed(1)+"%":"-"}</small>
-    ${CSLOG.length?`<small style="margin-top:6px"><b>Live record, all ${CSLOG.length} signal(s) on this phone</b>: win rate ${wp(LA)} · HIGHER ${wp(lstats(CSLOG.filter(q=>q.side==="CALL")))} · LOWER ${wp(lstats(CSLOG.filter(q=>q.side==="PUT")))} · longest losing run ${LA.maxLossStreak} · net ${LA.expectancy>=0?"+":""}${LA.expectancy.toFixed(3)} units per graded signal at ${S.payout}% payout</small>
-      ${tbl("Live record by expiry",grpL(q=>expLbl(q.exp)),be)}${tbl("Live record by asset",grpL(q=>q.pair),be)}${tbl("Live record by trading session",grpL(q=>bbSession(q.closeT)),be)}
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px"><small><b>Signal history</b> (newest first, losses included)</small><button class="mini" data-cscsv="live" style="margin:0;background:#1d2d47;color:#d6b363">Download CSV</button></div>
-      ${liveShown.map(sigRow).join("")}${liveAll.length>10?`<button class="mini" data-csliveall="1" style="background:#1d2d47;color:#d6b363">${CSS.showAll?"Show the newest 10":"Show all "+liveAll.length}</button>`:""}`:`<small>No live signal yet.</small>`}</div>${bt}`;
-}
-function csLine(x){const z=x.csv;if(!z)return "";const up=z.side==="CALL";
-  const txt=!z.ok?"NO TRADE · "+esc(z.why):z.side&&!z.why?`<b style="color:${up?"#4caf7a":"#d4625c"}">${up?"▲ HIGHER":"▼ LOWER"}</b> · ${z.base} ${csF(z.sA)} vs ${z.quote} ${csF(z.sB)}, gap ${csF(z.gap)} and growing · enter at the start of the next candle`
-    :z.side?`NO TRADE · ${egHL(z.side)} conditions met but ${esc(z.why)}`:`${z.status} · ${esc(z.why)}`;
-  return `<div class="st" style="margin-top:8px">Currency Strength: <b>${txt}</b> · candle ${uM(x.s.t)} UAE · RSI ${egF(z.rsi)} · expiry ${expLbl(S.exp)}</div>`;}
 /* ---- Trendline + Fibonacci + S/R price-action strategy: live signal on the newly closed candle, with risk limits.
    Signals only: this app never places orders. ---- */
 const TFS={bt:null,busy:false,pair:null,all:false,msg:""};
@@ -2529,9 +2017,6 @@ const AnalystAgent={
       bb:S.mkt==="bb"&&state[pair]&&state[pair].bb?(({key,t,open,high,low,close,ema,up,mid,lo,pc,pUp,pLo})=>({key,t,open,high,low,close,ema,up,mid,lo,pc,pUp,pLo,entryNext:true}))(state[pair].bb):undefined,
       rs:S.mkt==="rs"&&state[pair]&&state[pair].rs?(({key,t,open,high,low,close,rsi,up,mid,lo,ext})=>({key,t,open,high,low,close,rsi,up,mid,lo,ext,entryNext:true}))(state[pair].rs):undefined,
       eg:S.mkt==="eg"&&state[pair]&&state[pair].eg?(({key,t,open,high,low,close,rsi,prsi,conf,pat,parts,ext})=>({key,t,open,high,low,close,rsi,prsi,conf,pat,parts,ext,entryNext:true}))(state[pair].eg):undefined,
-      cs:S.mkt==="cs"&&state[pair]&&state[pair].cs?(({key,t,open,high,low,close,rsi,gap,gapPrev,sA,sB,base,quote,bodyPct,atrRatio})=>({key,t,open,high,low,close,rsi,gap,gapPrev,sA,sB,base,quote,bodyPct,atrRatio,entryNext:true}))(state[pair].cs):undefined,
-      hm:(S.mkt==="sp"||S.mkt==="sx")&&state[pair]&&state[pair].hm?(({key,t,open,high,low,close,rsi,gap,sA,sB,base,quote,info,atrRatio})=>({key,t,open,high,low,close,rsi,gap,sA,sB,base,quote,info,atrRatio,entryNext:true}))(state[pair].hm):undefined,
-      mt:S.mkt==="mt"&&state[pair]&&state[pair].mt?(({id,T,open,high,low,close,rsi,adx,pdi,mdi,atr,apct,score,bull,bear,mainTrend,confTrend,info,market,quote,devAtr,issued,validUntil})=>({id,T,open,high,low,close,rsi,adx,pdi,mdi,atr,apct,score,bull,bear,mainTrend,confTrend,info,market,quote,devAtr,issued,validUntil,entryNext:true}))(state[pair].mt):undefined,
       as:S.mkt==="as"&&state[pair]&&state[pair].as&&state[pair].as.snap?Object.assign({},state[pair].as.snap,{entryNext:true}):undefined,
       srcs:stats.map(q=>({src:q.src,wr:q.wr})),res:null});this.save();
     alog("Analyst",`${pair} ${side} recorded at ${fpx(pair,entry)} - result checked automatically at ${uM(closeT+S.exp*60000)}`);
@@ -2567,7 +2052,7 @@ const AnalystAgent={
     }
     if(changed){this.save();renderAgents();}
   },
-  record(exp){const zm=S.mkt==="tf"||S.mkt==="bb"||S.mkt==="rs"||S.mkt==="eg"||S.mkt==="cs"||S.mkt==="sp"||S.mkt==="sx"||S.mkt==="mt"||S.mkt==="as";const r=this.paper.filter(q=>(exp==null||q.exp===exp)&&ALL.includes(q.pair)&&(zm?q.mode===S.mkt:q.mode!=="zz"&&q.mode!=="tf"&&q.mode!=="bb"&&q.mode!=="rs"&&q.mode!=="eg"&&q.mode!=="cs"&&q.mode!=="sp"&&q.mode!=="sx"&&q.mode!=="mt"&&q.mode!=="as")&&(q.res==="W"||q.res==="L"));const w=r.filter(q=>q.res==="W").length;return {n:r.length,w};}
+  record(exp){const zm=S.mkt==="tf"||S.mkt==="bb"||S.mkt==="rs"||S.mkt==="eg"||S.mkt==="as";const r=this.paper.filter(q=>(exp==null||q.exp===exp)&&ALL.includes(q.pair)&&(zm?q.mode===S.mkt:q.mode!=="zz"&&q.mode!=="tf"&&q.mode!=="bb"&&q.mode!=="rs"&&q.mode!=="eg"&&q.mode!=="cs"&&q.mode!=="sp"&&q.mode!=="sx"&&q.mode!=="mt"&&q.mode!=="as")&&(q.res==="W"||q.res==="L"));const w=r.filter(q=>q.res==="W").length;return {n:r.length,w};}
 };
 
 /* 4. OTC Pattern agent: hunts for the OTC generator's statistical fingerprints across all OTC assets */
@@ -2642,10 +2127,7 @@ async function processPair(pair){
   if(S.mkt==="bb")return processBB(pair,cs,tf,expected,mk);
   if(S.mkt==="rs")return processRS(pair,cs,tf,expected,mk);
   if(S.mkt==="eg")return processEG(pair,cs,tf,expected,mk);
-  if(S.mkt==="cs"){await csFetchAll();return processCS(pair,cs,tf,expected,mk);}   // a new candle may have closed meanwhile: bring all 10 pairs to it first
-  if(S.mkt==="sp"||S.mkt==="sx"){await csFetchAll();return processHM(S.mkt,pair,cs,tf,expected,mk);}   // same for the two newer heat map strategies
-  if(S.mkt==="mt")return processMT(pair,cs,tf,expected,mk);   // MTF Trend-Pullback Heat Map (own module)
-  if(S.mkt==="as"){if(!fxClosedNow())await csFetchAll();return processAS(pair,cs,tf,expected,mk);}   // All strategies (own module)
+  if(S.mkt==="as")return processAS(pair,cs,tf,expected,mk);   // All strategies (own module)
   let m=models[mk];
   if(!m||Date.now()-m.at>3*3600e3){
     state[pair]=Object.assign({},state[pair],{busy:"Training AI model (background)..."});render();
@@ -2694,9 +2176,6 @@ async function runAll(){
   if(busy)return;
   if(marketClosed()){$("status").textContent="Forex market is closed (weekend). No credits used.";return;}
   busy=true;$("refresh").disabled=true;const snap=S.exp;let capped=false;
-  if(S.mkt==="cs")await csFetchAll();   // the strength needs all 10 forex pairs on the newest candle
-  if(S.mkt==="sp"||S.mkt==="sx")await csFetchAll();
-  if(S.mkt==="as"&&!fxClosedNow())await csFetchAll();
   /* free plan ~6 requests/minute: with more than 6 pairs, refresh the top 5 every candle plus 1 rotating pair,
      so the best pairs are always on time. First load (pairs never analysed) still covers every pair once. */
   const all=ranked().map(x=>x.p),fresh=all.some(p=>!state[p]);let order=all;
@@ -2762,8 +2241,8 @@ const PMIN={};   // minimized result panels
 function panelHead(key,title){return `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px"><b>${title}</b><span style="white-space:nowrap">
   <button class="mini" data-pmin="${key}" style="margin:0;background:#1d2d47;color:#d6b363">${PMIN[key]?"▸ Expand":"▾ Minimize"}</button><button class="mini" data-pclose="${key}" style="margin:0 0 0 4px;background:#3a1f24;color:#e08a84" title="Close">✕</button></span></div>`;}
 document.addEventListener("click",e=>{const m=e.target.closest("[data-pmin]"),c=e.target.closest("[data-pclose]");if(!m&&!c)return;const k=(m||c).dataset[m?"pmin":"pclose"];
-  if(m)PMIN[k]=!PMIN[k];else{PMIN[k]=false;if(k==="best")bestRes=null;if(k==="tfbt")TFS.bt=null;if(k==="bbbt")BBS.bt=null;if(k==="rsbt")RSS.bt=null;if(k==="egbt")EGS.bt=null;if(k==="csbt")CSS.bt=null;if(k==="spbt")HMS.sp.bt=null;if(k==="sxbt")HMS.sx.bt=null;if(k==="mtbt")MTS.bt=null;}
-  if(k==="best")renderBest();else{renderTF();renderBB();renderRS();renderEG();renderCS();renderHM("sp");renderHM("sx");renderMT();renderAS();}});
+  if(m)PMIN[k]=!PMIN[k];else{PMIN[k]=false;if(k==="best")bestRes=null;if(k==="tfbt")TFS.bt=null;if(k==="bbbt")BBS.bt=null;if(k==="rsbt")RSS.bt=null;if(k==="egbt")EGS.bt=null;}
+  if(k==="best")renderBest();else{renderTF();renderBB();renderRS();renderEG();renderAS();}});
 function renderBest(){
   const out=$("best"),r=bestRes;if(!r){out.innerHTML="";return;}
   if(PMIN.best){out.innerHTML=`<div class="card">${panelHead("best","Find best expiry results")}</div>`;return;}
@@ -2832,47 +2311,12 @@ function verdict(p){
   }
   if(S.mkt==="as"){
     if(!s.as)return {p,s,kind:"busy",rank:-1};
-    const z=s.as,pk=z.pick,ex=pk?pk.exp:S.exp,open=s.fresh&&!s.stale&&now<=s.closeT+(pk&&pk.st==="mt"?S.mt.valid:WIN[S.exp])*1000,dir=pk&&pk.side==="PUT"?-1:1,side=dir>0?"CALL":"PUT";
+    const z=s.as,pk=z.pick,ex=pk?pk.exp:S.exp,open=s.fresh&&!s.stale&&now<=s.closeT+WIN[S.exp]*1000,dir=pk&&pk.side==="PUT"?-1:1,side=dir>0?"CALL":"PUT";
     const parts=z.rows.map(r=>({k:ASD[r.st].short+(r.exp?" "+r.exp+"m":""),v:r.side?(r.side==="CALL"?1:-1)*(r.cand?1:0.4):0,w:1,note:r.b?`backtest ${pct(r.b.wr)} of ${r.b.n}`:r.why||"-"}));
     const kind=s.stale?"closed":pk&&!z.why&&open?"signal":pk&&z.why&&open?"weak":"wait";
     const d={tier:"ALL",srcs:pk?[`${ASD[pk.st].name} · ${expLbl(ex)} · backtest ${pct(pk.b.wr)} of ${pk.b.n}`].concat(z.agree.map(st=>ASD[st].name+" agrees")):[],p:null,side:pk?pk.side:null};
     return {p,s,d,v:null,parts,side,dir,conf:pk?Math.round(pk.b.wr*100):0,win:pk?pk.b.wr:null,winSrc:pk?"backtest on this pair at "+expLbl(ex):"run the backtest",kind,open,skipWhy:z.why,asv:z,asExp:ex,
       rank:({signal:3,weak:1,wait:1,closed:0}[kind])*1000+(pk?pk.b.low*100:0)};
-  }
-  if(S.mkt==="mt"){
-    if(!s.mt)return {p,s,kind:"busy",rank:-1};
-    const z=s.mt,open=s.fresh&&!s.stale&&now<=(z.validUntil||0),dir=z.dir||1,side=dir>0?"CALL":"PUT";
-    const parts=(z.parts||[]).map(q=>({k:q.k,v:q.v,w:1,note:q.note}));
-    const c=MTS.bt&&MTS.bt.payout===S.payout&&MTS.bt.B.cells[p+"|"+S.exp],win=c&&c.all.wins+c.all.losses>=10?c.all.winPct:null;
-    const kind=s.stale?"closed":z.side&&!z.why&&open?"signal":z.side&&z.why&&open?"weak":z.key&&!z.side?"notrade":"wait";
-    const d={tier:"MT",srcs:[`MTF Trend-Pullback · score ${z.score||0}/100`],p:null,side:z.side};
-    return {p,s,d,v:null,parts,side,dir,conf:z.ok?z.score||0:0,win,winSrc:win==null?"run the backtest":"backtest ("+c.status+")",kind,open,skipWhy:z.why,mtv:z,
-      rank:({signal:3,weak:1,notrade:1,wait:1,closed:0}[kind])*1000+(z.score||0)+(win?win*10:0)};
-  }
-  if(S.mkt==="sp"||S.mkt==="sx"){
-    if(!s.hm)return {p,s,kind:"busy",rank:-1};
-    const m=S.mkt,z=s.hm,open=s.fresh&&!s.stale&&now<=s.closeT+WIN[S.exp]*1000,g=Number.isFinite(z.gap)?z.gap:0,dir=z.dir||(g>=0?1:-1),side=dir>0?"CALL":"PUT";
-    const parts=(z.parts||[]).map(q=>({k:q.k,v:q.v,w:1,note:q.note}));
-    const bt=HMS[m].bt&&HMS[m].bt.payout===S.payout&&HMS[m].bt.exp===S.exp?HMS[m].bt.B:null,po=bt&&bt.byPair[p];
-    const win=po&&po.wins+po.losses>=10?po.winPct:bt&&bt.all.wins+bt.all.losses?bt.all.winPct:null;
-    const kind=s.stale?"closed":z.side&&!z.why&&open?"signal":z.side&&z.why&&open?"weak":z.key&&!z.side?"notrade":"wait";
-    const d={tier:m.toUpperCase(),srcs:[`${HMD[m].name} · ${z.info||"gap "+hmF(z.gap)}`],p:null,side:z.side};
-    return {p,s,d,v:null,parts,side,dir,conf:z.ok?Math.min(99,Math.round(Math.abs(g))):0,win,winSrc:win==null?"run the backtest":"backtest",kind,open,skipWhy:z.why,hmv:z,
-      rank:({signal:3,weak:1,notrade:1,wait:1,closed:0}[kind])*1000+Math.abs(g)+(win?win*10:0)};
-  }
-  if(S.mkt==="cs"){
-    if(!s.cs)return {p,s,kind:"busy",rank:-1};
-    const z=s.cs,open=s.fresh&&!s.stale&&now<=s.closeT+WIN[S.exp]*1000,g=Number.isFinite(z.gap)?z.gap:0,dir=z.dir||(g>=0?1:-1),side=dir>0?"CALL":"PUT",cl=v=>Math.max(-1,Math.min(1,v));
-    const rg=z.high-z.low,bd=rg>0?(z.close-z.open)/rg:0;
-    const parts=[{k:"Strength gap",v:cl(g/100),w:1,note:`${z.base} ${csF(z.sA)} vs ${z.quote} ${csF(z.sB)} = ${csF(z.gap)} (needs ±${S.cs.gap})`},
-      {k:"Gap trend",v:Number.isFinite(z.gapPrev)?cl((g-z.gapPrev)/30):0,w:1,note:Number.isFinite(z.gapPrev)?`${CS.grow} min ago ${csF(z.gapPrev)}`:"not available"},
-      {k:"Last candle",v:Number.isFinite(bd)?cl(bd):0,w:1,note:Number.isFinite(bd)?`${bd>=0?"green":"red"}, body ${Math.round(Math.abs(bd)*100)}% of its range`:"-"}];
-    const bt=CSS.bt&&CSS.bt.payout===S.payout&&CSS.bt.exp===S.exp?CSS.bt.B:null,po=bt&&bt.byPair[p];
-    const win=po&&po.wins+po.losses>=10?po.winPct:bt&&bt.all.wins+bt.all.losses?bt.all.winPct:null;
-    const kind=s.stale?"closed":z.side&&!z.why&&open?"signal":z.side&&z.why&&open?"weak":z.key&&!z.side?"notrade":"wait";
-    const d={tier:"CS",srcs:[`Currency Strength · gap ${csF(z.gap)}`],p:null,side:z.side};
-    return {p,s,d,v:null,parts,side,dir,conf:z.ok?Math.min(99,Math.round(Math.abs(g))):0,win,winSrc:win==null?"run the backtest":"backtest",kind,open,skipWhy:z.why,csv:z,
-      rank:({signal:3,weak:1,notrade:1,wait:1,closed:0}[kind])*1000+Math.abs(g)+(win?win*10:0)};
   }
   if(S.mkt==="eg"){
     if(!s.eg)return {p,s,kind:"busy",rank:-1};
@@ -2933,7 +2377,7 @@ function fpLine(x){
   const list=f.reps.length?`<br>${f.reps.map(q=>`${q.dir>0?"▲":"▼"} ${esc(q.src.replace("OTC pattern: ",""))} (${pct(q.wr)} unseen)`).join("<br>")}`:"";
   return `<div class="st" style="margin-top:8px;background:#2a2018;color:#e39a6b">${head}${list}</div>`;
 }
-const sideLbl=sd=>S.mkt==="tf"||S.mkt==="eg"||S.mkt==="cs"||S.mkt==="sp"||S.mkt==="sx"?(sd==="CALL"?"HIGHER":"LOWER"):sd;   // Trendline + Fib speaks IQ Option's HIGHER / LOWER
+const sideLbl=sd=>S.mkt==="tf"||S.mkt==="eg"?(sd==="CALL"?"HIGHER":"LOWER"):sd;   // Trendline + Fib speaks IQ Option's HIGHER / LOWER
 function tfLine(x){const z=x.tfx;if(!z)return "";
   const txt=z.side&&!z.blocked?`<b style="color:${z.side==="CALL"?"#4caf7a":"#d4625c"}">${z.side==="CALL"?"▲ HIGHER":"▼ LOWER"}</b> · score ${z.score}/100 · ${z.reasons.map(esc).join(" · ")}`
     :`WAIT · ${esc(z.why||"no setup")}${z.score?" · score "+z.score+"/100":""}`;
@@ -2963,18 +2407,14 @@ function cardHtml(x,idx){
     :!x.open?`<div class="st">Entry window for this candle has passed: next check at the next candle close</div>`
     :x.kind==="notrade"?`<div class="st">NO TRADE · the reversal setup was rejected (reason below)</div>`
     :S.mkt==="eg"?`<div class="st">WAIT · no confirmed RSI reversal on this candle</div>`
-    :S.mkt==="cs"?`<div class="st">WAIT · no strong-vs-weak currency setup on this candle</div>`
-    :S.mkt==="sp"?`<div class="st">WAIT · no pullback-and-resume in a strong-vs-weak trend on this candle</div>`
-    :S.mkt==="sx"?`<div class="st">WAIT · no stretched currency move turning on this candle</div>`
-    :S.mkt==="mt"?`<div class="st">WAIT · no trend pullback setup on this candle</div>`
     :S.mkt==="as"?`<div class="st">WAIT · no strategy above break-even fired on this candle</div>`
     :`<div class="st">No clear setup on this candle (leaning ${x.side})</div>`;
   const bars=x.parts.map(q=>{const c=q.v>0.05?"up":q.v<-0.05?"dn":"";return `<span>${q.k}${q.note?`<br><i style="font-style:normal;font-size:10px;opacity:.75">${q.note}</i>`:""}</span><div class="dv"><i class="${q.v>=0?"up":"dn"}" data-s="${q.v.toFixed(3)}"></i></div><span class="vv ${c}">${q.v>0.05?"▲":q.v<-0.05?"▼":"–"}${Math.round(Math.abs(q.v)*100)}</span>`;}).join("");
   return `<div class="r1">${rk}<div><div class="pn">${x.p}${x.s.busy?'<span class="upd">updating</span>':""}</div><div class="tap">${PCOPEN.has(x.p)?"tap to close ▴":"tap for details ▾"}</div><div class="pp">${(+x.s.price).toFixed(dp(x.s.price))} · candle ${uM(x.s.t)}–${uM(x.s.closeT)} closed · checked ${uS(x.s.at||x.s.closeT)}</div></div>${pill}</div>
-   <div class="mt"><div><div class="lb">${S.mkt==="as"?"Best backtest win <b>"+x.conf+"%</b>":S.mkt==="mt"?"Confluence score <b>"+x.conf+"/100</b>":S.mkt==="cs"||S.mkt==="sp"||S.mkt==="sx"?"Strength gap <b>"+x.conf+"</b>":"Confidence <b>"+x.conf+"%</b>"}</div><div class="bar"><i data-s="${(x.conf/100).toFixed(3)}"></i></div></div>
+   <div class="mt"><div><div class="lb">${S.mkt==="as"?"Best backtest win <b>"+x.conf+"%</b>":"Confidence <b>"+x.conf+"%</b>"}</div><div class="bar"><i data-s="${(x.conf/100).toFixed(3)}"></i></div></div>
      <div><div class="lb">Win analytics <b>${x.win?pct(x.win):"–"}</b></div><div class="bar w"><i data-s="${x.win?Math.max(0,(x.win-0.4)/0.35).toFixed(3):0}"></i></div></div></div>
    <div class="pp" style="margin-top:3px">${x.win?x.winSrc:"not proven on this pair yet"}</div>
-   <div class="bd">${bars}</div>${fpLine(x)}${st}${S.mkt==="tf"?tfLine(x):S.mkt==="bb"?bbLine(x):S.mkt==="rs"?rsLine(x):S.mkt==="eg"?egLine(x):S.mkt==="cs"?csLine(x):S.mkt==="sp"||S.mkt==="sx"?hmLine(x):S.mkt==="mt"?mtLine(x):S.mkt==="as"?asLine(x):detailsHtml(x)}`;
+   <div class="bd">${bars}</div>${fpLine(x)}${st}${S.mkt==="tf"?tfLine(x):S.mkt==="bb"?bbLine(x):S.mkt==="rs"?rsLine(x):S.mkt==="eg"?egLine(x):S.mkt==="as"?asLine(x):detailsHtml(x)}`;
 }
 const cards={},lastSide={};
 const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -3003,7 +2443,7 @@ function renderPairs(){
     if(Math.abs(dy)>2)el.animate([{transform:`translateY(${dy}px)`},{transform:"none"}],{duration:600,easing:"cubic-bezier(.2,.8,.2,1)"});});
 }
 function reasonsFor(x){const r=[];
-  if(S.mkt==="eg"||S.mkt==="cs"||S.mkt==="sp"||S.mkt==="sx"||S.mkt==="mt"||S.mkt==="as"){x.parts.forEach(q=>{if(q.v*x.dir>0)r.push(q.k+" "+q.note);});return r;}
+  if(S.mkt==="eg"||S.mkt==="as"){x.parts.forEach(q=>{if(q.v*x.dir>0)r.push(q.k+" "+q.note);});return r;}
   if(S.mkt==="tf"||S.mkt==="bb"||S.mkt==="rs"){x.parts.forEach(q=>{if(q.v===x.dir)r.push(q.k+" "+q.note);});return r;}
   x.d.ro.pats.forEach(q=>{if(q[1]===x.dir)r.push(q[0]);});x.d.ro.hp.forEach(q=>{if(q[1]===x.dir)r.push("15m "+q[0]);});
   x.d.ro.items.forEach(q=>{if(q.dir===x.dir)r.push(q.k+" "+q.txt);});return r;}
@@ -3112,334 +2552,12 @@ $("egpanel").onclick=e=>{if(e.target.closest("[data-egbt]"))egRunBacktest();
   if(e.target.closest("[data-egdef]")){S.eg={rsi:14,os:30,ob:70,minConf:70};save();EGS.bt=null;resetAll();renderEG();render();refreshNow();}
   const c=e.target.closest("[data-egcsv]");if(c){if(c.dataset.egcsv==="bt"&&EGS.bt)egCsv(EGS.bt.B.trades,"end_game_backtest.csv");else egCsv(egLiveRows(),"end_game_live.csv");}
   if(e.target.closest("[data-egliveall]")){EGS.showAll=!EGS.showAll;renderEG();}if(e.target.closest("[data-egbtall]")){EGS.btAll=!EGS.btAll;renderEG();}};
-$("cspanel").onchange=e=>{const t=e.target;
-  if(t.dataset.csset){const k=t.dataset.csset,v=Math.round(+t.value),lim=CS_LIM.find(x=>x[0]===k);
-    if(lim&&v>=lim[1]&&v<=lim[2]&&v!==S.cs[k]){S.cs[k]=v;save();CSS.bt=null;resetAll();alog("Orchestrator",`Currency Strength setting changed: ${k} = ${v}`);t.blur();renderCS();render();refreshNow();return;}
-    t.blur();renderCS();}};
-$("cspanel").onclick=e=>{if(e.target.closest("[data-csbt]"))csRunBacktest();
-  if(e.target.closest("[data-csdef]")){S.cs=Object.fromEntries(CS_LIM.map(x=>[x[0],x[3]]));save();CSS.bt=null;resetAll();renderCS();render();refreshNow();}
-  const c=e.target.closest("[data-cscsv]");if(c){if(c.dataset.cscsv==="bt"&&CSS.bt)csCsv(CSS.bt.B.trades,"currency_strength_backtest.csv");else csCsv(csLiveRows(),"currency_strength_live.csv");}
-  if(e.target.closest("[data-csliveall]")){CSS.showAll=!CSS.showAll;renderCS();}if(e.target.closest("[data-csbtall]")){CSS.btAll=!CSS.btAll;renderCS();}};
-/* ---- Heat map strategies 2 and 3: 🧭 Strength Pullback (mode "sp") and 🔄 Strength Exhaustion Reversal (mode "sx").
-   Separate modes sharing this code; Currency Strength Heat (mode "cs") is untouched. Signals only. ---- */
-const HMD={sp:{name:"Strength Pullback",icon:"🧭",build:spBuild,ev:spEval,bt:spBacktest,X:Z=>Z.L,
-    lab:{gap:"1-hour gap",lwin:"trend window (candles)",hold:"held for (candles)",rsi7:"pullback RSI 7 below",cool:"cooldown (min)",sess:"skip session opens"}},
-  sx:{name:"Strength Exhaustion Reversal",icon:"🔄",build:sxBuild,ev:sxEval,bt:sxBacktest,X:Z=>Z.X,
-    lab:{peak:"peak gap",drop:"fade by",win:"window (candles)",rsiHi:"RSI above",rsiLo:"RSI below",cool:"cooldown (min)",sess:"skip session opens"}}};
-const HMS={sp:{bt:null,busy:false,showAll:false,btAll:false},sx:{bt:null,busy:false,showAll:false,btAll:false}},HMLOG={},HMX={};
-for(const m of ["sp","sx"]){try{HMLOG[m]=JSON.parse(localStorage.getItem(m+"_log")||"[]");if(!Array.isArray(HMLOG[m]))HMLOG[m]=[];}catch(e){HMLOG[m]=[];}}
-const hmP=m=>Object.assign({},S[m]);
-function hmTrades(m,day){return AnalystAgent.paper.filter(q=>q.mode===m&&(!day||zzDay(q.closeT)===day));}
-function hmSync(m){   // every live signal is kept in its own list (wins AND losses, never removed automatically)
-  let ch=false;const L=HMLOG[m];for(const q of hmTrades(m)){const id=q.pair+"|"+q.closeT+"|"+q.exp,o=L.find(x=>x.id===id),v={id,pair:q.pair,side:q.side,exp:q.exp,closeT:q.closeT,expiryAt:q.expiryAt,entry:q.entry,entryFinal:!(q.hm&&q.hm.entryNext),exit:q.exit==null?null:q.exit,res:q.res||null,hm:q.hm||null};
-    if(!o){L.push(v);ch=true;}else if(JSON.stringify(o)!==JSON.stringify(v)){Object.assign(o,v);ch=true;}}
-  if(ch){L.sort((a,b)=>a.closeT-b.closeT);HMLOG[m]=L.slice(-5000);try{localStorage.setItem(m+"_log",JSON.stringify(HMLOG[m]));}catch(e){}}}
-function hmLive(m){   // the strategy engine on the newest closed candles of all 10 pairs (rebuilt only when new candles arrive)
-  const tf=CS.tf,k=Math.floor(Date.now()/tf)+"|"+JSON.stringify(hmP(m))+"|"+CS.pairs.map(p=>{const h=hist[p+"|1"];return h&&h.length?h.length+":"+h[0].t+":"+h[h.length-1].t+":"+h[h.length-1].c+":"+h[h.length-2>=0?h.length-2:0].c:0;}).join(",");   // any new or changed candle rebuilds it
-  const c=HMX[m];if(c&&c.k===k)return c.Z;const ser={};for(const p of CS.pairs){const h=hist[p+"|1"];if(h)ser[p]=closedOf(h,tf).slice(-1500);}
-  const Z=HMD[m].build(ser,hmP(m));HMX[m]={k,Z};return Z;}
-function processHM(m,pair,cs,tf,expected,mk){
-  const last=cs[cs.length-1],closeT=last.t+tf,stale=Date.now()-last.t>Math.max(20*60000,4*tf),fresh=last.t>=expected;
-  const scan=ScannerAgent.inspect(pair,cs,tf);AnalystAgent.resolve(pair,cs,tf);hmSync(m);
-  const e=HMD[m].ev(hmLive(m),pair,last.t);let why=e.side?"":e.why;   // closed candles only
-  if(e.side){const prev=hmTrades(m).filter(q=>q.pair===pair&&q.closeT<=closeT);
-    if(prev.some(q=>q.closeT===closeT))why="already signalled on this candle";
-    else if(prev.some(q=>closeT-q.closeT<S[m].cool*tf))why=`cooldown: one signal per pair every ${S[m].cool} minutes`;
-    else if(!fresh)why="the newest candle is missing (data not up to date)";}
-  state[pair]={mk,t:last.t,price:last.c,hm:Object.assign({},e,{why}),scan,stale,fresh,closeT,at:Date.now()};
-  const v=verdict(pair);
-  if(v.kind==="signal"&&!logged[pair+closeT]){
-    logged[pair+closeT]=1;Orchestrator.decisions++;
-    AnalystAgent.open(pair,e.side,closeT,last.c,[{src:HMD[m].name,wr:v.win||0.5,n:0,dir:e.side==="CALL"?1:-1}]);hmSync(m);
-    addLog(pair,e.side,m.toUpperCase(),[HMD[m].name],null,closeT,true,last.c);beep();
-    alog("Orchestrator",`${HMD[m].name.toUpperCase()} SIGNAL ${pair} ${egHL(e.side)} ${expLbl(S.exp)} - ${e.info}`);
-  }
-}
-async function hmRunBacktest(m){
-  const H=HMS[m];if(H.busy)return;H.busy=true;renderHM(m);
-  try{for(const p of CS.pairs){const hk=p+"|1";if(!hist[hk]||hist[hk].length<HIST/2){try{hist[hk]=await fetchSeries(p,HIST);}catch(e){}}}
-    await sleep(20);const ser={};for(const p of CS.pairs){const h=hist[p+"|1"];if(h){const c=closedOf(h,CS.tf);if(c.length>=300)ser[p]=c;}}
-    if(Object.keys(ser).length<CS.minPairs){alog("Analyst",`${HMD[m].name} backtest: only ${Object.keys(ser).length} of ${CS.pairs.length} forex pairs have history`);return;}
-    const B=HMD[m].bt(ser,{payout:S.payout/100,exp:S.exp,P:hmP(m)});
-    H.bt={B,at:Date.now(),payout:S.payout,exp:S.exp,P:hmP(m),pairs:Object.keys(ser),from:Math.min(...Object.values(ser).map(c=>c[0].t)),to:Math.max(...Object.values(ser).map(c=>c[c.length-1].t))};H.btAll=false;
-    alog("Analyst",`${HMD[m].name} backtest: ${B.all.trades} signals (${B.all.calls} HIGHER, ${B.all.puts} LOWER), ${(B.all.winPct*100).toFixed(1)}% wins at ${expLbl(S.exp)}`);}
-  finally{H.busy=false;renderHM(m);render();}
-}
-function hmCsv(m,rows,name){   // every signal, wins and losses
-  const h="asset,direction,strategy,signal_time_utc,expiry_min,entry_reference,exit_price,result,strength_base,strength_quote,gap,rsi,details,open,high,low,close,session";
-  const f=v=>v==null||v===""||(typeof v==="number"&&!Number.isFinite(v))?"":typeof v==="number"&&Math.abs(v)<1000&&!Number.isInteger(v)&&Math.abs(v)>=1?v.toFixed(1):String(v),iso=t=>t?new Date(t).toISOString():"";
-  const lines=rows.map(r=>[r.pair,egHL(r.side),HMD[m].name,iso(r.signalAt),r.exp,f(r.entry),f(r.exit),f(r.res),f(r.sA),f(r.sB),f(r.gap),f(r.rsi),'"'+String(r.info||"").replace(/"/g,"'")+'"',f(r.cO),f(r.cH),f(r.cL),f(r.cC),r.session].join(","));
-  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([h+"\n"+lines.join("\n")+"\n"],{type:"text/csv"}));a.download=name;document.body.appendChild(a);a.click();
-  setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);}
-const hmLiveRows=m=>HMLOG[m].map(q=>{const b=q.hm||{};return {pair:q.pair,side:q.side,exp:q.exp,signalAt:q.closeT,entry:q.entryFinal?q.entry:"",exit:q.exit,res:q.res||"",sA:b.sA,sB:b.sB,gap:b.gap,rsi:b.rsi,info:b.info,
-  cO:b.open,cH:b.high,cL:b.low,cC:b.close,session:bbSession(q.closeT)};});
-function hmHeatHtml(m,Z){   // currencies x the last hour, and the pairs coloured by this strategy's strength gap
-  const X=HMD[m].X(Z),ends=Object.values(X.pairs).map(x=>x.I.t[x.I.n-1]).filter(Number.isFinite);if(!ends.length)return `<small>Downloading the 10 forex pairs...</small>`;
-  const t=Math.max(...ends),N=12,ts=[...Array(N)].map((_,k)=>t-(N-1-k)*5*CS.tf),cols=ts.map(tt=>csStrength(X,tt)),now=cols[N-1];
-  if(now.n<CS.minPairs)return `<small>Only ${now.n} of ${CS.pairs.length} forex pairs have the newest candle: waiting for the rest...</small>`;
-  const thr=m==="sp"?S.sp.gap:S.sx.peak,win=m==="sp"?S.sp.lwin:S.sx.win;
-  const order=CS.ccy.slice().sort((a,b)=>(now.sc[b]==null?-999:now.sc[b])-(now.sc[a]==null?-999:now.sc[a]));
-  const head=`<div></div>${ts.map((tt,k)=>`<div style="font-size:9px;color:#8f9cb1;text-align:center;white-space:nowrap">${k%4===0?uM(tt+CS.tf):""}</div>`).join("")}<div style="font-size:9px;color:#8f9cb1;text-align:right">now</div>`;
-  const rows=order.map(c=>`<div style="font-weight:700;font-size:12px;color:${CS.count[c]<2?"#8f9cb1":"#dfe4ec"}">${c}</div>${cols.map(s=>`<div title="${c} ${hmF(s.sc[c])} at ${uM(s.t+CS.tf)}" style="height:22px;border-radius:3px;background:${csCol(s.sc[c])}"></div>`).join("")}<div style="text-align:right;font-weight:800;font-size:13px;color:${now.sc[c]==null?"#8f9cb1":now.sc[c]>=0?"#8fd6ac":"#e8948e"}">${hmF(now.sc[c])}</div>`).join("");
-  const pg=CS.pairs.map(p=>{const [a,b]=csLegs(p),g=now.sc[a]!=null&&now.sc[b]!=null?now.sc[a]-now.sc[b]:null;return {p,g,trade:CS.trade.includes(p)};}).sort((x,y)=>(y.trade-x.trade)||Math.abs(y.g||0)-Math.abs(x.g||0));
-  const pcell=x=>{const st=state[x.p]&&state[x.p].hm,sig=!!(st&&st.side&&!st.why&&S.pairs.includes(x.p)&&st.t===now.t),big=x.g!=null&&Math.abs(x.g)>=thr,[a,b]=csLegs(x.p);
-    const tip=!x.trade?"shown only (CAD / NZD on one pair)":!big?(m==="sp"?"gap under "+thr:"not stretched (under "+thr+")"):m==="sp"?(x.g>0?a+" strong vs "+b+": watch for a dip, then HIGHER":a+" weak vs "+b+": watch for a bounce, then LOWER"):(x.g>0?a+" stretched up: watch for a LOWER reversal":a+" stretched down: watch for a HIGHER reversal");
-    return `<div style="padding:8px;border-radius:9px;background:${x.trade?csCol(x.g==null?null:Math.max(-100,Math.min(100,x.g/thr*70))):"#18243a"};border:1px solid ${sig?"#c9a24e":big?"#3a5a48":"#24354f"};${x.trade?"":"opacity:.65"}">
-      <div style="display:flex;justify-content:space-between;gap:4px"><b style="font-size:13px">${x.p}</b><b style="font-size:13px">${x.g==null?"-":(x.g>0?"▲ ":"▼ ")+hmF(x.g)}</b></div>
-      <div style="font-size:10px;color:#c3ccd9">${tip}${x.trade&&!S.pairs.includes(x.p)?" · not selected":""}${sig?` · <b style="color:#e3c57a">${st.side==="CALL"?"HIGHER":"LOWER"} SIGNAL</b>`:""}</div></div>`;};
-  return `<div style="font-size:12px;margin-top:6px"><b>Currency heat map</b> · ${win}-candle strength · candle ${uM(t)}–${uM(t+CS.tf)} UAE · ${now.n}/${CS.pairs.length} pairs</div>
-    <div style="display:grid;grid-template-columns:34px repeat(${N},minmax(0,1fr)) 36px;gap:2px;align-items:center;margin-top:4px">${head}${rows}</div>
-    <div style="font-size:10px;color:#8f9cb1;margin-top:3px">Green = strong, red = weak, brighter = stronger. Each column = 5 minutes, last hour. Number = strength now (−100 … +100) over the last ${win} candles.</div>
-    <div style="font-size:12px;margin-top:10px"><b>Pair heat map</b> · strength gap (base − quote), ${m==="sp"?"trend needs ±"+thr:"stretched at ±"+thr}</div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:4px">${pg.map(pcell).join("")}</div>`;}
-function hmRules(m){const P=S[m];
-  return m==="sp"?`<small><b>Idea</b>: the strength meter only picks the pair (strong currency against weak one); price action times the entry on a pullback, so you don't buy after the move.
-    <b style="color:#7fd0a2">HIGHER ▲</b> on A/B: 1-hour (${P.lwin}-candle) strength gap A − B ≥ ${P.gap} and it has stayed ≥ ${P.gap} for the last ${P.hold} candles; the pair closes above its EMA 200; at least 2 of the 4 candles before were red and RSI 7 dipped below ${P.rsi7} (the pullback); the closed candle is green and closes above the previous candle's high (the resume); the 15-candle gap is not against the trend; normal market.
-    <b style="color:#e07a72">LOWER ▼</b>: the mirror image (B stronger, price below EMA 200, green pullback with RSI 7 above ${100-P.rsi7}, red resume candle below the previous low).</small>`
-  :`<small><b>Idea</b>: when one currency gets far too strong too fast, the move often snaps back over the next minutes. This strategy fades it, but only after it starts to turn.
-    <b style="color:#e07a72">LOWER ▼</b> on A/B: within the last 5 candles the ${P.win}-candle strength gap A − B reached ≥ ${P.peak} with RSI 14 above ${P.rsiHi} on that candle; the gap is now at least ${P.drop} points back from that peak; the closed candle is a bearish reversal candle (bearish engulfing, shooting star or strong rejection); normal market.
-    <b style="color:#7fd0a2">HIGHER ▲</b>: the mirror image (A far too weak: gap ≤ −${P.peak}, RSI below ${P.rsiLo}, bullish reversal candle).</small>`;}
-function renderHM(m){
-  const el=$(m+"panel");if(!el||IS_WATCHER)return;if(S.mkt!==m){el.innerHTML="";return;}
-  if(el.contains(document.activeElement)&&document.activeElement.tagName==="INPUT"&&document.activeElement.type!=="checkbox")return;
-  hmSync(m);const D=HMD[m],H=HMS[m],LOGm=HMLOG[m],T=hmTrades(m,zzToday()),W=T.filter(q=>q.res==="W").length,L=T.filter(q=>q.res==="L").length,Dr=T.filter(q=>q.res==="D").length,Pn=T.filter(q=>!q.res).length,n=W+L;
-  const now=Date.now(),po=S.payout/100;
-  const hdr=`<tr><th></th><th>Total</th><th>HIGHER</th><th>LOWER</th><th>Win</th><th>Loss</th><th>Win %</th><th>Net / signal</th></tr>`;
-  const row=(k,x,be)=>`<tr><td>${esc(k)}</td><td>${x.trades}</td><td>${x.calls}</td><td>${x.puts}</td><td>${x.wins}</td><td>${x.losses}</td><td class="${x.wins+x.losses&&x.winPct>be?"g":""}">${x.wins+x.losses?(x.winPct*100).toFixed(1)+"%":"-"}</td><td>${x.trades?(x.expectancy>=0?"+":"")+x.expectancy.toFixed(3):"-"}</td></tr>`;
-  const tbl=(title,o,be)=>`<small style="margin-top:8px"><b>${title}</b></small><table class="bt" style="font-size:11px">${hdr}${Object.entries(o).map(([k,v])=>row(k,v,be)).join("")||"<tr><td>none</td></tr>"}</table>`;
-  const lstats=a=>{let w=0,l=0,d=0,run=0,mx=0;for(const q of a.slice().sort((x,y)=>x.closeT-y.closeT)){if(q.res==="W"){w++;run=0;}else if(q.res==="L"){l++;run++;if(run>mx)mx=run;}else if(q.res==="D")d++;}
-    const g=w+l+d;return {trades:a.length,calls:a.filter(q=>q.side==="CALL").length,puts:a.filter(q=>q.side==="PUT").length,wins:w,losses:l,winPct:w+l?w/(w+l):0,maxLossStreak:mx,expectancy:g?(w*po-l)/g:0};};
-  const grpL=f=>{const g={};for(const q of LOGm)(g[f(q)]=g[f(q)]||[]).push(q);return Object.fromEntries(Object.entries(g).sort().map(([k,v])=>[k,lstats(v)]));};
-  const be=1/(1+po),LA=lstats(LOGm),wp=s=>s.wins+s.losses?(s.winPct*100).toFixed(1)+"%":"-";
-  const sigRow=q=>{const b=q.hm||{},s=bbStatus(q,now),up=q.side==="CALL";return `<div class="bg"><span class="r" style="color:${s.col}">${s.until?`VALID · <span data-until="${s.until}">${mmss(Math.max(0,Math.ceil((s.until-now)/1000)))}</span> to expiry`:s.txt}</span>
-    <b style="color:${up?"#4caf7a":"#d4625c"}">${up?"▲ HIGHER":"▼ LOWER"}</b> <b>${esc(q.pair)}</b> · ${esc(D.name)} · signal ${uS(q.closeT)} UAE · expiry ${expLbl(q.exp)} (${uM(q.expiryAt)})
-    <br><small>Entry reference ${q.entryFinal?fpx(q.pair,q.entry)+" (open of the next candle)":"= open of the next candle (≈ "+fpx(q.pair,q.entry)+")"}${q.exit!=null?" → expiry close "+fpx(q.pair,q.exit):""}${b.info?"<br>"+esc(b.info):""}</small></div>`;};
-  const liveAll=LOGm.slice().reverse(),liveShown=H.showAll?liveAll:liveAll.slice(0,10);
-  let bt="";const Bx=H.bt;
-  if(Bx){const mm=Bx.B;const tr=mm.trades.slice().reverse(),shown=H.btAll?tr:tr.slice(0,30);
-    bt=PMIN[m+"bt"]?`<div class="card">${panelHead(m+"bt",D.name+" backtest")}</div>`:`<div class="card">${panelHead(m+"bt",`${D.name} backtest · ${expLbl(Bx.exp)} expiry · payout ${Bx.payout}%`)}
-      <small>${Bx.pairs.length} forex pairs, closed 1-minute IQ Option candles from ${uM(Bx.from)} (${zzDay(Bx.from)}) to ${uM(Bx.to)} (${zzDay(Bx.to)}) UAE, ${mm.days.toFixed(1)} days. Same rules and settings as live (${Object.entries(Bx.P).map(([k,v])=>esc(D.lab[k]||k)+" "+v).join(", ")}). Entry = open of the candle after the signal candle; result = close ${expLbl(Bx.exp)} later. Each signal uses only candles that had closed before it (no look-ahead).${mm.gapSkip?` ${mm.gapSkip} signal(s) not graded (missing candles).`:""} Break-even at ${Bx.payout}%: ${(mm.be*100).toFixed(1)}%.</small>
-      <table class="bt" style="font-size:11px">${hdr}${row("All",mm.all,mm.be)}${row("HIGHER",mm.bySide.HIGHER,mm.be)}${row("LOWER",mm.bySide.LOWER,mm.be)}${row("Older 70%",mm.is,mm.be)}${row("Newest 30% (unseen check)",mm.oos,mm.be)}</table>
-      <small>${mm.all.draws?`${mm.all.draws} draw(s), not counted in win % · `:""}longest losing run ${mm.all.maxLossStreak} · net ${mm.all.expectancy>=0?"+":""}${mm.all.expectancy.toFixed(3)} units per signal · P/L ${mm.all.pl>=0?"+":""}${mm.all.pl.toFixed(1)} units (1 unit per signal) · ${mm.cooled} signal(s) skipped by the cooldown</small>
-      <div style="margin:6px 0;padding:8px;border-radius:9px;background:${mm.proven?"#1d3a2c":"#2e2818"};color:${mm.proven?"#8fd6ac":"#e0b45c"}"><b>${mm.proven?"Newest 30%: above break-even even in the worst case":"NOT shown to beat break-even on the newest 30%"}</b>. A win rate is only what this history shows, not a promise.</div>
-      ${tbl("By expiry (same signals)",mm.byExp,mm.be)}${tbl("By strength gap",mm.byGap,mm.be)}${tbl("By asset",mm.byPair,mm.be)}${tbl("By trading session (signal time)",mm.bySession,mm.be)}
-      <small style="margin-top:6px"><b>Why setups were rejected</b>: ${Object.entries(mm.rejected).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`${esc(k.replace(/#/g,"n"))} (${v})`).join(" · ")||"none"}</small>
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px"><small><b>Every signal</b> (newest first, losses included): ${mm.trades.length}</small><button class="mini" data-hmcsv="bt" style="margin:0;background:#1d2d47;color:#d6b363">Download CSV</button></div>
-      <div style="max-height:320px;overflow:auto"><table class="bt" style="font-size:11px"><tr><th>Time UAE</th><th>Asset</th><th>Dir</th><th>Gap</th><th>Entry</th><th>Exit</th><th>Result</th></tr>
-      ${shown.map(x=>`<tr><td>${zzDay(x.signalAt).slice(5)} ${uM(x.signalAt)}</td><td>${esc(x.pair)}</td><td style="color:${x.side==="CALL"?"#4caf7a":"#d4625c"}">${egHL(x.side)}</td><td>${hmF(x.gap)}</td><td>${fpx(x.pair,x.entry)}</td><td>${fpx(x.pair,x.exit)}</td><td style="color:${x.res==="W"?"#7fd0a2":x.res==="L"?"#e07a72":"#9aa5b5"}">${x.res==="W"?"WIN":x.res==="L"?"LOSS":"DRAW"}</td></tr>`).join("")}</table></div>
-      ${tr.length>30?`<button class="mini" data-hmbtall="1" style="background:#1d2d47;color:#d6b363">${H.btAll?"Show the newest 30":"Show all "+tr.length}</button>`:""}</div>`;}
-  const inp=([k,lo,hi])=>k==="sess"?`<label style="white-space:nowrap"><input type="checkbox" data-hmset="sess" ${S[m].sess?"checked":""} style="width:auto;margin:0 4px 0 0">${D.lab.sess}</label>`
-    :`<span style="white-space:nowrap">${esc(D.lab[k])} <input type="number" data-hmset="${k}" value="${S[m][k]}" min="${lo}" max="${hi}" step="1" style="width:62px;padding:7px"></span>`;
-  const heat=marketClosed()?`<div style="margin-top:8px;padding:10px;border-radius:10px;background:#2e2818;color:#e0b45c"><b>Forex market is closed (weekend).</b> The heat map and signals return when forex opens (Sunday 22:00 UTC). This mode does not use OTC.</div>`:hmHeatHtml(m,hmLive(m));
-  el.innerHTML=`<div class="card"><b>${D.icon} ${esc(D.name)} · ${expLbl(S.exp)} expiry</b>
-    ${heat}
-    <details class="rules"><summary class="sm">📖 Rules (tap to read)</summary>${hmRules(m)}
-    <small>At least ${CS.minPairs} of the 10 pairs must have the candle; USD/CAD and NZD/USD are shown but never traded (CAD / NZD are on one pair each). ${S[m].sess?"No signal in the first 15 minutes after the London (08:00 London) and New York (08:00 New York) opens, when strength often flips. ":""}One signal per pair every ${S[m].cool} minutes. Entry = start of the next 1-minute candle. Forex only, weekdays.</small>
-    <small style="color:#8f9cb1">Built from trader research (strength as a filter, pullback entries, fading stretched moves). Not proven yet: run the backtest and watch the live record before trusting it. Signals only: nothing is traded for you, no martingale.</small></details>
-    <div style="margin-top:6px;font-size:13px;line-height:2.3;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center">${HM_LIM[m].map(inp).join("")} <button class="mini" data-hmdef="1" style="margin:0;background:#1d2d47;color:#d6b363">Defaults</button></div>
-    <span style="color:#8f9cb1;font-size:12px">Timeframe: 1-minute candles · expiry: the buttons above (1, 2, 3 or 5 min; default ${MKTS[m].defExp} min)</span>
-    ${HEART&&HEART.mkt===m?`<small class="ok">Background watcher: last check ${uS(HEART.last||HEART.at)} · today ${HEART.today} notification signal(s)</small>`:""}
-    <button data-hmbt="1" ${H.busy?"disabled":""}>${H.busy?"Backtesting...":"Backtest this strategy on history (report)"}</button>
-    <small><b>Today (UAE)</b>: ${T.length} signal(s) · ${W} win · ${L} loss${Dr?` · ${Dr} draw`:""}${Pn?` · ${Pn} active`:""} · win rate ${n?(W/n*100).toFixed(1)+"%":"-"}</small>
-    ${LOGm.length?`<small style="margin-top:6px"><b>Live record, all ${LOGm.length} signal(s) on this phone</b>: win rate ${wp(LA)} · HIGHER ${wp(lstats(LOGm.filter(q=>q.side==="CALL")))} · LOWER ${wp(lstats(LOGm.filter(q=>q.side==="PUT")))} · longest losing run ${LA.maxLossStreak} · net ${LA.expectancy>=0?"+":""}${LA.expectancy.toFixed(3)} units per graded signal at ${S.payout}% payout</small>
-      ${tbl("Live record by expiry",grpL(q=>expLbl(q.exp)),be)}${tbl("Live record by asset",grpL(q=>q.pair),be)}${tbl("Live record by trading session",grpL(q=>bbSession(q.closeT)),be)}
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px"><small><b>Signal history</b> (newest first, losses included)</small><button class="mini" data-hmcsv="live" style="margin:0;background:#1d2d47;color:#d6b363">Download CSV</button></div>
-      ${liveShown.map(sigRow).join("")}${liveAll.length>10?`<button class="mini" data-hmliveall="1" style="background:#1d2d47;color:#d6b363">${H.showAll?"Show the newest 10":"Show all "+liveAll.length}</button>`:""}`:`<small>No live signal yet.</small>`}</div>${bt}`;
-}
-function hmLine(x){const z=x.hmv;if(!z)return "";const up=z.side==="CALL",nm=HMD[S.mkt].name;
-  const txt=!z.ok?"NO TRADE · "+esc(z.why):z.side&&!z.why?`<b style="color:${up?"#4caf7a":"#d4625c"}">${up?"▲ HIGHER":"▼ LOWER"}</b> · ${esc(z.info)} · enter at the start of the next candle`
-    :z.side?`NO TRADE · ${egHL(z.side)} conditions met but ${esc(z.why)}`:`${z.status} · ${esc(z.why)}`;
-  return `<div class="st" style="margin-top:8px">${esc(nm)}: <b>${txt}</b> · candle ${uM(x.s.t)} UAE · RSI ${egF(z.rsi)} · expiry ${expLbl(S.exp)}</div>`;}
-for(const m of ["sp","sx"]){
-  $(m+"panel").onchange=e=>{const t=e.target;if(!t.dataset.hmset)return;const k=t.dataset.hmset,v=t.type==="checkbox"?(t.checked?1:0):Math.round(+t.value),lim=HM_LIM[m].find(x=>x[0]===k);
-    if(lim&&v>=lim[1]&&v<=lim[2]&&v!==S[m][k]){S[m][k]=v;save();HMS[m].bt=null;resetAll();alog("Orchestrator",`${HMD[m].name} setting changed: ${HMD[m].lab[k]||k} = ${v}`);t.blur();renderHM(m);render();refreshNow();return;}
-    t.blur();renderHM(m);};
-  $(m+"panel").onclick=e=>{if(e.target.closest("[data-hmbt]"))hmRunBacktest(m);
-    if(e.target.closest("[data-hmdef]")){S[m]=Object.fromEntries(HM_LIM[m].map(x=>[x[0],x[3]]));save();HMS[m].bt=null;resetAll();renderHM(m);render();refreshNow();}
-    const c=e.target.closest("[data-hmcsv]");if(c){const fn=HMD[m].name.toLowerCase().replace(/ /g,"_");if(c.dataset.hmcsv==="bt"&&HMS[m].bt)hmCsv(m,HMS[m].bt.B.trades,fn+"_backtest.csv");else hmCsv(m,hmLiveRows(m),fn+"_live.csv");}
-    if(e.target.closest("[data-hmliveall]")){HMS[m].showAll=!HMS[m].showAll;renderHM(m);}if(e.target.closest("[data-hmbtall]")){HMS[m].btAll=!HMS[m].btAll;renderHM(m);}};}
-/* ---- 📊 MTF Trend-Pullback Heat Map (mode "mt"). Its own module: other strategies are untouched. Signals only:
-   nothing is ever traded, no order request is sent, no martingale. The IQ Option connection is used for candle data only. ---- */
-const MTS={bt:null,busy:false,showAll:false,btAll:false,fexp:0,view:""},MTX={};let MTLOG=[];
-try{MTLOG=JSON.parse(localStorage.getItem("mt_log")||"[]");if(!Array.isArray(MTLOG))MTLOG=[];}catch(e){MTLOG=[];}
-const mtP=()=>({minScore:S.mt.minScore,adx:S.mt.adx,dev:S.mt.dev});
-const mtMkt=p=>/-OTC$/.test(p)?"OTC":"Regular";
-const mtAvail=e=>!!S.mt["av"+e];
-function mtTrades(day){return AnalystAgent.paper.filter(q=>q.mode==="mt"&&(!day||zzDay(q.closeT)===day));}
-function mtSync(){   // every live signal is kept in its own list (wins AND losses, never removed automatically)
-  let ch=false;for(const q of mtTrades()){const id=q.pair+"|"+q.closeT+"|"+q.exp,o=MTLOG.find(x=>x.id===id),
-    v={id,pair:q.pair,side:q.side,exp:q.exp,closeT:q.closeT,expiryAt:q.expiryAt,entry:q.entry,entryFinal:!(q.mt&&q.mt.entryNext),exit:q.exit==null?null:q.exit,res:q.res||null,mt:q.mt||null};
-    if(!o){MTLOG.push(v);ch=true;}else if(JSON.stringify(o)!==JSON.stringify(v)){Object.assign(o,v);ch=true;}}
-  if(ch){MTLOG.sort((a,b)=>a.closeT-b.closeT);MTLOG=MTLOG.slice(-5000);try{localStorage.setItem("mt_log",JSON.stringify(MTLOG));}catch(e){}}}
-function mtLive(pair){   // all timeframes from the newest closed 1-minute candles (rebuilt only when a candle arrives or changes)
-  const h=hist[pair+"|1"];if(!h||!h.length)return null;const c=closedOf(h,60000).slice(-12000);if(!c.length)return null;
-  const k=c.length+":"+c[0].t+":"+c[c.length-1].t+":"+c[c.length-1].c,o=MTX[pair];if(o&&o.k===k)return o.B;
-  const B=mtBuild(c);MTX[pair]={k,B};return B;}
-async function mtQuote(pair){   // live quote = the newest (still forming) 5-second candle; its start time proves it is fresh
-  const u=`api/candles?symbol=${encodeURIComponent(pair.replace("/",""))}&interval=5sec&outputsize=3`;
-  const r=await fetch(u,{cache:"no-store"}),j=await r.json();if(!j||!Array.isArray(j.values)||!j.values.length)throw new Error(j&&j.message||"no quote");
-  const v=j.values[0],t=Date.parse(String(v.datetime).replace(" ","T")+"Z"),px=+v.close;if(!Number.isFinite(t)||!(px>0))throw new Error("bad quote");return {t,px};}
-async function processMT(pair,cs,tf,expected,mk){
-  const last=cs[cs.length-1],closeT=last.t+tf,stale=Date.now()-last.t>Math.max(20*60000,4*tf),fresh=last.t>=expected;
-  const scan=ScannerAgent.inspect(pair,cs,tf);AnalystAgent.resolve(pair,cs,tf);mtSync();
-  const B=mtLive(pair),ef=MT.map[S.exp][0],eT=Math.floor(closeT/(ef*60000))*ef*60000;   // close time of the newest complete entry candle
-  const e=B?mtEval(B,S.exp,eT,mtP()):{status:"NO TRADE",ok:false,why:"no candle data",rows:{},parts:[],checks:[]};
-  const now=Date.now();let why=e.side?"":e.why,quote=null;
-  e.market=mtMkt(pair);e.issued=now;e.validUntil=eT+S.mt.valid*1000;
-  if(e.ok&&eT!==closeT){e.side=null;e.status="WAIT";why=e.why=`the ${S.exp}-min expiry uses ${ef}-minute entry candles: the next one closes at ${uM(eT+ef*60000)} UAE`;}
-  if(e.side){const id=`MT-${pair.replace(/[\/-]/g,"")}-${S.exp}-${Math.round(eT/60000)}-${e.side}`,prev=mtTrades().filter(q=>q.pair===pair&&q.closeT<=eT);e.id=id;
-    if(!mtAvail(S.exp))why=`the ${S.exp}-min expiry is not ticked as available on your IQ Option (settings below)`;
-    else if(prev.some(q=>q.closeT===eT&&q.exp===S.exp))why="already signalled (same asset, expiry, candle and direction)";
-    else if(prev.some(q=>eT-q.closeT<S.mt.cool*60000))why=`cooldown: one signal per asset every ${S.mt.cool} minutes`;
-    else if(!fresh||stale)why="the newest candle is missing (data not up to date)";
-    else if(now>e.validUntil)why=`the ${S.mt.valid}-second validity window has passed`;
-    else{try{quote=await mtQuote(pair);}catch(err){why="no live quote from IQ Option ("+String(err.message||err).slice(0,40)+")";}
-      if(quote){const age=Date.now()-quote.t,dv=Math.abs(quote.px-e.close)/e.atr;e.quote=quote.px;e.quoteAt=quote.t;e.devAtr=dv;
-        if(quote.t<eT||age>15000)why="the live quote is not fresh or not synchronized with the candle";
-        else if(dv>S.mt.dev/100)why=`price moved ${dv.toFixed(2)} ATR from the reference (max ${(S.mt.dev/100).toFixed(2)})`;}}}
-  e.validation=e.side?(why?"REJECTED · "+why:"VALID until "+uS(e.validUntil)+" UAE"):e.status==="NO TRADE"?"NO TRADE · "+(e.why||""):"WAIT";
-  state[pair]={mk,t:last.t,price:last.c,mt:Object.assign({},e,{why}),scan,stale,fresh,closeT:eT,at:Date.now()};
-  const v=verdict(pair);
-  if(v.kind==="signal"&&!logged[pair+eT]){
-    logged[pair+eT]=1;Orchestrator.decisions++;
-    AnalystAgent.open(pair,e.side,eT,e.close,[{src:"MTF Trend-Pullback",wr:v.win||0.5,n:0,dir:e.side==="CALL"?1:-1}]);mtSync();
-    addLog(pair,e.side,"MT",["MTF Trend-Pullback"],null,eT,true,e.close);beep();
-    alog("Orchestrator",`MTF TREND-PULLBACK SIGNAL ${e.id} ${pair} ${e.side} ${expLbl(S.exp)} · score ${e.score}/100 · ${e.info}`);
-  }
-}
-async function mtRunBacktest(){
-  if(MTS.busy)return;MTS.busy=true;renderMT();
-  try{const ser={};for(const p of S.pairs){const hk=p+"|1";if(!hist[hk]||hist[hk].length<HIST/2){try{hist[hk]=await fetchSeries(p,HIST);}catch(e){}}
-      const h=hist[hk];if(h){const c=closedOf(h,60000);if(c.length>=600)ser[p]=c;}await sleep(0);}
-    if(!Object.keys(ser).length){alog("Analyst","MTF Trend-Pullback backtest: no pair has enough 1-minute history");return;}
-    const B=mtBacktest(ser,{payout:S.payout/100,P:mtP()});
-    MTS.bt={B,at:Date.now(),payout:S.payout,P:mtP(),pairs:Object.keys(ser),from:Math.min(...Object.values(ser).map(c=>c[0].t)),to:Math.max(...Object.values(ser).map(c=>c[c.length-1].t))};MTS.btAll=false;
-    alog("Analyst",`MTF Trend-Pullback backtest: ${B.trades.length} graded results on ${Object.keys(ser).length} asset(s) · `+MT.exps.map(x=>`${x} min ${B.byExp[x].all.wins+B.byExp[x].all.losses?(B.byExp[x].all.winPct*100).toFixed(1)+"%":"-"} (${B.byExp[x].status})`).join(" · "));}
-  finally{MTS.busy=false;renderMT();render();}
-}
-function mtCsv(rows,name){
-  const h="signal_id,asset,market,direction,expiry_min,signal_time_utc,expiry_time_utc,entry_reference,entry,exit_price,result,score,rsi,adx,main_trend,confirmation_trend,session";
-  const f=v=>v==null||v===""||(typeof v==="number"&&!Number.isFinite(v))?"":typeof v==="number"&&!Number.isInteger(v)&&Math.abs(v)>=1&&Math.abs(v)<1000?v.toFixed(2):String(v),iso=t=>t?new Date(t).toISOString():"";
-  const lines=rows.map(r=>[r.id||"",r.pair,mtMkt(r.pair),r.side,r.exp,iso(r.signalAt),iso(r.signalAt+r.exp*60000),f(r.ref),f(r.entry),f(r.exit),r.res||"",f(r.score),f(r.rsi),f(r.adx),r.main||"",r.conf||"",bbSession(r.signalAt)].join(","));
-  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([h+"\n"+lines.join("\n")+"\n"],{type:"text/csv"}));a.download=name;document.body.appendChild(a);a.click();
-  setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);}
-const mtLiveRows=()=>MTLOG.filter(q=>!MTS.fexp||q.exp===MTS.fexp).map(q=>{const b=q.mt||{};return {id:b.id,pair:q.pair,side:q.side,exp:q.exp,signalAt:q.closeT,ref:b.close,entry:q.entryFinal?q.entry:"",exit:q.exit,res:q.res||"",score:b.score,rsi:b.rsi,adx:b.adx,main:b.mainTrend,conf:b.confTrend};});
-const MTC={g:"#1f5a3a",r:"#6a2a2a",y:"#5c4a1a",n:"#26354d"};
-function mtCell(c,txt,tip){return `<div title="${esc(tip||txt)}" style="padding:5px 1px;border-radius:5px;background:${MTC[c]};text-align:center;font-size:11px;font-weight:700;color:#e8ecf2;white-space:nowrap;overflow:hidden">${txt}</div>`;}
-function mtHeat(z,small){   // rows 1m / 5m / 15m / 30m × trend, EMA, RSI, ADX, DI, ATR
-  const [ef,mf,cf]=MT.map[S.exp],role={[ef]:"entry",[mf]:"main",[cf]:"confirm"},f1=v=>Number.isFinite(v)?v.toFixed(small?0:1):"-";
-  const head=(small?["","Trd","EMA","RSI","ADX","DI","ATR"]:["","Trend","EMA 20/50","RSI 14","ADX 14","DI","ATR"]).map(h=>`<div style="font-size:${small?9:10}px;color:#8f9cb1;text-align:center;overflow:hidden">${h}</div>`).join("");
-  const rows=MT.tfs.map(tf=>{const r=z.rows&&z.rows[tf];
-    const lab=`<div style="font-size:11px;font-weight:700;color:${role[tf]?"#e3c57a":"#8f9cb1"}">${tf}m${role[tf]&&!small?`<br><span style="font-size:9px;font-weight:400">${role[tf]}</span>`:""}</div>`;
-    if(!r||!Number.isFinite(r.rsi))return lab+[...Array(6)].map(()=>mtCell("n","-","not enough data")).join("");
-    const rsiC=r.rsi>=70||r.rsi<=30?"y":r.rsiMom>0?"g":r.rsiMom<0?"r":"n";
-    return lab+mtCell(r.trend==="bull"?"g":r.trend==="bear"?"r":"n",small?(r.trend==="bull"?"▲":r.trend==="bear"?"▼":"–"):r.trend==="bull"?"▲ Bull":r.trend==="bear"?"▼ Bear":"Neutral",r.trend)
-      +mtCell(r.ema>0?"g":r.ema<0?"r":"n",small?(r.ema>0?"▲":r.ema<0?"▼":"="):r.ema>0?"20>50":r.ema<0?"20<50":"=",r.ema>0?"EMA 20 above EMA 50":r.ema<0?"EMA 20 below EMA 50":"equal")
-      +mtCell(rsiC,f1(r.rsi)+(small?"":r.rsiMom>0?"↑":r.rsiMom<0?"↓":""),r.rsi>=70?"overbought (warning)":r.rsi<=30?"oversold (warning)":"RSI momentum")
-      +mtCell(!r.adxOk?"y":r.di>0?"g":r.di<0?"r":"n",f1(r.adx),r.adxOk?"trend strength OK":"weak trend (ADX below "+S.mt.adx+")")
-      +mtCell(r.di>0?"g":r.di<0?"r":"n",small?(r.di>0?"+":r.di<0?"−":"="):r.di>0?"+DI":r.di<0?"-DI":"=",`+DI ${f1(r.pdi)} / -DI ${f1(r.mdi)}`)
-      +mtCell(!Number.isFinite(r.apct)?"n":r.volOk?"n":"y",Number.isFinite(r.apct)?(small?"":"P")+Math.round(r.apct):"-",r.volOk?"normal volatility (percentile 20-90)":"volatility outside 20-90 (warning)");}).join("");
-  return `<div style="display:grid;grid-template-columns:${small?"30px":"44px"} repeat(6,minmax(0,1fr));gap:2px;align-items:center;margin-top:4px">${head}${rows}</div>`;}
-function mtScores(z){const bar=(v,c,l)=>`<div style="flex:1"><div style="display:flex;justify-content:space-between;font-size:12px"><b style="color:${c}">${l}</b><b>${v}/100</b></div>
-  <div style="height:8px;border-radius:4px;background:#18243a;overflow:hidden"><div style="height:100%;width:${v}%;background:${c}"></div></div></div>`;
-  return `<div style="display:flex;gap:12px;margin-top:6px">${bar(z.bull||0,"#4caf7a","Bull score")}${bar(z.bear||0,"#d4625c","Bear score")}</div><div style="font-size:10px;color:#8f9cb1">Confluence checklist (signal needs ≥ ${S.mt.minScore} and every mandatory rule). Not a win probability.</div>`;}
-function mtSignalBox(pair,z){
-  if(!z)return "";const f=v=>Number.isFinite(v)?v.toFixed(1):"-",up=z.side==="CALL",now=Date.now(),act=z.side&&!z.why&&now<=z.validUntil;
-  const st=act?`<b style="color:#8fd6ac">VALID</b> · <span data-until="${z.validUntil}">${mmss(Math.max(0,Math.ceil((z.validUntil-now)/1000)))}</span> left`:z.side&&!z.why?`<b style="color:#9aa5b5">EXPIRED</b> (validity window passed)`:z.side?`<b style="color:#e0b45c">REJECTED</b> · ${esc(z.why)}`:z.status==="NO TRADE"?`<b style="color:#e0b45c">NO TRADE</b> · ${esc(z.why)}`:`<b>WAIT</b> · ${esc(z.why||"no setup")}`;
-  const head=z.side?`<b style="font-size:18px;color:${up?"#4caf7a":"#d4625c"}">${up?"▲ CALL":"▼ PUT"}</b>`:`<b style="font-size:18px;color:#c3ccd9">${z.status==="NO TRADE"?"NO TRADE":"WAIT"}</b>`;
-  return `<div style="margin-top:8px;padding:10px;border-radius:10px;background:${act?(up?"#163325":"#3a1c1c"):"#18243a"};border:1px solid ${act?"#c9a24e":"#24354f"}">
-    <div style="display:flex;justify-content:space-between;align-items:center">${head}<span style="font-size:12px">${esc(pair)} · ${z.market||mtMkt(pair)} · ${expLbl(S.exp)}</span></div>
-    <div style="font-size:12px;margin-top:4px">${st}</div>
-    ${z.ok?`<div style="font-size:12px;line-height:1.6;margin-top:4px;color:#c3ccd9">entry candle ${z.ef}m closed ${uM(z.T)} UAE${z.side?` · ID <b>${esc(z.id||"-")}</b> · issued ${uS(z.issued)} · valid until ${uS(z.validUntil)}<br>
-      Entry reference ${fpx(pair,z.close)}${Number.isFinite(z.quote)?` · live quote ${fpx(pair,z.quote)} (${f(z.devAtr)} ATR away, max ${(S.mt.dev/100).toFixed(2)})`:""} · expiry at ${uM(z.T+S.exp*60000)} UAE (${new Date(z.T+S.exp*60000).toISOString().slice(11,19)} UTC)`:` · close ${fpx(pair,z.close)}`}<br>
-      Score <b>${z.score}</b>/100 · main ${z.mf}m <b>${z.mainTrend}</b> · confirmation ${z.cf}m <b>${z.confTrend}</b> · RSI ${f(z.rsiPrev)} → ${f(z.rsi)} · ADX ${f(z.adx)} · +DI ${f(z.pdi)} / -DI ${f(z.mdi)} · ATR ${fpx(pair,z.atr)} (percentile ${Number.isFinite(z.apct)?Math.round(z.apct):"-"})</div>
-      <div style="font-size:11px;margin-top:6px;color:#8f9cb1">${z.side?"Checklist":"Checklist for the nearer side ("+(z.dir>0?"CALL":"PUT")+")"}</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:2px 8px;font-size:11px;margin-top:2px">${z.checks.map(([k,ok])=>`<span style="color:${ok?"#8fd6ac":"#e08a84"}">${ok?"✓":"✗"} ${esc(k)}</span>`).join("")}</div>`:""}</div>`;}
-function mtRules(){return `<small><b>Idea</b>: trade only with the higher-timeframe trend, and enter after a pullback to EMA 20 once price turns back in the trend direction.
-  Timeframes (entry / main trend / confirmation): 2, 3 and 5 min expiry = 1m / 5m / 15m; 10 min expiry = 5m / 15m / 30m (the 5, 15 and 30-minute candles are built from complete 1-minute candles only).
-  Trend: bullish = EMA 20 above EMA 50, EMA 20 higher than 3 candles ago and close above EMA 20; bearish = the mirror; else neutral.
-  <b style="color:#7fd0a2">CALL ▲</b>: main trend bullish; confirmation not bearish; entry RSI 14 between 52 and 68 and rising; main ADX 14 ≥ ${S.mt.adx} with +DI above -DI; entry candle low within 0.15 ATR of EMA 20 (pullback); close above EMA 20 and above the previous candle's high; bullish candle with a body ≥ 45% of its range; ATR 14 percentile 20-90 against the previous 200 candles; the nearest confirmed swing resistance ≥ 0.6 ATR above.
-  <b style="color:#e07a72">PUT ▼</b>: the exact inverse (RSI 32-48 and falling, -DI above +DI, support ≥ 0.6 ATR below).
-  Score: main trend 20, broader trend 10, entry pullback and confirmation 25, RSI 15, ADX/DI 15, volatility 5, support/resistance room 10. A signal needs every rule above AND a score ≥ ${S.mt.minScore}.
-  It also needs: the expiry ticked as available, a fresh live quote taken after the candle closed, price within ${(S.mt.dev/100).toFixed(2)} ATR of the reference, and the ${S.mt.valid}-second validity window. One signal per asset every ${S.mt.cool} minutes; never the same asset, expiry, candle and direction twice.</small>`;}
-const MT_LAB={valid:"valid for (sec)",dev:"max move (% of ATR)",minScore:"min score",adx:"ADX at least",cool:"cooldown (min)"};
-function renderMT(){
-  const el=$("mtpanel");if(!el||IS_WATCHER)return;if(S.mkt!=="mt"){el.innerHTML="";return;}
-  if(el.contains(document.activeElement)&&document.activeElement.tagName==="INPUT"&&document.activeElement.type!=="checkbox")return;
-  mtSync();const T=mtTrades(zzToday()),W=T.filter(q=>q.res==="W").length,L=T.filter(q=>q.res==="L").length,Pn=T.filter(q=>!q.res).length,n=W+L,po=S.payout/100,be=1/(1+po),now=Date.now();
-  if(!S.pairs.includes(MTS.view))MTS.view=S.pairs[0]||"";const vz=state[MTS.view]&&state[MTS.view].mt;
-  const hdr=`<tr><th></th><th>Total</th><th>CALL</th><th>PUT</th><th>Win</th><th>Loss</th><th>Win %</th><th>EV / trade</th><th>Max loss run</th></tr>`;
-  const row=(k,x)=>`<tr><td>${esc(k)}</td><td>${x.trades}</td><td>${x.calls}</td><td>${x.puts}</td><td>${x.wins}</td><td>${x.losses}</td><td class="${x.wins+x.losses&&x.winPct>be?"g":""}">${x.wins+x.losses?(x.winPct*100).toFixed(1)+"%":"-"}</td><td>${x.wins+x.losses?(x.ev>=0?"+":"")+x.ev.toFixed(3):"-"}</td><td>${x.maxLossStreak}</td></tr>`;
-  const tbl=(title,o)=>`<small style="margin-top:8px"><b>${title}</b></small><table class="bt" style="font-size:11px">${hdr}${Object.entries(o).map(([k,v])=>row(k,v)).join("")||"<tr><td>none</td></tr>"}</table>`;
-  const lsum=a=>{let w=0,l=0,run=0,mx=0;for(const q of a.slice().sort((x,y)=>x.closeT-y.closeT)){if(q.res==="W"){w++;run=0;}else if(q.res==="L"){l++;run++;if(run>mx)mx=run;}}
-    return {trades:a.length,calls:a.filter(q=>q.side==="CALL").length,puts:a.filter(q=>q.side==="PUT").length,wins:w,losses:l,winPct:w+l?w/(w+l):0,ev:w+l?(w*po-l)/(w+l):0,maxLossStreak:mx};};
-  const LF=MTLOG.filter(q=>!MTS.fexp||q.exp===MTS.fexp),grpL=f=>{const g={};for(const q of LF)(g[f(q)]=g[f(q)]||[]).push(q);return Object.fromEntries(Object.entries(g).sort().map(([k,v])=>[k,lsum(v)]));};
-  const sigRow=q=>{const b=q.mt||{},s=bbStatus(q,now),up=q.side==="CALL";return `<div class="bg"><span class="r" style="color:${s.col}">${s.until?`ACTIVE · <span data-until="${s.until}">${mmss(Math.max(0,Math.ceil((s.until-now)/1000)))}</span> to expiry`:s.txt}</span>
-    <b style="color:${up?"#4caf7a":"#d4625c"}">${up?"▲ CALL":"▼ PUT"}</b> <b>${esc(q.pair)}</b> · ${mtMkt(q.pair)} · ${expLbl(q.exp)} · candle ${uM(q.closeT)} UAE → expiry ${uM(q.expiryAt)}${b.id?` · <small>${esc(b.id)}</small>`:""}
-    <br><small>Score ${b.score==null?"-":b.score}/100 · reference ${b.close!=null?fpx(q.pair,b.close):"-"} · entry ${q.entryFinal?fpx(q.pair,q.entry)+" (open of the next 1-minute candle)":"= open of the next 1-minute candle"}${q.exit!=null?" → expiry close "+fpx(q.pair,q.exit):""}${b.info?"<br>"+esc(b.info):""}</small></div>`;};
-  const liveAll=LF.slice().reverse(),liveShown=MTS.showAll?liveAll:liveAll.slice(0,10);
-  const board=S.pairs.map(p=>{const z=state[p]&&state[p].mt,act=z&&z.side&&!z.why&&now<=z.validUntil;
-    return `<tr data-mtview="${esc(p)}" style="cursor:pointer${p===MTS.view?";background:#1d2d47":""}"><td>${esc(p.replace("-OTC"," OTC"))}</td><td>${mtMkt(p)}</td><td style="color:#8fd6ac">${z?z.bull||0:"-"}</td><td style="color:#e8948e">${z?z.bear||0:"-"}</td>
-      <td style="font-weight:700;color:${act?(z.side==="CALL"?"#4caf7a":"#d4625c"):"#9aa5b5"}">${!z?"…":act?z.side:z.side?"REJECTED":z.status==="NO TRADE"?"NO TRADE":"WAIT"}</td></tr>`;}).join("");
-  let bt="";const Bx=MTS.bt;
-  if(Bx){const R=Bx.B,tr=R.trades.slice().reverse(),shown=MTS.btAll?tr:tr.slice(0,30);
-    const stc=s=>s==="VALIDATED"?"#8fd6ac":s==="NOT VALIDATED"?"#e08a84":"#e0b45c";
-    bt=PMIN.mtbt?`<div class="card">${panelHead("mtbt","MTF Trend-Pullback backtest")}</div>`:`<div class="card">${panelHead("mtbt",`MTF Trend-Pullback backtest · payout ${Bx.payout}%`)}
-      <small>${Bx.pairs.length} asset(s), closed 1-minute IQ Option candles from ${uM(Bx.from)} (${zzDay(Bx.from)}) to ${uM(Bx.to)} (${zzDay(Bx.to)}) UAE. Same engine as live, candle by candle in time order: each signal sees only candles that had closed (no look-ahead). Entry = open of the 1-minute candle after the entry candle (skipped if it moved more than ${(Bx.P.dev/100).toFixed(2)} ATR: ${R.devSkip}); result = close at expiry.${R.gapSkip?` ${R.gapSkip} not graded (missing candles).`:""} Break-even at ${Bx.payout}%: ${(R.be*100).toFixed(1)}%.
-      Walk-forward: the older 70% of the time is the in-sample part, the newest 30% is the unseen check. <b>VALIDATED</b> needs at least 40 unseen results and a worst-case (95%) win rate above break-even; fewer results = <b>INSUFFICIENT DATA</b>.</small>
-      <table class="bt" style="font-size:11px"><tr><th>Expiry</th><th>All</th><th>Win %</th><th>EV</th><th>Unseen 30%</th><th>Unseen win %</th><th>Max loss run</th><th>Status</th></tr>
-      ${MT.exps.map(x=>{const w=R.byExp[x];return `<tr><td>${x} min${mtAvail(x)?"":" (not ticked)"}</td><td>${w.all.trades}</td><td>${w.all.wins+w.all.losses?(w.all.winPct*100).toFixed(1)+"%":"-"}</td><td>${w.all.wins+w.all.losses?(w.all.ev>=0?"+":"")+w.all.ev.toFixed(3):"-"}</td><td>${w.oos.wins+w.oos.losses}</td><td>${w.oos.wins+w.oos.losses?(w.oos.winPct*100).toFixed(1)+"%":"-"}</td><td>${w.all.maxLossStreak}</td><td style="color:${stc(w.status)};font-weight:700">${w.status}</td></tr>`;}).join("")}</table>
-      <small style="margin-top:8px"><b>Per asset × expiry</b> (status of each)</small><table class="bt" style="font-size:11px"><tr><th>Asset</th><th>Market</th>${MT.exps.map(x=>`<th>${x}m</th>`).join("")}</tr>
-      ${Bx.pairs.map(p=>`<tr><td>${esc(p)}</td><td>${mtMkt(p)}</td>${MT.exps.map(x=>{const c=R.cells[p+"|"+x];return `<td style="color:${stc(c.status)}">${c.all.wins+c.all.losses?(c.all.winPct*100).toFixed(0)+"% / "+(c.all.wins+c.all.losses):"-"}<br><span style="font-size:9px">${c.status}</span></td>`;}).join("")}</tr>`).join("")}</table>
-      ${tbl(`By asset (${S.exp} min)`,R.group(S.exp,x=>x.pair))}${tbl(`By market type (${S.exp} min)`,R.group(S.exp,x=>x.market))}${tbl(`By trading session (${S.exp} min)`,R.group(S.exp,x=>x.session))}${tbl(`By direction (${S.exp} min)`,R.group(S.exp,x=>x.side))}
-      <small style="margin-top:6px"><b>Setups rejected by a rule</b>: ${Object.entries(R.rejected).sort((a,b)=>b[1]-a[1]).slice(0,8).map(([k,v])=>`${esc(k.replace(/#/g,"n"))} (${v})`).join(" · ")||"none"}</small>
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px"><small><b>Every graded result</b> (newest first, losses included): ${R.trades.length}</small><button class="mini" data-mtcsv="bt" style="margin:0;background:#1d2d47;color:#d6b363">Download CSV</button></div>
-      <div style="max-height:320px;overflow:auto"><table class="bt" style="font-size:11px"><tr><th>Time UAE</th><th>Asset</th><th>Dir</th><th>Exp</th><th>Score</th><th>Entry</th><th>Exit</th><th>Result</th></tr>
-      ${shown.map(x=>`<tr><td>${zzDay(x.signalAt).slice(5)} ${uM(x.signalAt)}</td><td>${esc(x.pair)}</td><td style="color:${x.side==="CALL"?"#4caf7a":"#d4625c"}">${x.side}</td><td>${x.exp}m</td><td>${x.score}</td><td>${fpx(x.pair,x.entry)}</td><td>${fpx(x.pair,x.exit)}</td><td style="color:${x.res==="W"?"#7fd0a2":x.res==="L"?"#e07a72":"#9aa5b5"}">${x.res==="W"?"WIN":x.res==="L"?"LOSS":"DRAW"}</td></tr>`).join("")}</table></div>
-      ${tr.length>30?`<button class="mini" data-mtbtall="1" style="background:#1d2d47;color:#d6b363">${MTS.btAll?"Show the newest 30":"Show all "+tr.length}</button>`:""}</div>`;}
-  const inp=([k,lo,hi])=>`<span style="white-space:nowrap">${esc(MT_LAB[k])} <input type="number" data-mtset="${k}" value="${S.mt[k]}" min="${lo}" max="${hi}" step="1" style="width:62px;padding:7px"></span>`;
-  const av=MT.exps.map(x=>`<label style="white-space:nowrap"><input type="checkbox" data-mtset="av${x}" ${mtAvail(x)?"checked":""} style="width:auto;margin:0 4px 0 0">${x} min</label>`).join(" ");
-  const fbtn=(v,l)=>`<button class="mini" data-mtf="${v}" style="margin:0;background:${MTS.fexp===v?"#c9a24e":"#1d2d47"};color:${MTS.fexp===v?"#17120a":"#d6b363"}">${l}</button>`;
-  el.innerHTML=`<div class="card"><b>📊 MTF Trend-Pullback Heat Map · ${expLbl(S.exp)} expiry</b>
-    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button class="mini" data-mtsel="Regular" style="margin:0;background:#1d2d47;color:#d6b363">Regular forex only</button><button class="mini" data-mtsel="OTC" style="margin:0;background:#1d2d47;color:#d6b363">OTC only</button><button class="mini" data-mtsel="all" style="margin:0;background:#1d2d47;color:#d6b363">All</button></div>
-    <small style="margin-top:6px"><b>Assets</b> (tap one for its heat map)</small><table class="bt" style="font-size:12px"><tr><th>Asset</th><th>Market</th><th>Bull</th><th>Bear</th><th>Now</th></tr>${board}</table>
-    ${MTS.view?`<div style="font-size:12px;margin-top:8px"><b>Heat map · ${esc(MTS.view)}</b>${vz&&vz.rows&&vz.rows[1]?` · up to the candle closed ${uM(vz.rows[1].t+60000)} UAE`:""} · gold = timeframes used at ${expLbl(S.exp)}</div>
-      ${vz?mtHeat(vz)+mtScores(vz)+mtSignalBox(MTS.view,vz):"<small>Waiting for data...</small>"}
-      <div style="font-size:10px;color:#8f9cb1;margin-top:3px">Green = bullish, red = bearish, yellow = weak or warning, grey = neutral. Completed candles only.</div>`:"<small>Select at least one asset.</small>"}
-    <details class="rules"><summary class="sm">📖 Rules (tap to read)</summary>${mtRules()}
-    <small style="color:#8f9cb1">A rules-based setup, not proven yet: run the backtest and watch the live record before trusting it. Signals only: nothing is traded for you, no order is sent, no martingale.</small></details>
-    <div style="margin-top:6px;font-size:13px;line-height:2.3;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center">${MT_LIM.map(inp).join("")} <button class="mini" data-mtdef="1" style="margin:0;background:#1d2d47;color:#d6b363">Defaults</button></div>
-    <div style="font-size:13px;line-height:2.1"><b>Expiries available on your IQ Option</b>: ${av}<br><span style="font-size:11px;color:#8f9cb1">This app's IQ Option connection only reads candles; it cannot read which expiries IQ Option offers right now. Tick only what you see in the IQ Option app for this asset. An unticked expiry never gives a signal.</span></div>
-    ${HEART&&HEART.mkt==="mt"?`<small class="ok">Background watcher: last check ${uS(HEART.last||HEART.at)} · today ${HEART.today} notification signal(s)</small>`:""}
-    <button data-mtbt="1" ${MTS.busy?"disabled":""}>${MTS.busy?"Backtesting...":"Backtest on the selected assets (all 4 expiries)"}</button>
-    <small><b>Today (UAE)</b>: ${T.length} signal(s) · ${W} win · ${L} loss${Pn?` · ${Pn} active`:""} · win rate ${n?(W/n*100).toFixed(1)+"%":"-"}</small>
-    <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin-top:8px"><small style="margin:0"><b>Expiry filter</b></small>${fbtn(0,"All")}${MT.exps.map(x=>fbtn(x,x+" min")).join("")}</div>
-    ${LF.length?(()=>{const A=lsum(LF);return `<small style="margin-top:6px"><b>Live record (${LF.length} signal(s))</b>: win rate ${A.wins+A.losses?(A.winPct*100).toFixed(1)+"%":"-"} · ${A.wins} win · ${A.losses} loss · EV ${A.ev>=0?"+":""}${A.ev.toFixed(3)} per trade at ${S.payout}% (break-even ${(be*100).toFixed(1)}%) · longest losing run ${A.maxLossStreak}</small>`;})()
-      +tbl("Live by expiry",grpL(q=>expLbl(q.exp)))+tbl("Live by asset",grpL(q=>q.pair))+tbl("Live by market type",grpL(q=>mtMkt(q.pair)))+tbl("Live by session",grpL(q=>bbSession(q.closeT)))
-      +`<div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px"><small><b>Signal history</b> (newest first, losses included)</small><button class="mini" data-mtcsv="live" style="margin:0;background:#1d2d47;color:#d6b363">Download CSV</button></div>
-      ${liveShown.map(sigRow).join("")}${liveAll.length>10?`<button class="mini" data-mtliveall="1" style="background:#1d2d47;color:#d6b363">${MTS.showAll?"Show the newest 10":"Show all "+liveAll.length}</button>`:""}`:`<small>No live signal${MTS.fexp?" at "+MTS.fexp+" min":""} yet.</small>`}</div>${bt}`;
-}
-function mtLine(x){const z=x.mtv;if(!z)return "";
-  return `<div class="st" style="margin-top:8px">MTF Trend-Pullback: <b>${esc(z.validation||z.status)}</b> · bull ${z.bull||0} / bear ${z.bear||0} · expiry ${expLbl(S.exp)}</div>${mtHeat(z,true)}`;}
-$("mtpanel").onchange=e=>{const t=e.target;if(!t.dataset.mtset)return;const k=t.dataset.mtset;
-  if(/^av\d+$/.test(k)){S.mt[k]=t.checked?1:0;save();alog("Orchestrator",`MTF Trend-Pullback: ${k.slice(2)} min expiry ${t.checked?"available":"not available"}`);renderMT();render();return;}
-  const v=Math.round(+t.value),lim=MT_LIM.find(x=>x[0]===k);
-  if(lim&&v>=lim[1]&&v<=lim[2]&&v!==S.mt[k]){S.mt[k]=v;if(k==="valid")mtWin();save();MTS.bt=null;resetAll();alog("Orchestrator",`MTF Trend-Pullback setting changed: ${MT_LAB[k]} = ${v}`);t.blur();renderMT();render();refreshNow();return;}
-  t.blur();renderMT();};
-$("mtpanel").onclick=e=>{if(e.target.closest("[data-mtbt]"))mtRunBacktest();
-  if(e.target.closest("[data-mtdef]")){for(const [k,,,d] of MT_LIM)S.mt[k]=d;mtWin();save();MTS.bt=null;resetAll();renderMT();render();refreshNow();}
-  const c=e.target.closest("[data-mtcsv]");if(c){if(c.dataset.mtcsv==="bt"&&MTS.bt)mtCsv(MTS.bt.B.trades.map(x=>Object.assign({},x,{ref:x.ref})),"mtf_trend_pullback_backtest.csv");else mtCsv(mtLiveRows(),"mtf_trend_pullback_live.csv");}
-  const v=e.target.closest("[data-mtview]");if(v){MTS.view=v.dataset.mtview;renderMT();}
-  const fl=e.target.closest("[data-mtf]");if(fl){MTS.fexp=+fl.dataset.mtf;renderMT();}
-  const sl=e.target.closest("[data-mtsel]");if(sl){const w=sl.dataset.mtsel;S.pairs=MKTS.mt.list.filter(p=>w==="all"||mtMkt(p)===w);save();resetAll();drawChips();renderMT();render();refreshNow();}
-  if(e.target.closest("[data-mtliveall]")){MTS.showAll=!MTS.showAll;renderMT();}if(e.target.closest("[data-mtbtall]")){MTS.btAll=!MTS.btAll;renderMT();}};
-/* ---- 🌐 All strategies (mode "as"): scans Bollinger + EMA 200, RSI + BB snap-back, End Game, MTF Trend-Pullback,
-   Currency Strength, Strength Pullback and Exhaustion Reversal at the same time, each with its own rules and settings
+/* ---- 🌐 All strategies (mode "as"): scans Bollinger + EMA 200, RSI + BB snap-back and End Game at the same time, each with its own rules and settings
    (the same engine functions as their own modes, which are unchanged). Every few hours it backtests each strategy on
    each pair and keeps the expiry with the best worst-case win rate; a signal is sent only when that strategy + pair +
    expiry is above break-even at your payout. Opposite signals on the same candle = no trade. Signals only. ---- */
-const ASD={bb:{name:"Bollinger + EMA 200",short:"Bollinger",fx:false},rs:{name:"RSI + BB snap-back",short:"RSI snap",fx:false},eg:{name:"End Game",short:"End Game",fx:false},
-  mt:{name:"MTF Trend-Pullback",short:"MTF",fx:false},cs:{name:"Currency Strength",short:"Strength",fx:true},sp:{name:"Strength Pullback",short:"Pullback",fx:true},sx:{name:"Exhaustion Reversal",short:"Exhaustion",fx:true}};
-const AS_ORDER=["bb","rs","eg","mt","cs","sp","sx"];
+const ASD={bb:{name:"Bollinger + EMA 200",short:"Bollinger"},rs:{name:"RSI + BB snap-back",short:"RSI snap"},eg:{name:"End Game",short:"End Game"}};
+const AS_ORDER=["bb","rs","eg"];
 const AS={cal:lsGet("as_cal",null),busy:false,msg:"",sched:false,lastTry:0,showAll:false,fst:""};let ASLOG=[];
 try{ASLOG=JSON.parse(localStorage.getItem("as_log")||"[]");if(!Array.isArray(ASLOG))ASLOG=[];}catch(e){ASLOG=[];}
 const asOn=st=>!!S.as["on_"+st];
@@ -3454,36 +2572,27 @@ function asEval(st,pair,c1,exp){   // the strategy's own engine on the newest cl
   if(st==="bb"){const I=bbInd(c1.slice(-1500));return bbEval(I,I.n-1);}
   if(st==="rs"){const I=rsInd(c1.slice(-1500));return rsEval(I,I.n-1);}
   if(st==="eg"){const I=egInd(c1.slice(-1500),egP());return egEval(I,I.n-1);}
-  if(st==="cs")return csEval(csLive(),pair,last.t);
-  if(st==="sp"||st==="sx")return HMD[st].ev(hmLive(st),pair,last.t);
-  if(st==="mt"){const B=mtLive(pair);if(!B)return {side:null,why:"no data"};const ef=MT.map[exp][0],closeT=last.t+60000,eT=Math.floor(closeT/(ef*60000))*ef*60000,e=mtEval(B,exp,eT,mtP());
-    if(eT!==closeT&&e.side){e.side=null;e.why=`waits for the ${ef}-minute candle close`;}return e;}
   return {side:null,why:"unknown strategy"};}
 function asDesc(st,e){const f=v=>Number.isFinite(v)?v.toFixed(1):"-";
   return st==="bb"?`close back inside the Bollinger band on the EMA 200 side`:st==="rs"?`RSI ${f(e.rsi)}, back inside the band after an extreme`
-    :st==="eg"?`RSI ${f(e.prsi)} → ${f(e.rsi)} · ${e.pat?e.pat.name:""} · AI ${e.conf}%`:st==="mt"?`score ${e.score}/100 · ${e.info||""}`
-    :st==="cs"?`${e.base} ${f(e.sA)} vs ${e.quote} ${f(e.sB)} · gap ${f(e.gap)}`:e.info||"";}
+    :st==="eg"?`RSI ${f(e.prsi)} → ${f(e.rsi)} · ${e.pat?e.pat.name:""} · AI ${e.conf}%`:e.info||"";}
 function asNeedCal(){const c=AS.cal;if(!c)return true;if(c.payout!==S.payout||c.minN!==S.as.minN||c.cfg!==asCfg())return true;
   if(Date.now()-c.at>S.as.hours*3600e3)return true;return S.pairs.some(p=>!c.pairs.includes(p)&&!(c.miss||[]).includes(p))&&Date.now()-c.at>10*60000;}
-const asCfg=()=>JSON.stringify([S.bb.cool,S.rs.cool,egP(),csP(),hmP("sp"),hmP("sx"),mtP(),[2,3,5,10].map(mtAvail)]);
+const asCfg=()=>JSON.stringify([S.bb.cool,S.rs.cool,egP()]);
 function asMaybeCal(){if(AS.busy||AS.sched||!asNeedCal()||Date.now()-AS.lastTry<5*60000)return;AS.sched=true;setTimeout(()=>{AS.sched=false;asCalibrate();},8000);}
 async function asCalibrate(){   // backtest every strategy on every selected pair, keep each one's best expiry
   if(AS.busy)return;AS.busy=true;AS.lastTry=Date.now();renderAS();
-  try{const po=S.payout/100,best={},stats={},miss=[],fx1={},fxOpen=!fxClosedNow(),pairs=S.pairs.slice();
+  try{const po=S.payout/100,best={},stats={},miss=[],pairs=S.pairs.slice();
     const put=(st,p,ex,tr)=>{(stats[st+"|"+p]=stats[st+"|"+p]||{})[ex]=asStats(tr);};
-    for(const p of pairs.concat(fxOpen?CS.pairs.filter(x=>!pairs.includes(x)):[])){const hk=p+"|1",sel=pairs.includes(p);
-      AS.msg=`Backtesting ${p} (${Object.keys(fx1).length+pairs.indexOf(p)+1})...`;renderAS();
+    for(const p of pairs){const hk=p+"|1";
+      AS.msg=`Backtesting ${p} (${pairs.indexOf(p)+1} of ${pairs.length})...`;renderAS();
       if(!hist[hk]||hist[hk].length<HIST/2){try{hist[hk]=await fetchSeries(p,HIST);}catch(e){}}
       const h=hist[hk],c1=h?closedOf(h,60000):[];
-      if(c1.length<600||Date.now()-c1[c1.length-1].t>20*60000){if(sel)miss.push(p);continue;}
-      if(CS.pairs.includes(p))fx1[p]=c1;if(!sel)continue;
+      if(c1.length<600||Date.now()-c1[c1.length-1].t>20*60000){miss.push(p);continue;}
       if(asOn("bb"))put("bb",p,5,bbBacktest({[p]:c1},{payout:po,cool:+S.bb.cool}).trades);await sleep(0);
       if(asOn("rs"))put("rs",p,5,rsBacktest({[p]:c1},{payout:po,cool:+S.rs.cool}).trades);await sleep(0);
       if(asOn("eg")){const B=egBacktest({[p]:c1},{payout:po,exp:1,P:egP()});for(const ex of EG.exps)put("eg",p,ex,B.tradesByExp[ex]);}await sleep(0);
-      if(asOn("mt")){const B=mtBacktest({[p]:c1},{payout:po,P:mtP()});for(const ex of MT.exps)if(mtAvail(ex))put("mt",p,ex,B.trades.filter(x=>x.exp===ex));}await sleep(0);}
-    if(Object.keys(fx1).length>=CS.minPairs){AS.msg="Backtesting the currency strength strategies...";renderAS();await sleep(0);
-      for(const st of ["cs","sp","sx"]){if(!asOn(st))continue;const B=st==="cs"?csBacktest(fx1,{payout:po,exp:5,P:csP()}):HMD[st].bt(fx1,{payout:po,exp:5,P:hmP(st)});
-        for(const p of CS.trade)if(pairs.includes(p)&&fx1[p])for(const ex of (st==="cs"?CS.exps:st==="sp"?SP.exps:SX.exps))put(st,p,ex,B.tradesByExp[ex].filter(x=>x.pair===p));await sleep(0);}}
+      await sleep(0);}
     for(const k in stats){const b=asPickBest(stats[k],S.as.minN);if(b)best[k]=Object.assign(b,{all:stats[k]});else best[k]={none:true,all:stats[k]};}
     AS.cal={at:Date.now(),payout:S.payout,minN:S.as.minN,cfg:asCfg(),pairs:pairs.filter(p=>!miss.includes(p)),miss,best};lsSet("as_cal",AS.cal);
     const be=1/(1+po),up=Object.values(best).filter(b=>!b.none&&b.wr>be).length;
@@ -3495,8 +2604,8 @@ async function asCalibrate(){   // backtest every strategy on every selected pai
 async function processAS(pair,cs,tf,expected,mk){
   const last=cs[cs.length-1],closeT=last.t+tf,stale=Date.now()-last.t>Math.max(20*60000,4*tf),fresh=last.t>=expected,be=1/(1+S.payout/100);
   const scan=ScannerAgent.inspect(pair,cs,tf);AnalystAgent.resolve(pair,cs,tf);asSync();asMaybeCal();
-  const cal=AS.cal&&AS.cal.payout===S.payout?AS.cal:null,fxOk=CS.trade.includes(pair)&&!fxClosedNow(),rows=[];
-  for(const st of AS_ORDER){if(!asOn(st)||(ASD[st].fx&&!fxOk))continue;const b=cal?cal.best[st+"|"+pair]:null,r={st,b:b&&!b.none?b:null,exp:b&&!b.none?b.exp:null,why:"",side:null,cand:false};rows.push(r);
+  const cal=AS.cal&&AS.cal.payout===S.payout?AS.cal:null,rows=[];
+  for(const st of AS_ORDER){if(!asOn(st))continue;const b=cal?cal.best[st+"|"+pair]:null,r={st,b:b&&!b.none?b:null,exp:b&&!b.none?b.exp:null,why:"",side:null,cand:false};rows.push(r);
     if(!r.b){r.why=!cal?"waiting for the backtest":b?`fewer than ${S.as.minN} backtest results at every expiry`:"no backtest data";continue;}
     let e;try{e=asEval(st,pair,cs,r.exp);}catch(err){r.why="error: "+String(err&&err.message||err).slice(0,60);continue;}
     r.key=e&&e.key;if(!e||!e.side){r.why=e&&e.why||"no setup";continue;}
@@ -3510,10 +2619,7 @@ async function processAS(pair,cs,tf,expected,mk){
   const cands=rows.filter(r=>r.cand);let pick=null,why="";
   if(cands.length){if(new Set(cands.map(r=>r.side)).size>1){why="strategies disagree on this candle: "+cands.map(r=>ASD[r.st].short+" "+r.side).join(", ");}
     else{pick=cands.slice().sort((a,b)=>b.b.low-a.b.low||b.b.wr-a.b.wr)[0];
-      if(!fresh||stale)why="the newest candle is missing (data not up to date)";
-      else if(pick.st==="mt"){const e=pick.ref;if(Date.now()>closeT+S.mt.valid*1000)why=`the ${S.mt.valid}-second validity window has passed`;
-        else{try{const q=await mtQuote(pair),dv=Math.abs(q.px-e.close)/e.atr;if(q.t<closeT||Date.now()-q.t>15000)why="the live quote is not fresh";else if(dv>S.mt.dev/100)why=`price moved ${dv.toFixed(2)} ATR from the reference`;}
-          catch(err){why="no live quote from IQ Option";}}}}}
+      if(!fresh||stale)why="the newest candle is missing (data not up to date)";}}
   const snap=pick?{st:pick.st,name:ASD[pick.st].name,exp:pick.exp,wr:pick.b.wr,n:pick.b.n,low:pick.b.low,key:pick.key||null,info:pick.info,agree:cands.filter(r=>r!==pick).map(r=>r.st)}:null;
   state[pair]={mk,t:last.t,price:last.c,as:{rows,pick,why,snap,agree:snap?snap.agree:[]},scan,stale,fresh,closeT,at:Date.now()};
   const v=verdict(pair);
@@ -3538,15 +2644,15 @@ function renderAS(){
   asSync();const now=Date.now(),po=S.payout/100,be=1/(1+po),c=AS.cal&&AS.cal.payout===S.payout?AS.cal:null,P=v=>(v*100).toFixed(1)+"%";
   const T=asTrades(zzToday()),W=T.filter(q=>q.res==="W").length,L=T.filter(q=>q.res==="L").length,Pn=T.filter(q=>!q.res).length;
   const act=S.pairs.map(p=>({p,x:state[p]&&state[p].as?verdict(p):null})).filter(o=>o.x&&o.x.kind==="signal");
-  const actHtml=act.length?act.map(({p,x})=>{const z=x.asv.snap,up=x.side==="CALL",until=x.s.closeT+(z.st==="mt"?S.mt.valid:WIN[S.exp])*1000;
+  const actHtml=act.length?act.map(({p,x})=>{const z=x.asv.snap,up=x.side==="CALL",until=x.s.closeT+WIN[S.exp]*1000;
       return `<div style="margin-top:6px;padding:10px;border-radius:10px;background:${up?"#163325":"#3a1c1c"};border:1px solid #c9a24e"><b style="font-size:17px;color:${up?"#4caf7a":"#d4625c"}">${up?"▲ CALL":"▼ PUT"}</b> <b>${esc(p)}</b> · ${expLbl(z.exp)} · <b>${esc(z.name)}</b>
         <div style="font-size:12px;margin-top:3px">Enter at the start of the next 1-minute candle · <b data-until="${until}">${mmss(Math.max(0,Math.ceil((until-now)/1000)))}</b> left · expiry ${uM(x.s.closeT+z.exp*60000)} UAE · backtest ${P(z.wr)} of ${z.n} on this pair${z.agree.length?" · also: "+z.agree.map(s=>ASD[s].short).join(", "):""}<br>${esc(z.info||"")}</div></div>`;}).join("")
     :`<small>No signal on this candle. Watching ${S.pairs.length} asset(s) with ${AS_ORDER.filter(asOn).length} strategies.</small>`;
   const cell=(st,p)=>{const b=c&&c.best[st+"|"+p];if(!b)return `<td style="color:#5f6d82">-</td>`;if(b.none)return `<td style="color:#8f9cb1" title="fewer than ${S.as.minN} results">few</td>`;
     const ok=b.wr>be,proven=b.low>be;return `<td title="${esc(ASD[st].name)} on ${esc(p)}: ${Object.entries(b.all).map(([e,s])=>e+" min "+(s.n?P(s.wr)+" of "+s.n:"-")).join(", ")}" style="color:${proven?"#8fd6ac":ok?"#d6e9c8":"#8f9cb1"};${ok?"font-weight:700":""}">${b.exp}m<br>${Math.round(b.wr*100)}%<span style="font-size:9px;color:#8f9cb1">·${b.n}</span>${proven?" ✓":""}</td>`;};
   const grid=c?`<div style="overflow-x:auto;margin-top:4px"><table class="bt" style="font-size:11px"><tr><th>Asset</th>${AS_ORDER.filter(asOn).map(st=>`<th>${ASD[st].short}</th>`).join("")}</tr>
-      ${S.pairs.map(p=>`<tr><td style="white-space:nowrap">${esc(p.replace("-OTC"," OTC"))}</td>${AS_ORDER.filter(asOn).map(st=>ASD[st].fx&&!CS.trade.includes(p)?`<td style="color:#5f6d82">n/a</td>`:cell(st,p)).join("")}</tr>`).join("")}</table></div>
-      <div style="font-size:10px;color:#8f9cb1">Each cell: best expiry · backtest win rate · number of results. Bold = above break-even ${P(be)} (signals ON). ✓ = above break-even even in the worst case. Grey = below break-even (no signals). n/a = the strategy does not trade that pair.</div>`:"";
+      ${S.pairs.map(p=>`<tr><td style="white-space:nowrap">${esc(p.replace("-OTC"," OTC"))}</td>${AS_ORDER.filter(asOn).map(st=>cell(st,p)).join("")}</tr>`).join("")}</table></div>
+      <div style="font-size:10px;color:#8f9cb1">Each cell: best expiry · backtest win rate · number of results. Bold = above break-even ${P(be)} (signals ON). ✓ = above break-even even in the worst case. Grey = below break-even (no signals).</div>`:"";
   const lsum=a=>{let w=0,l=0;for(const q of a){if(q.res==="W")w++;else if(q.res==="L")l++;}return {n:a.length,w,l,wr:w+l?w/(w+l):null,ev:w+l?(w*po-l)/(w+l):null};};
   const grp=f=>{const g={};for(const q of ASLOG)(g[f(q)]=g[f(q)]||[]).push(q);return Object.entries(g).sort();};
   const tbl=(t,rows)=>`<small style="margin-top:8px"><b>${t}</b></small><table class="bt" style="font-size:11px"><tr><th></th><th>Signals</th><th>Win</th><th>Loss</th><th>Win %</th><th>EV / trade</th></tr>${rows.map(([k,a])=>{const s=lsum(a);return `<tr><td>${esc(k)}</td><td>${s.n}</td><td>${s.w}</td><td>${s.l}</td><td class="${s.wr!=null&&s.wr>be?"g":""}">${s.wr==null?"-":P(s.wr)}</td><td>${s.ev==null?"-":(s.ev>=0?"+":"")+s.ev.toFixed(3)}</td></tr>`;}).join("")}</table>`;
@@ -3559,7 +2665,7 @@ function renderAS(){
     <div style="margin-top:10px;font-size:12px"><b>Best expiry per strategy and pair</b> · ${AS.busy?`<span style="color:#e0b45c">${esc(AS.msg||"backtesting...")}</span>`:c?`backtested ${uM(c.at)} UAE at ${c.payout}% payout (break-even ${P(be)}), next in ${Math.max(0,Math.round((c.at+S.as.hours*3600e3-now)/60000))} min${c.miss.length?" · no fresh data: "+esc(c.miss.join(", ")):""}`:"not backtested yet: it starts automatically once the history has downloaded"}</div>
     ${grid}
     <button data-ascal="1" ${AS.busy?"disabled":""}>${AS.busy?"Backtesting...":"Re-test all strategies now"}</button>
-    <details class="rules"><summary class="sm">📖 How it works (tap to read)</summary><small>Every strategy uses its own rules and its own settings from its own mode (change them there). Every ${S.as.hours} hour(s), and when the payout or a strategy setting changes, each strategy is backtested on each selected pair (closed 1-minute IQ Option candles, about 2 weeks) at every expiry it supports, and the expiry with the best worst-case win rate (at least ${S.as.minN} results) is kept. A strategy gives a signal on a pair only when that best expiry's win rate is above break-even at your payout. If two strategies give opposite directions on the same candle: no trade. If several agree, the one with the best backtest is shown and the others are listed. Currency Strength, Strength Pullback and Exhaustion Reversal need regular forex (weekdays). Trendline + Fib (5-second candles) and the AI Forex / OTC modes are not part of this scan. A backtest is history, not a promise: watch the live record below. Signals only: nothing is traded for you, no martingale.</small></details>
+    <details class="rules"><summary class="sm">📖 How it works (tap to read)</summary><small>Every strategy uses its own rules and its own settings from its own mode (change them there). Every ${S.as.hours} hour(s), and when the payout or a strategy setting changes, each strategy is backtested on each selected pair (closed 1-minute IQ Option candles, about 2 weeks) at every expiry it supports, and the expiry with the best worst-case win rate (at least ${S.as.minN} results) is kept. A strategy gives a signal on a pair only when that best expiry's win rate is above break-even at your payout. If two strategies give opposite directions on the same candle: no trade. If several agree, the one with the best backtest is shown and the others are listed. Trendline + Fib (5-second candles) and the AI Forex / OTC modes are not part of this scan. A backtest is history, not a promise: watch the live record below. Signals only: nothing is traded for you, no martingale.</small></details>
     <div style="margin-top:6px;font-size:13px;line-height:2.1">${AS_ORDER.map(st=>`<label style="white-space:nowrap"><input type="checkbox" data-asset="on_${st}" ${asOn(st)?"checked":""} style="width:auto;margin:0 4px 0 0">${ASD[st].short}</label>`).join(" ")}</div>
     <div style="font-size:13px;line-height:2.3;display:flex;flex-wrap:wrap;gap:4px 10px">${AS_LIM.map(([k,lo,hi])=>`<span style="white-space:nowrap">${AS_LAB[k]} <input type="number" data-asset="${k}" value="${S.as[k]}" min="${lo}" max="${hi}" step="1" style="width:62px;padding:7px"></span>`).join("")}</div>
     ${HEART&&HEART.mkt==="as"?`<small class="ok">Background watcher: last check ${uS(HEART.last||HEART.at)} · today ${HEART.today} notification signal(s)</small>`:""}
@@ -3587,29 +2693,22 @@ const fxClosedNow=()=>{const d=new Date(),day=d.getUTCDay(),h=d.getUTCHours();re
 const bnExpOf=m=>+(m===S.mkt?S.exp:S["exp_"+m])||0;
 async function bnRun(){
   if(BNS.busy)return;BNS.busy=true;BNS.open=true;BNS.res=null;BNS.err="";BNS.all=false;renderBN();
-  try{const fxOpen=!fxClosedNow(),pairs=OTCP.concat(fxOpen?FXP:[]),po=S.payout/100,cands=[],reg={},miss=[],fx1={};
+  try{const fxOpen=!fxClosedNow(),pairs=OTCP.concat(fxOpen?FXP:[]),po=S.payout/100,cands=[],reg={},miss=[];
     const tfSec=+S.tf.tfSec||5;let tfExp=bnExpOf("tf");if(!(tfExp>0)||Math.round(tfExp*60)%tfSec)tfExp=0.5;const tfExpSec=Math.round(tfExp*60);
     for(const p of pairs){
       BNS.msg=`Downloading ${p} 1-minute candles (${pairs.indexOf(p)+1} of ${pairs.length})...`;renderBN();
       let c1=null;const h=hist[p+"|1"];
       if(h&&h.length>=HIST/2)c1=closedOf(h,60000);else{try{c1=closedOf(await tfFetch(p,60,HIST),60000);}catch(e){}}
       if(!c1||c1.length<400||Date.now()-c1[c1.length-1].t>20*60000){miss.push(p);continue;}   // no fresh candles: market closed or no data
-      reg[p]=bnRegime(c1);if(CS.pairs.includes(p))fx1[p]=c1;BNS.msg=`Testing ${p}...`;renderBN();await sleep(0);
+      reg[p]=bnRegime(c1);BNS.msg=`Testing ${p}...`;renderBN();await sleep(0);
       cands.push({mode:"bb",name:"Bollinger + EMA 200",pair:p,exp:5,trades:bbBacktest({[p]:c1},{payout:po,cool:+S.bb.cool}).trades.map(x=>({at:x.signalAt,res:x.res}))});
       cands.push({mode:"rs",name:"RSI + BB snap-back",pair:p,exp:5,trades:rsBacktest({[p]:c1},{payout:po,cool:+S.rs.cool}).trades.map(x=>({at:x.signalAt,res:x.res}))});
-      {const B=mtBacktest({[p]:c1},{payout:po,P:mtP()});for(const ex of MT.exps)if(mtAvail(ex))cands.push({mode:"mt",name:"MTF Trend-Pullback Heat Map",pair:p,exp:ex,trades:B.trades.filter(x=>x.exp===ex).map(x=>({at:x.signalAt,res:x.res}))});}
       {const B=egBacktest({[p]:c1},{payout:po,exp:1,P:egP()});for(const ex of EG.exps)cands.push({mode:"eg",name:"End Game (AI RSI Reversal)",pair:p,exp:ex,trades:B.tradesByExp[ex].map(x=>({at:x.signalAt,res:x.res}))});}
       BNS.msg=`Downloading ${p} ${tfSec}-second candles for Trendline + Fib...`;renderBN();
       try{const c5=closedOf(await tfFetch(p,tfSec,8000),tfSec*1000);
         if(c5.length>=200){const B=tfBacktest({[p]:c5},tfP(),{tfSec,expSec:tfExpSec,delaySec:+S.tf.delaySec,payout:po});
           cands.push({mode:"tf",name:"Trendline + Fib",pair:p,exp:tfExp,trades:(B.tradesAll||[]).map(x=>({at:x.t+tfSec*1000,res:x.res}))});}}catch(e){}
       await sleep(0);}
-    if(Object.keys(fx1).length>=CS.minPairs){BNS.msg="Testing Currency Strength Heat on all forex pairs...";renderBN();await sleep(0);   // needs every forex pair at once
-      const B=csBacktest(fx1,{payout:po,exp:5,P:csP()});
-      for(const p of CS.trade)if(reg[p])for(const ex of CS.exps)cands.push({mode:"cs",name:"Currency Strength Heat",pair:p,exp:ex,trades:B.tradesByExp[ex].filter(x=>x.pair===p).map(x=>({at:x.signalAt,res:x.res}))});
-      for(const m of ["sp","sx"]){BNS.msg=`Testing ${HMD[m].name} on all forex pairs...`;renderBN();await sleep(0);
-        const B2=HMD[m].bt(fx1,{payout:po,exp:5,P:hmP(m)});
-        for(const p of CS.trade)if(reg[p])for(const ex of SP.exps)cands.push({mode:m,name:HMD[m].name,pair:p,exp:ex,trades:B2.tradesByExp[ex].filter(x=>x.pair===p).map(x=>({at:x.signalAt,res:x.res}))});}}
     const now=Date.now();
     BNS.res={rank:bnRank(cands,reg,now,po),at:now,payout:S.payout,fxOpen,miss,pairs:Object.keys(reg)};
     const b=BNS.res.rank[0];
@@ -3642,7 +2741,7 @@ function renderBN(){
     :`<div style="margin:8px 0;padding:12px;border-radius:12px;background:#2e2818;border:1px solid #4a3f22;color:#e0b45c"><b>No strategy is above break-even (${P(be)}) right now.</b> The best is ${top?lab(top)+" at "+P(top.score):"-"}. Waiting is the better choice. Check again later.</div>`;
   const row=(x,i)=>`<div style="display:grid;grid-template-columns:28px 1fr auto;gap:8px;align-items:center;padding:9px 0;border-bottom:1px solid #24354f">
       <div style="width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:12px;background:${i===0?"#c9a24e":i<3?"#3a3220":"#1d2d47"};color:${i===0?"#17120a":"#e3c57a"}">${i+1}</div>
-      <div style="min-width:0"><div style="font-size:14px;font-weight:700">${esc({tf:"Trendline + Fib",bb:"Bollinger + EMA 200",rs:"RSI + BB snap-back",eg:"End Game",cs:"Currency Strength",sp:"Strength Pullback",sx:"Exhaustion Reversal",mt:"MTF Trend-Pullback"}[x.mode]||x.name)} · ${expLbl(x.exp)}${x.proven?' <span style="color:#8fd6ac">✓</span>':""}</div>
+      <div style="min-width:0"><div style="font-size:14px;font-weight:700">${esc({tf:"Trendline + Fib",bb:"Bollinger + EMA 200",rs:"RSI + BB snap-back",eg:"End Game"}[x.mode]||x.name)} · ${expLbl(x.exp)}${x.proven?' <span style="color:#8fd6ac">✓</span>':""}</div>
         <div style="font-size:12px;color:#8f9cb1">${esc(x.pair.replace("-OTC"," OTC"))}</div>${bar(x)}<div style="font-size:11px;color:#8f9cb1;margin-top:3px">${fac(x)}</div></div>
       <div style="text-align:right"><div style="font-size:20px;font-weight:800;color:${x.above?"#8fd6ac":"#c3ccd9"}">${P(x.score)}</div>
         <button class="mini" data-bnsw="${i}" style="margin:4px 0 0;background:${x.above?"#4caf7a":"#1d2d47"};color:${x.above?"#0f1a14":"#d6b363"}">Switch</button></div></div>`;
@@ -3664,7 +2763,7 @@ function render(){
   renderPairs();
   $("credit").textContent="Candles from IQ Option (Termux server). No daily limits.";
   document.querySelectorAll("#seg button").forEach(b=>b.classList.toggle("on",+b.dataset.e===S.exp));
-  bannerHtml();logHtml();renderAgents();if(S.mkt==="tf")renderTF();if(S.mkt==="bb")renderBB();if(S.mkt==="rs")renderRS();if(S.mkt==="eg")renderEG();if(S.mkt==="cs")renderCS();if(S.mkt==="sp"||S.mkt==="sx")renderHM(S.mkt);if(S.mkt==="mt")renderMT();if(S.mkt==="as")renderAS();
+  bannerHtml();logHtml();renderAgents();if(S.mkt==="tf")renderTF();if(S.mkt==="bb")renderBB();if(S.mkt==="rs")renderRS();if(S.mkt==="eg")renderEG();if(S.mkt==="as")renderAS();
 }
 let REFRESHED_AT=0,TMR_LAST=-1;
 function renderTimer(now,tf,nxt,left){
@@ -3736,7 +2835,7 @@ $("start").onclick=start;$("bestBtn").onclick=findBest;$("stop").onclick=stop;$(
 function drawSeg(){$("seg").innerHTML=EXS.map(e=>`<button data-e="${e}">${expLbl(e)}</button>`).join("");
   document.querySelectorAll("#seg button").forEach(b=>b.onclick=()=>{S.exp=+b.dataset.e;save();resetAll();setChart();render();refreshNow();PatternAgent.res=null;});
   document.querySelectorAll("#mkt button").forEach(b=>b.classList.toggle("on",b.dataset.m===S.mkt));
-  $("bestBtn").style.display=S.mkt==="tf"||S.mkt==="bb"||S.mkt==="rs"||S.mkt==="eg"||S.mkt==="cs"||S.mkt==="sp"||S.mkt==="sx"||S.mkt==="mt"||S.mkt==="as"?"none":"";$("seg").style.display=S.mkt==="as"?"none":"";renderTF();renderBB();renderRS();renderEG();renderCS();renderHM("sp");renderHM("sx");renderMT();renderAS();
+  $("bestBtn").style.display=S.mkt==="tf"||S.mkt==="bb"||S.mkt==="rs"||S.mkt==="eg"||S.mkt==="as"?"none":"";$("seg").style.display=S.mkt==="as"?"none":"";renderTF();renderBB();renderRS();renderEG();renderAS();
   $("bestBtn").textContent=`Find best expiry (tests ${EXS.join(", ")} min on all pairs)`;}
 document.querySelectorAll("#mkt button").forEach(b=>b.onclick=()=>{if(b.dataset.m===S.mkt)return;
   S["pairs_"+S.mkt]=S.pairs.slice();S["exp_"+S.mkt]=S.exp;S.mkt=b.dataset.m;S.pairs=(S["pairs_"+S.mkt]||[]).slice();S.exp=S["exp_"+S.mkt]||0;

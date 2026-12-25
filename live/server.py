@@ -377,6 +377,45 @@ try:
 except (OSError, ValueError):
     RESULTS = {}  # every graded signal from the background watcher (kept across restarts, for the results analysis)
 HEARTS = {}   # latest heartbeat of the background watcher
+AI = {"engine": None}   # the OTC AI signal engine (otc_ai package): signals only, reads candles through Store
+
+
+def _finite(o):
+    """JSON without NaN / Infinity (the browser cannot read those)."""
+    if isinstance(o, float):
+        return o if math.isfinite(o) else None
+    if isinstance(o, dict):
+        return {str(k): _finite(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [_finite(v) for v in o]
+    return o
+
+
+def ai_notify(title, body, nid):
+    """Phone notification for an OTC AI signal or result, only while the OTC AI mode is selected in the app."""
+    import shutil
+    import subprocess
+    st = load_settings()
+    if st.get("mkt") != "ai" or st.get("notify") is False:
+        return
+    log("NOTIFY: " + title + " | " + body.replace("\n", " | "))
+    if shutil.which("termux-notification"):
+        subprocess.Popen(["termux-notification", "--id", str(nid), "--title", title, "--content", body,
+                          "--priority", "high", "--vibrate", "300,150,300", "--sound"])
+
+
+def ai_post(v):
+    """OTC AI signals also appear in the app's 'Signals sent as notifications' list (OTC AI mode only)."""
+    if load_settings().get("mkt") != "ai":
+        return
+    for x in SIGNALS:
+        if x.get("id") == v.get("id"):
+            x.update(v)
+            break
+    else:
+        if "pair" in v:
+            SIGNALS.append(v)
+    del SIGNALS[:-200]
 
 
 def load_settings():
@@ -400,7 +439,7 @@ def num(x, lo, hi):
 def clean_settings(v):
     """Only accept known keys with sane values (the background watcher reads these)."""
     out = {}
-    if v.get("mkt") in ("fx", "otc", "tf", "bb", "rs", "eg", "as", "ag", "fr", "dv"):
+    if v.get("mkt") in ("fx", "otc", "tf", "bb", "rs", "eg", "as", "ag", "fr", "dv", "ai"):
         out["mkt"] = v["mkt"]
     names = {k[:3] + "/" + k[3:] if "-OTC" not in k else k[:3] + "/" + k[3:] for k in ASSETS}
     if isinstance(v.get("pairs"), list):
@@ -518,6 +557,14 @@ def make_handler(store):
                 return self._json({"status": "ok", "trades": sorted(RESULTS.values(), key=lambda x: x.get("closeT") or 0)[-5000:]})
             if u.path == "/api/settings":
                 return self._json(load_settings())
+            if u.path in ("/api/ai/state", "/api/ai/report"):
+                eng = AI["engine"]
+                if eng is None:
+                    return self._json({"status": "off", "message": "The OTC AI engine is not running (started with --no-ai?)."})
+                try:
+                    return self._json(_finite(eng.snapshot() if u.path == "/api/ai/state" else eng.report()))
+                except Exception as e:  # noqa: BLE001
+                    return self._json({"status": "error", "message": str(e)[:160]})
             if u.path in STATIC:
                 name, ctype = STATIC[u.path]
                 p = os.path.join(WEB, name)
@@ -531,7 +578,8 @@ def make_handler(store):
             host = (self.headers.get("Host") or "").split(":")[0]
             origin = self.headers.get("Origin")
             # same phone only, JSON only (a web page elsewhere cannot send this), small bodies only
-            if host not in ("localhost", "127.0.0.1") or u.path not in ("/api/settings", "/api/signals", "/api/heartbeat", "/api/test-notify", "/api/results"):
+            if host not in ("localhost", "127.0.0.1") or u.path not in ("/api/settings", "/api/signals", "/api/heartbeat", "/api/test-notify", "/api/results",
+                                                                                "/api/ai/train", "/api/ai/rollback", "/api/ai/margin"):
                 return self._send(403, b"forbidden", "text/plain")
             if origin and urlparse(origin).hostname not in ("localhost", "127.0.0.1"):
                 return self._send(403, b"forbidden", "text/plain")
@@ -546,6 +594,20 @@ def make_handler(store):
                     raise ValueError
             except (ValueError, UnicodeDecodeError):
                 return self._json({"status": "error", "message": "bad settings"}, 400)
+            if u.path.startswith("/api/ai/"):   # OTC AI engine controls: train, roll back a model, choose the safety margin
+                eng = AI["engine"]
+                if eng is None:
+                    return self._json({"status": "off"})
+                if u.path == "/api/ai/train":
+                    return self._json({"status": "ok" if eng.train_now("button in the app") else "busy"})
+                if u.path == "/api/ai/rollback":
+                    e = v.get("expiry")
+                    if e not in eng.cfg["expiries"]:
+                        return self._json({"status": "error", "message": "bad expiry"}, 400)
+                    ver = eng.rollback(e)
+                    return self._json({"status": "ok" if ver else "error", "version": ver, "message": None if ver else "no fallback model to restore"})
+                m = v.get("margin")
+                return self._json({"status": "ok" if eng.set_margin(m) else "error"})
             if u.path == "/api/results":  # graded signals from the background watcher
                 rows = v.get("trades")
                 if not isinstance(rows, list):
@@ -635,7 +697,7 @@ def sync_watchers():
     if not port or not node:
         return
     mkt = load_settings().get("mkt") or "fx"
-    want = [""]
+    want = [] if mkt == "ai" else [""]   # OTC AI: the engine inside this server sends its own notifications
     with WATCH["lock"]:
         procs = WATCH["procs"]
         for k in list(procs):
@@ -650,6 +712,9 @@ def sync_watchers():
                 procs[k] = subprocess.Popen([node, os.path.join(HERE, "watcher.js"), "--port", str(port)], cwd=HERE)
                 WATCH["mkt"] = mkt
                 log("Background watcher now follows: " + {"fx": "Forex & commodities", "otc": "OTC", "tf": "Trendline + Fib", "bb": "Bollinger + EMA 200", "rs": "RSI + BB snap-back", "eg": "End Game (AI RSI Reversal)", "as": "All strategies", "ag": "Alligator + RSI 50", "fr": "Fractal + RSI 50", "dv": "Darvas Box breakout"}.get(mkt, mkt) + " only.")
+        if not want and WATCH.get("mkt") != mkt:
+            WATCH["mkt"] = mkt
+            log("OTC AI mode: notifications come from the OTC AI engine in this server.")
 
 
 def stop_watchers():
@@ -694,7 +759,17 @@ def main():
             sys.exit(1)
     if isinstance(client, IQClient):
         threading.Thread(target=client.watchdog, daemon=True).start()
-    srv = QuietServer(("127.0.0.1", port), make_handler(Store(client)))
+    store = Store(client)
+    if "--no-ai" not in sys.argv:
+        try:
+            from otc_ai.engine import Engine
+            AI["engine"] = Engine(store, HERE, settings=load_settings, notify=ai_notify, post=ai_post, log=log,
+                                  demo=isinstance(client, DemoClient))
+            AI["engine"].start()
+            log("OTC AI engine started (signals only, OTC candles, uses this server's IQ Option connection).")
+        except Exception as e:  # noqa: BLE001  (the rest of the app keeps working)
+            log("OTC AI engine could not start: " + str(e)[:160])
+    srv = QuietServer(("127.0.0.1", port), make_handler(store))
     log(f"Premamulu Live is running. Open  http://localhost:{port}  in Chrome on this phone.")
     log("Keep Termux open. Press Ctrl+C to stop.")
     import signal

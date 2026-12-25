@@ -224,6 +224,156 @@ from its own mode.
 - Not scanned: Trendline + Fib (5-second candles) and the AI Forex / OTC modes. A backtest is history, not a promise.
   Signals only. Test: `node live/tests/all_strategies_test.js`.
 
+## 🤖 OTC AI signals mode (1-minute OTC candles, 2 / 3 / 5 / 10-minute expiries)
+
+**Signals only.** Neither the engine nor the app can place a trade, and `tests/otc_ai_test.py` checks this on every run. There is no stake management and no martingale. The AI probability is the model's estimate, **not a proven win rate**.
+
+### How it works
+The engine (`live/otc_ai/`) runs inside `server.py`. It uses the server's **existing** read-only IQ Option connection and opens no connection of its own. It reads only OTC assets: EUR/USD, EUR/JPY, GBP/USD and USD/JPY OTC. Normal forex data is refused.
+
+Every minute, about 2 seconds after a 1-minute candle closes on IQ Option's clock, it does the following for each asset:
+
+1. **Data check.** It needs at least 200 candles. The data must be fresh (the newest candle closed at most 150 s ago), with no missing candle in the last 120 and no invalid OHLC. Otherwise: NO TRADE.
+2. **Market regime.** One of: TRENDING_BULLISH, TRENDING_BEARISH, SIDEWAYS, HIGH_VOLATILITY or UNCERTAIN.
+3. **Strategies allowed in that regime.** Trending allows A and C. Sideways allows B. High volatility and uncertain allow none.
+   - **A, EMA trend pullback.**
+     - CALL needs all of: EMA20 > EMA50; EMA50 rising; ADX > 20; RSI 50–68; a pullback to EMA20 within the last 3 candles; a bullish candle that closes above the previous high; price above EMA50.
+     - PUT is the mirror image.
+     - No trade if: ADX < 18; EMA20/50 crossed in the last 10 candles; or the candle range is above 3 ATR.
+   - **B, Bollinger mean reversion.**
+     - CALL needs all of: a touch of the lower band (20, 2); RSI below 30; Stochastic (5, 3, 3) crossing up below 20; a bullish rejection candle (lower wick at least 30% of the range); a close back inside the band; ADX below 22.
+     - PUT is the mirror image (upper band, RSI above 70, Stochastic above 80).
+   - **C, S/R breakout retest.**
+     - The level is the high or low of the 30 candles before the breakout.
+     - The breakout candle must close at least 0.15 ATR beyond the level.
+     - Price must retest the level within 5 candles without closing back through it.
+     - Then a confirmation candle, EMA20/50 in the trade's direction, and ADX above 18.
+     - Rejected: false breakouts and abnormal breakout candles (range above 3 ATR).
+4. **AI model.** There is one model per expiry: **OTC_AI_2M, OTC_AI_3M, OTC_AI_5M and OTC_AI_10M**.
+   - Each gives a separate CALL probability and PUT probability, from 48 features: trend, momentum, volatility, candle shape, structure, strategy and regime flags, asset and time of day.
+   - Probabilities are calibrated with Platt scaling.
+5. **Decision.** The engine gives CALL or PUT only when all of these hold:
+   - an allowed strategy confirms, and no two strategies disagree;
+   - the model's probability for that side is at least **break-even 1/(1+payout) + safety margin**. The margin defaults to +5%; +3%, +5% and +8% are all tested.
+   - the opposite side's probability is below that line;
+   - the asset and expiry are not below break-even in past signals.
+
+   Otherwise the decision is **NO TRADE**, with the reason. A signal is never forced.
+
+### Signals and results
+Each signal has these fields:
+
+| Field | |
+|---|---|
+| ID | |
+| Asset | |
+| Direction | |
+| Expiry | |
+| Signal candle | |
+| Entry time | the start of the next candle |
+| Entry reference price | |
+| CALL and PUT probability | |
+| Threshold | |
+| Regime | |
+| Strategy | |
+| Payout | |
+| Model version | |
+
+A signal goes through these steps:
+
+1. GENERATED
+2. PENDING_ENTRY (you have 15 s to enter)
+3. ACTIVE
+4. EXPIRED
+5. Then one of:
+   - **WIN**, **LOSS** or **TIE**: graded with the actual open of the entry candle and the close at expiry;
+   - **EXPIRED_UNFILLED**: the candles needed to grade it are missing. This is never counted as a win or a loss.
+
+The same asset, direction, expiry and candle can never give a second signal.
+
+Notifications come from the server, only while 🤖 OTC AI is the selected mode. The Node background watcher is not used in this mode.
+
+### Training, validation and rollback
+- **History.** At start-up the engine stores up to 10,000 candles per asset in `otc_ai.db` (SQLite, all times UTC). It adds every new candle after that.
+- **Walk-forward testing.** Models are tested chronologically, with an expanding window and 4 folds. Training rows whose outcome overlaps the test period are **purged**, followed by a 5-candle **embargo**. Each model is then calibrated on the newest 20% of its training data.
+- **Validation gate.** A model is used only if all of these hold:
+  - its out-of-sample Brier score is no worse than a constant guess;
+  - its average prediction is within 3% of the real rate;
+  - it is not worse than the current model on the newest period.
+
+  If no model passes, that expiry says NO TRADE. That is the honest result, not a fault.
+- **Versions.** Every version is kept. The previous production model becomes the **fallback**, and **Roll back** (Models tab) restores it. A model that fails to load also gives NO TRADE, and the error is shown.
+- **Schedule.** Retraining runs daily at 03:00 UTC, and at first start when no model exists. You can also press **Train / validate now**.
+- **Monitoring.** A daily check warns you (notification and app) when the last 50 signals of an expiry won more than 5% below break-even.
+- **Trainer.** It uses XGBoost if the `xgboost` library is installed. Otherwise it uses a built-in XGBoost-style boosted-tree trainer in pure Python (numpy is used if present). Termux cannot install xgboost, so the phone uses the built-in trainer. No new install is needed.
+
+### The app screen (choose 🤖 OTC AI signals)
+- **Live:** regime, strategies A/B/C, and CALL %, PUT % and the decision with its reason for every expiry of every asset. Also the payout, break-even, safety-margin selector and engine health.
+- **Signals:** every signal with its lifecycle status, entry and exit.
+- **Performance:**
+  - overall, by expiry, asset, strategy, regime and model version;
+  - daily and weekly;
+  - win rate, units, max drawdown and profit factor;
+  - **AI probability vs actual result** (calibration).
+- **Models:** the production version, out-of-sample Brier and log loss, top features, version history, and the train and roll-back buttons.
+- **Backtest:** the walk-forward out-of-sample report at margins +3/+5/+8%, compared with strategies only (no AI). It is broken down by strategy, asset and regime, with calibration.
+
+### Command line (Termux)
+```
+cd ~/PAP99/live
+python3 tools/otc_ai_cli.py status
+python3 tools/otc_ai_cli.py backtest --payout 85            # walk-forward report, saves nothing
+python3 tools/otc_ai_cli.py backtest --payout 85 --expiry 300
+python3 tools/otc_ai_cli.py train --payout 85               # promotes only validated models
+python3 tools/otc_ai_cli.py rollback --expiry 300
+```
+
+### Settings
+`live/otc_ai_config.json` is created at first start. Every parameter is in it, including:
+- strategy periods and thresholds;
+- regime limits;
+- model size;
+- margin, entry window and stale-data limit;
+- retrain hour;
+- history length.
+
+Restart the server after editing it.
+
+The payout comes from the app's payout setting. Set it to the payout IQ Option shows you; the engine does **not** read IQ Option's live payout.
+
+### Files
+| File | What it is |
+|---|---|
+| `otc_ai.db` | The database. Its tables: `market_candles`, `feature_snapshots`, `strategy_results`, `trading_signals`, `signal_outcomes`, `model_performance`, `model_versions` |
+| `otc_ai_models/` | The models |
+| `otc_ai.log` | The log, one JSON line per event |
+
+All of them are git-ignored. With `--demo-data` the engine uses separate `_demo` files, so fake candles never mix with real data. Use `--no-ai` to start the server without the engine.
+
+### Paper mode and limitations
+- **Every signal is paper-tracked automatically** and graded from real quotes. Use the Performance tab for at least a few hundred signals before trusting anything.
+- Fewer than about 300 graded signals is too few to judge.
+- The built-in trainer is slower than XGBoost: the first training on a phone can take several minutes.
+- OTC prices are generated by the broker, so a pattern found in the past can stop working at any time. The daily check and the validation gate catch this only after it shows in the results.
+
+### Tests
+`python3 tests/otc_ai_test.py` runs 87 checks, covering:
+- strategies A, B and C with exact fixtures, and all five regimes;
+- features with no look-ahead, labels and settlement;
+- thresholds and every NO TRADE rule, and margins of 3, 5 and 8%;
+- the metrics;
+- booster save/load and calibration;
+- the validation gate: noise is rejected, a real pattern is accepted;
+- fallback and rollback, and model load failure;
+- signal dedupe, refusal of non-OTC data, and database failure;
+- stale data, missing data, invalid OHLC and connection drops;
+- the full signal lifecycle;
+- **no order execution**:
+  - the engine touches only `candles()` and `server_now()`;
+  - no buy, sell, place or order calls and no network imports in `otc_ai`;
+  - the server sends only `get-candles`;
+  - `IQClient` has no buy, sell or place methods.
+
 ## 📦 Darvas Box breakout strategy mode (1-minute candles, 1-minute trades)
 
 A separate mode, built from the IQ Option OTC video you sent ("Darvas box indicator… breakout"). Tap **📦 Darvas Box breakout**. Other strategies are not changed.

@@ -5,3 +5,9 @@ live/watch_state.json
 live/watch_state_*.json
 live/results.json
 live/auto.json
+live/otc_ai*.db
+live/otc_ai*.db-*
+live/otc_ai*.log
+live/otc_ai*.log.1
+live/otc_ai_config*.json
+live/otc_ai_models*/

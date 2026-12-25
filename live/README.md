@@ -169,6 +169,7 @@ At 85% payout a strategy needs **more than 54.1% wins** to break even. These are
 * **🎯 End Game (AI RSI Reversal):** new, no live results yet. Backtest it on your pairs before trading it.
 * **🐊 Alligator + RSI 50:** new, 30-second candles with a 1-minute expiry. No live results yet. Run its backtest first.
 * **🔺 Fractal + RSI 50:** new, from your video. 1-minute trades on every candle of a cycle. No live results yet; run its backtest first.
+* **📊 EMA 95 + MACD + Woodies CCI:** new, from your OTC video. 2-minute trades. No live results yet; run its backtest first.
 * **Forex & commodities, OTC:** the general analysis modes, unchanged.
 
 If ZigZag or All 3 was selected on the phone, the app switches to Bollinger + EMA 200 and says so in the log.
@@ -222,6 +223,45 @@ from its own mode.
 - **Notifications**: the background watcher follows this mode too and names the strategy and expiry in every alert.
 - Not scanned: Trendline + Fib (5-second candles) and the AI Forex / OTC modes. A backtest is history, not a promise.
   Signals only. Test: `node live/tests/all_strategies_test.js`.
+
+## 📊 EMA 95 + MACD + Woodies CCI strategy mode (1-minute candles, 2-minute trades)
+
+A separate mode, built from the IQ Option OTC strategy video you sent. Tap **📊 EMA 95 + MACD + Woodies CCI**. Other strategies are not changed.
+
+**Indicators, as set in the video:**
+* **Moving Average:** EMA, period 95.
+* **MACD:** 12, 26, 9 (default periods).
+* **Woodies CCI:** CCI Turbo period 11, CCI period 14, source close.
+
+**Signals** (all three must agree on a closed 1-minute candle):
+
+| | BUY ▲ | SELL ▼ |
+|---|---|---|
+| EMA 95 | a green candle closes above EMA 95 after price was below it (cross within the last 2 candles) | a red candle closes below EMA 95 after price was above it |
+| MACD | MACD line above its signal line and rising | MACD line below its signal line and falling |
+| Woodies CCI | CCI Turbo and CCI both above 0 | both below 0 |
+| Trade | at the start of the next candle, expiry 2 minutes | same |
+
+There is one signal per setup: the first candle on which all three agree.
+
+**Honest notes:**
+* In the video the trader enters during a forming candle, by eye. The app uses closed candles only, so its entries can be a little later.
+* "Lines in a sell position" is read as both Woodies CCI lines below 0.
+* The speaker showed only 3 trades, all wins. That proves nothing; run the backtest on your own pairs first.
+
+**Card:** BUY / SELL / WAIT with a countdown. It shows:
+* ticks for the three rules;
+* the CCI values;
+* a mini chart with EMA 95;
+* the Setup bar (how many rules are met, not a win chance);
+* the real live win rate, shown from 100 trades.
+
+**Panel:**
+* A chart with candles, EMA 95, MACD and Woodies CCI, plus signal arrows.
+* The live record, also by asset, with CSV download.
+* A backtest report: 2-min expiry, CALL vs PUT, both halves of the data, and the same signals with 1-min and 3-min expiry for comparison. It warns below 300 trades.
+
+Test: `node live/tests/ema_macd_woodies_test.js`. Signals only: no auto-trading, constant stake, no martingale.
 
 ## 🔺 Fractal + RSI 50 strategy mode (1-minute candles, 1-minute trades)
 

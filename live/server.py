@@ -386,6 +386,8 @@ def load_settings():
             v = v if isinstance(v, dict) else {}
             if v.get("mkt") in ("zz", "combo", "al"):   # removed strategies (not profitable): Bollinger + EMA 200 instead, as in the app
                 v.update({"mkt": "bb", "exp": 5})
+            if v.get("mkt") == "wm":   # EMA 95 + MACD + Woodies CCI was removed: All strategies instead, as in the app
+                v.update({"mkt": "as", "exp": 1})
             return v
     except (OSError, ValueError):
         return {}
@@ -398,7 +400,7 @@ def num(x, lo, hi):
 def clean_settings(v):
     """Only accept known keys with sane values (the background watcher reads these)."""
     out = {}
-    if v.get("mkt") in ("fx", "otc", "tf", "bb", "rs", "eg", "as", "ag", "fr", "wm"):
+    if v.get("mkt") in ("fx", "otc", "tf", "bb", "rs", "eg", "as", "ag", "fr"):
         out["mkt"] = v["mkt"]
     names = {k[:3] + "/" + k[3:] if "-OTC" not in k else k[:3] + "/" + k[3:] for k in ASSETS}
     if isinstance(v.get("pairs"), list):
@@ -647,7 +649,7 @@ def sync_watchers():
             if k not in procs:
                 procs[k] = subprocess.Popen([node, os.path.join(HERE, "watcher.js"), "--port", str(port)], cwd=HERE)
                 WATCH["mkt"] = mkt
-                log("Background watcher now follows: " + {"fx": "Forex & commodities", "otc": "OTC", "tf": "Trendline + Fib", "bb": "Bollinger + EMA 200", "rs": "RSI + BB snap-back", "eg": "End Game (AI RSI Reversal)", "as": "All strategies", "ag": "Alligator + RSI 50", "fr": "Fractal + RSI 50", "wm": "EMA 95 + MACD + Woodies CCI"}.get(mkt, mkt) + " only.")
+                log("Background watcher now follows: " + {"fx": "Forex & commodities", "otc": "OTC", "tf": "Trendline + Fib", "bb": "Bollinger + EMA 200", "rs": "RSI + BB snap-back", "eg": "End Game (AI RSI Reversal)", "as": "All strategies", "ag": "Alligator + RSI 50", "fr": "Fractal + RSI 50"}.get(mkt, mkt) + " only.")
 
 
 def stop_watchers():

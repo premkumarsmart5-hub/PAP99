@@ -331,7 +331,8 @@ data = {a: walk(3200, seed=40 + n) for n, a in enumerate(C.OTC_ASSETS)}
 d3 = tempfile.mkdtemp()
 store = RecordingStore(data)
 sent, posted = [], []
-eng = E.Engine(store, d3, settings=lambda: {"payout": 85}, notify=lambda *a: sent.append(a), post=posted.append, log=lambda *a: None, demo=True)
+SET = {"payout": 85, "mkt": "ai", "exp": 2}
+eng = E.Engine(store, d3, settings=lambda: SET, notify=lambda *a: sent.append(a), post=posted.append, log=lambda *a: None, demo=True)
 eng.cfg["history_candles"] = 3000
 eng.collect_history()
 
@@ -347,19 +348,20 @@ orig_eval, orig_load = E.evaluate, eng.reg.load
 E.evaluate = lambda X, i: dict(orig_eval(X, i), regime="TRENDING_BULLISH", eligible=["A", "C"], confirm=[("A", 1)])
 eng.reg.load = lambda e: FakeModel()
 eng.tick()
-sigs = eng.db.signals(limit=100)
+AI_ONLY = ("s.mode='ai'", ())
+sigs = eng.db.signals(*AI_ONLY, limit=100)
 ok("engine: a confirmed setup + model above threshold creates CALL signals for every asset and expiry", len(sigs) == 16 and all(s["direction"] == "CALL" for s in sigs), len(sigs))
 ok("engine: signals are announced (notification + app list) and move to PENDING_ENTRY", len(sent) == 16 and len(posted) == 16 and all(s["status"] == "PENDING_ENTRY" for s in sigs))
 eng.tick()
-ok("engine: the same candle never gives a second signal", len(eng.db.signals(limit=100)) == 16)
+ok("engine: the same candle never gives a second signal", len(eng.db.signals(*AI_ONLY, limit=100)) == 16)
 E.evaluate, eng.reg.load = orig_eval, orig_load
 eng.reg.load = lambda e: None
 for step in range(11):
     Clock.t += 60
     eng.tick()
-st = [s["status"] for s in eng.db.signals(limit=100)]
+st = [s["status"] for s in eng.db.signals(*AI_ONLY, limit=100)]
 ok("lifecycle: every signal is graded WIN / LOSS / TIE after expiry", all(x in ("WIN", "LOSS", "TIE") for x in st), set(st))
-g = eng.db.signals(limit=100)[0]
+g = eng.db.signals(*AI_ONLY, limit=100)[0]
 cand = {x["t"]: x for x in data[g["asset"]]}
 en, ex = cand[g["entry_ts"]]["o"], cand[g["expiry_ts"] - 60]["c"]
 ok("settlement uses the entry candle open and the close at expiry", g["entry_price"] == en and g["exit_price"] == ex
@@ -381,6 +383,77 @@ Clock.t = float(T0 + 60 * 3200 + 3600)   # the feed stopped an hour ago
 eng.tick()
 ok("stale data -> NO TRADE", all(not a["data_ok"] and "stale" in a["why"] for a in eng.assets.values()))
 snap = json.dumps(eng.snapshot())
+
+# ---------------------------------------------------------------- strategy modes OTC A / B / C (one strategy alone)
+def forced(k, d, rg="TRENDING_BULLISH"):
+    def ev(X, i):
+        r = orig_eval(X, i)
+        res = {q: dict(v, dir=0) for q, v in r["results"].items()}
+        res[k] = dict(res[k], dir=d, why="forced")
+        return dict(r, regime=rg, results=res, eligible=list(S.ELIGIBLE[rg]), confirm=[])
+    return ev
+
+
+Clock.t = float(T0 + 60 * 3100 + 2)
+sent.clear(); posted.clear()
+SET.update(mkt="ob", exp=3)
+E.evaluate = forced("B", -1, "SIDEWAYS")
+eng.tick()
+ob = eng.db.signals("s.mode='ob'", (), 100)
+ok("mode B: a B setup is recorded at all 4 expiries for every asset, without needing the AI", len(ob) == 16 and all(q["direction"] == "PUT" and q["strategy"] == "B" for q in ob), len(ob))
+ok("mode B: no A / C / AI signals from a B-only setup", not eng.db.signals("s.mode IN ('oa','oc') AND s.candle_ts=?", (ob[0]["candle_ts"],), 10)
+   and not eng.db.signals("s.mode='ai' AND s.candle_ts=?", (ob[0]["candle_ts"],), 10))
+ok("mode B: notifications only for the selected mode and expiry (3 min)", len(sent) == 4 and all("3 min" in t[0] and "OTC B" in t[0] for t in sent), [t[0] for t in sent][:2])
+eng.tick()
+ok("mode B: the same candle never gives a second signal", len(eng.db.signals("s.mode='ob'", (), 100)) == 16)
+Clock.t += 60
+sent.clear()
+SET.update(mkt="ai")
+eng.tick()
+ok("strategy-mode signals are silent while another mode is selected (recorded only)", len(eng.db.signals("s.mode='ob'", (), 100)) == 32 and not sent)
+Clock.t += 60
+E.evaluate = forced("A", 1, "HIGH_VOLATILITY")
+eng.tick()
+ok("mode A: no signal in high volatility", not eng.db.signals("s.mode='oa' AND s.candle_ts>=?", (int(Clock.t) - 120,), 100) and all(a["modes"]["oa"]["why"].startswith("high volatility") for a in eng.assets.values()))
+Clock.t += 60
+E.evaluate = forced("C", 1)
+SET.update(mkt="oc", exp=10)
+sent.clear()
+eng.tick()
+ok("mode C: CALL recorded at 4 expiries, notified at 10 min only", len(eng.db.signals("s.mode='oc'", (), 100)) == 16 and len(sent) == 4 and all("10 min" in t[0] for t in sent))
+E.evaluate = orig_eval
+for step in range(12):
+    Clock.t += 60
+    eng.tick()
+gr = [q for q in eng.db.signals("s.mode IN ('oa','ob','oc') AND s.candle_ts>=?", (T0 + 60 * 3099,), 500) if q["expiry_ts"] <= Clock.t - 60]
+ok("strategy-mode signals are graded like AI signals", gr and all(q["status"] in ("WIN", "LOSS", "TIE") for q in gr), len(gr))
+sm = eng.stats(mode="ob")
+ok("each mode has its own performance numbers", sm["all"]["signals"] == 32 and set(sm["by_expiry"]) == {"120", "180", "300", "600"} and eng.stats()["all"]["signals"] == 16)
+sn = eng.snapshot()
+ok("snapshot has the three modes", set(sn["modes"]) == {"oa", "ob", "oc"} and len(sn["modes"]["ob"]["signals"]) == 32)
+
+from otc_ai.backtest import standalone  # noqa: E402
+bt = standalone({"EURUSD-OTC": data["EURUSD-OTC"][:3000]}, CFG, 0.85)
+cut = standalone({"EURUSD-OTC": data["EURUSD-OTC"][:2000]}, CFG, 0.85)
+X = S.Analysis(data["EURUSD-OTC"][:3000], CFG)
+nA = sum(1 for i in range(200, X.n - 1) if S.strategy_a(X, i)["dir"] and S.regime(X, i) != "HIGH_VOLATILITY" and F.label(X, i, 120))
+ok("strategy backtest: every A setup counted once per expiry", bt["A"]["120"]["all"]["signals"] == nA, (bt["A"]["120"]["all"]["signals"], nA))
+ok("strategy backtest: random prices are near 50% (no fake edge)", all(abs((bt[k]["120"]["all"]["win_rate"] or 0.5) - 0.5) < 0.1 for k in "AC"))
+ok("strategy backtest: no look-ahead (a shorter history gives a subset)", cut["A"]["120"]["all"]["signals"] <= bt["A"]["120"]["all"]["signals"])
+
+import sqlite3  # noqa: E402
+old = DB.__module__
+from otc_ai import db as DBM  # noqa: E402
+oldschema = DBM.SCHEMA.replace("created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, mode TEXT NOT NULL DEFAULT 'ai',\n  UNIQUE (mode, asset, direction, expiry, candle_ts));",
+                               "created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE (asset, direction, expiry, candle_ts));")
+pth = os.path.join(d3, "old.db")
+con = sqlite3.connect(pth)
+con.executescript(oldschema)
+con.execute("INSERT INTO trading_signals VALUES ('x','EURUSD-OTC','CALL',120,1,2,3,1.1,NULL,.6,.3,.59,'S','B',.85,'v','WIN',1,1)")
+con.commit(); con.close()
+mdb = DB(pth, log=lambda *a: None)
+ok("old database upgraded: old signals kept as OTC AI, strategy signal allowed on the same candle",
+   oldschema != DBM.SCHEMA and mdb.signals()[0]["mode"] == "ai" and mdb.add_signal(dict(mdb.signals()[0], id="y", mode="ob")))
 ok("snapshot (the app's /api/ai/state) is JSON", len(snap) > 1000)
 
 # ---------------------------------------------------------------- signal only: no order execution anywhere

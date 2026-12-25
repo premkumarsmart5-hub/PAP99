@@ -169,6 +169,7 @@ At 85% payout a strategy needs **more than 54.1% wins** to break even. These are
 * **🎯 End Game (AI RSI Reversal):** new, no live results yet. Backtest it on your pairs before trading it.
 * **🐊 Alligator + RSI 50:** new, 30-second candles with a 1-minute expiry. No live results yet. Run its backtest first.
 * **🔺 Fractal + RSI 50:** new, from your video. 1-minute trades on every candle of a cycle. No live results yet; run its backtest first.
+* **📦 Darvas Box breakout:** new, from your OTC video. 1-minute trades. No live results yet; run its backtest first.
 * **Forex & commodities, OTC:** the general analysis modes, unchanged.
 
 If ZigZag or All 3 was selected on the phone, the app switches to Bollinger + EMA 200 and says so in the log.
@@ -222,6 +223,38 @@ from its own mode.
 - **Notifications**: the background watcher follows this mode too and names the strategy and expiry in every alert.
 - Not scanned: Trendline + Fib (5-second candles) and the AI Forex / OTC modes. A backtest is history, not a promise.
   Signals only. Test: `node live/tests/all_strategies_test.js`.
+
+## 📦 Darvas Box breakout strategy mode (1-minute candles, 1-minute trades)
+
+A separate mode, built from the IQ Option OTC video you sent ("Darvas box indicator… breakout"). Tap **📦 Darvas Box breakout**. Other strategies are not changed.
+
+**Indicator:** Darvas Box. The green line is the box top and the red line is the box bottom.
+
+**Signals:**
+
+| | BUY ▲ | SELL ▼ |
+|---|---|---|
+| Signal | a 1-minute candle closes **above the box top** (first close outside) | a candle closes **below the box bottom** |
+| Trade | at the start of the next candle, expiry 1 minute | same |
+
+**Honest notes:**
+* The video never shows the Darvas Box settings. The app uses the common period-5 Darvas Box (the usual TradingView formula), so its lines can differ slightly from IQ Option's.
+* A box only counts once it is set, so nothing looks ahead.
+* The trader enters during the breakout candle, by eye. The app waits for the candle to close.
+* The speaker barely explains the rules. They claim "99% accuracy" from a handful of trades, which is not proof. Run the backtest on your own pairs first.
+
+**Card:** BUY / SELL / WAIT with a countdown. It shows:
+* the box top and bottom;
+* whether the candle closed outside the box;
+* a mini chart with the box lines;
+* the real live win rate, shown from 100 trades.
+
+**Panel:**
+* A chart with the box and breakout arrows.
+* The live record, also by asset, with CSV download.
+* A backtest report: 1-min expiry, CALL vs PUT, both halves of the data, and the same signals with 2-min and 3-min expiry for comparison. It warns below 300 trades.
+
+Test: `node live/tests/darvas_box_test.js`. Signals only: no auto-trading, constant stake, no martingale.
 
 ## 🔺 Fractal + RSI 50 strategy mode (1-minute candles, 1-minute trades)
 

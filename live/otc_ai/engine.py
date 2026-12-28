@@ -19,12 +19,16 @@ from datetime import datetime, timezone
 from . import config as C
 from . import metrics as M
 from . import model as MD
+from .backtest import standalone
 from .db import DB
 from .decide import decide, break_even
 from .features import row
 from .indicators import ok
 from .strategies import Analysis, evaluate, NAMES
 
+# strategy modes: one strategy alone, signal whenever its own rules are met (the AI probability is shown, not required)
+MODES = {"oa": "A", "ob": "B", "oc": "C"}
+MODE_NAMES = {"ai": "OTC AI", "oa": "OTC A · EMA trend pullback", "ob": "OTC B · Bollinger reversion", "oc": "OTC C · breakout retest"}
 LIFE = ("GENERATED", "PENDING_ENTRY", "ACTIVE", "EXPIRED", "WIN", "LOSS", "TIE", "EXPIRED_UNFILLED")
 
 
@@ -85,6 +89,7 @@ class Engine:
         self.backfill = {"done": False, "progress": ""}
         self.health = {"last_tick": None, "tick_ms": None, "errors": [], "alerts": []}
         self.last_monitor = None
+        self.sbt = {"running": False, "at": None, "result": None, "payout": None, "error": None}   # strategy-alone backtest
         self.stop = threading.Event()
         self.lock = threading.Lock()
 
@@ -149,6 +154,28 @@ class Engine:
         finally:
             self.train.update(running=False, progress="")
 
+    def backtest_now(self):
+        """Backtest of strategies A, B and C on their own, on the stored history (background thread)."""
+        with self.lock:
+            if self.sbt["running"]:
+                return False
+            self.sbt["running"] = True
+        threading.Thread(target=self._backtest, daemon=True).start()
+        return True
+
+    def _backtest(self):
+        try:
+            data = {a: self.db.candles(a, self.sec) for a in self.cfg["assets"]}
+            po = self.payout()
+            res = standalone(data, self.cfg, po)
+            self.sbt.update(result=res, at=int(time.time()), payout=po, error=None)
+            self.log("strategy backtest done: " + ", ".join("%s %d signals at 2 min" % (k, v["120"]["all"]["signals"]) for k, v in res.items() if "120" in v))
+        except Exception as e:  # noqa: BLE001
+            self.sbt["error"] = str(e)[:200]
+            self.log("strategy backtest failed: " + str(e)[:200], trace=traceback.format_exc()[-800:])
+        finally:
+            self.sbt["running"] = False
+
     def rollback(self, e):
         v = self.reg.rollback(e)
         self.log("rollback %s -> %s" % (C.MODEL_NAMES.get(e, e), v))
@@ -162,6 +189,7 @@ class Engine:
     def run(self):
         self.log("engine started (%s data, signals only)" % ("DEMO" if self.demo else "IQ Option OTC"))
         self.collect_history()
+        self.backtest_now()
         if not any(self.reg.production(e) for e in self.cfg["expiries"]):
             self.train_now("first start")
         while not self.stop.is_set():
@@ -188,6 +216,8 @@ class Engine:
             self.train_now("daily schedule")
         elif not any(self.reg.production(e) for e in self.cfg["expiries"]) and (not last or time.time() - last > 6 * 3600):
             self.train_now("no validated model yet")
+        if not self.sbt["running"] and (not self.sbt["at"] or time.time() - self.sbt["at"] > 6 * 3600 or self.sbt["payout"] != self.payout()):
+            self.backtest_now()
         if self.last_monitor != today:
             self.last_monitor = today
             self.monitor()
@@ -244,49 +274,70 @@ class Engine:
             probs_all[str(e)] = probs
             models[str(e)] = bnd.version if bnd else None
             if d["action"] != "NO TRADE":
-                self.emit(a, d, X.c[i], X.t[i], close_t, e, ev["regime"], payout, bnd)
+                self.emit("ai", a, d["action"], probs, d["threshold"], d["strategy"], X.c[i], X.t[i], close_t, e, ev["regime"], payout, bnd.version)
+        # strategy modes: every confirmed setup is recorded at every expiry (paper), notified for the selected mode + expiry
+        st["modes"] = {}
+        for m, k in MODES.items():
+            r = ev["results"][k]
+            why = (r["why"] if not r["dir"] else "") if good else "data check: " + why
+            if good and r["dir"] and ev["regime"] == "HIGH_VOLATILITY":
+                why = "high volatility: no trade"
+            st["modes"][m] = {"dir": r["dir"] if good and ev["regime"] != "HIGH_VOLATILITY" else 0, "why": why}
+            if st["modes"][m]["dir"]:
+                for e in self.cfg["expiries"]:
+                    self.emit(m, a, "CALL" if r["dir"] > 0 else "PUT", probs_all.get(str(e)), None, k, X.c[i], X.t[i], close_t, e,
+                              ev["regime"], payout, models.get(str(e)))
         feats, _ = row(X, i, a, 0, ev)
         self.db.add_snapshot(a, X.t[i], ev["regime"], feats, probs_all, models, ev["results"], ev["eligible"])
         return st
 
     def history(self, a, e, margin, bnd):
         """Graded live signals for this asset/expiry; below 30 of them, the model's out-of-sample result for the asset."""
-        rows = self.db.signals("s.asset=? AND s.expiry=? AND o.result IN ('WIN','LOSS')", (a, e), 1000)
+        rows = self.db.signals("s.mode='ai' AND s.asset=? AND s.expiry=? AND o.result IN ('WIN','LOSS')", (a, e), 1000)
         if len(rows) >= self.cfg["decision"]["min_asset_n"]:
             return {"n": len(rows), "wins": sum(1 for r in rows if r["result"] == "WIN")}
         rep = (bnd.d.get("report") or {}) if bnd else {}
         by = (rep.get("by_asset") or {}).get(a)
         return {"n": by["wins"] + by["losses"], "wins": by["wins"]} if by else None
 
-    def emit(self, a, d, ref, candle_ts, close_t, e, regime, payout, bnd):
+    def wants(self, mode, e):
+        """Notify (phone + app list) only for the mode selected in the app; strategy modes only at the selected expiry."""
+        st = self.settings() or {}
+        if st.get("mkt") != mode:
+            return False
+        return mode == "ai" or abs(float(st.get("exp") or 0) * 60 - e) < 1
+
+    def emit(self, mode, a, direction, probs, threshold, strategy, ref, candle_ts, close_t, e, regime, payout, version):
         late = self.now() - close_t > self.cfg["decision"]["entry_window_sec"]
-        sid = "AI-%s-%d-%s-%d" % (a, e, d["action"], candle_ts)
-        s = {"id": sid, "asset": a, "direction": d["action"], "expiry": e, "candle_ts": candle_ts, "entry_ts": close_t,
-             "expiry_ts": close_t + e, "entry_ref": ref, "entry_price": None, "call_prob": d["call_prob"], "put_prob": d["put_prob"],
-             "threshold": d["threshold"], "regime": regime, "strategy": d["strategy"], "payout": payout, "model_version": bnd.version,
-             "status": "EXPIRED_UNFILLED" if late else "GENERATED", "created_at": int(time.time()), "updated_at": int(time.time())}
+        sid = "%s-%s-%d-%s-%d" % (mode.upper(), a, e, direction, candle_ts)
+        s = {"id": sid, "mode": mode, "asset": a, "direction": direction, "expiry": e, "candle_ts": candle_ts, "entry_ts": close_t,
+             "expiry_ts": close_t + e, "entry_ref": ref, "entry_price": None, "call_prob": probs["call"] if probs else None,
+             "put_prob": probs["put"] if probs else None, "threshold": threshold, "regime": regime, "strategy": strategy, "payout": payout,
+             "model_version": version, "status": "EXPIRED_UNFILLED" if late else "GENERATED", "created_at": int(time.time()), "updated_at": int(time.time())}
         if not self.db.add_signal(s):
-            return   # duplicate: this asset, direction, expiry and candle already has a signal
+            return   # duplicate: this mode, asset, direction, expiry and candle already has a signal
         if late:
             self.log("signal %s too late for its entry window: not sent" % sid)
             return
-        p = d["call_prob"] if d["action"] == "CALL" else d["put_prob"]
+        self.db.set_status(sid, "PENDING_ENTRY")
+        self.log("signal " + sid, signal=s, console=mode == "ai" or self.wants(mode, e))
+        if not self.wants(mode, e):
+            return
+        p = (probs["call"] if direction == "CALL" else probs["put"]) if probs else None
         name = a.replace("-OTC", " OTC")
         name = name[:3] + "/" + name[3:]
         t_in = datetime.fromtimestamp(close_t, timezone.utc).strftime("%H:%M:%S")
-        title = ("🟢 BUY ▲ " if d["action"] == "CALL" else "🔴 SELL ▼ ") + name + " · %d min · OTC AI" % (e // 60)
-        body = ("Enter at the START of this candle (%s UTC, within %ds): %s, expiry %d min\nAI %.1f%% (needs %.1f%%) · %s · strategy %s · %s"
-                % (t_in, self.cfg["decision"]["entry_window_sec"], "HIGHER (CALL)" if d["action"] == "CALL" else "LOWER (PUT)", e // 60,
-                   100 * p, 100 * d["threshold"], regime, d["strategy"], bnd.version))
-        self.db.set_status(sid, "PENDING_ENTRY")
-        self.log("signal " + sid, signal=s, console=True)
+        title = ("🟢 BUY ▲ " if direction == "CALL" else "🔴 SELL ▼ ") + name + " · %d min · %s" % (e // 60, MODE_NAMES[mode])
+        ai = ("AI %.1f%%" % (100 * p) + (" (needs %.1f%%)" % (100 * threshold) if threshold else "")) if p is not None else "AI: no validated model"
+        body = ("Enter at the START of this candle (%s UTC, within %ds): %s, expiry %d min\n%s · %s · strategy %s"
+                % (t_in, self.cfg["decision"]["entry_window_sec"], "HIGHER (CALL)" if direction == "CALL" else "LOWER (PUT)", e // 60, ai, regime, strategy))
         if self.notify:
             self.notify(title, body, 7900 + (candle_ts // 60 + e) % 90)
         if self.post:
-            self.post({"id": sid, "pair": name, "side": d["action"], "label": "BUY" if d["action"] == "CALL" else "SELL", "mode": "ai",
+            self.post({"id": sid, "pair": name, "side": direction, "label": "BUY" if direction == "CALL" else "SELL", "mode": mode,
                        "exp": e / 60, "closeT": close_t * 1000, "expiryAt": (close_t + e) * 1000,
-                       "until": (close_t + self.cfg["decision"]["entry_window_sec"]) * 1000, "entry": ref, "conf": round(100 * p),
-                       "info": "AI %.1f%% · %s · %s" % (100 * p, d["strategy"], regime)})
+                       "until": (close_t + self.cfg["decision"]["entry_window_sec"]) * 1000, "entry": ref, "conf": round(100 * p) if p is not None else 0,
+                       "info": "%s · strategy %s · %s" % (ai, strategy, regime)})
 
     # ------------------------------------------------------------------ lifecycle
     def update_lifecycle(self, now):
@@ -317,19 +368,20 @@ class Engine:
             self.log("result %s: %s (entry %s, exit %s)" % (s["id"], res, en, ex))
             name = s["asset"].replace("-OTC", " OTC")
             name = name[:3] + "/" + name[3:]
-            if self.notify:
-                self.notify(("✅ WIN " if res == "WIN" else "❌ LOSS " if res == "LOSS" else "➖ TIE ") + name + " " + s["direction"] + " · %d min · OTC AI" % (s["expiry"] // 60),
-                            "Entry %s → settlement %s" % (en, ex), 7990 + (s["candle_ts"] // 60) % 9)
-            if self.post:
+            show = self.wants(s.get("mode") or "ai", s["expiry"])
+            if self.notify and show:
+                self.notify(("✅ WIN " if res == "WIN" else "❌ LOSS " if res == "LOSS" else "➖ TIE ") + name + " " + s["direction"] + " · %d min · %s"
+                            % (s["expiry"] // 60, MODE_NAMES.get(s.get("mode"), "OTC AI")), "Entry %s → settlement %s" % (en, ex), 7990 + (s["candle_ts"] // 60) % 9)
+            if self.post and show:
                 self.post({"id": s["id"], "res": res[0] if res != "TIE" else "D", "exit": ex})
         elif now > s["expiry_ts"] + 600:
             self.db.set_status(s["id"], "EXPIRED_UNFILLED")
             self.log("signal %s could not be graded (missing candles): EXPIRED_UNFILLED" % s["id"])
 
     # ------------------------------------------------------------------ monitoring
-    def stats(self, rows=None):
+    def stats(self, rows=None, mode="ai"):
         po = self.payout()
-        rows = rows if rows is not None else self.db.signals("o.result IS NOT NULL", (), 20000)
+        rows = rows if rows is not None else self.db.signals("s.mode=? AND o.result IS NOT NULL", (mode,), 20000)
         tr = []
         for r in rows:
             if r["result"] not in ("WIN", "LOSS", "TIE"):
@@ -337,13 +389,14 @@ class Engine:
             day = datetime.fromtimestamp(r["candle_ts"], timezone.utc)
             tr.append({"res": {"WIN": "W", "LOSS": "L", "TIE": "D"}[r["result"]], "asset": r["asset"], "expiry": r["expiry"],
                        "strategy": r["strategy"], "regime": r["regime"], "model": r["model_version"],
-                       "prob": r["call_prob"] if r["direction"] == "CALL" else r["put_prob"], "day": day.strftime("%Y-%m-%d"),
+                       "prob": r["call_prob"] if r["direction"] == "CALL" else r["put_prob"], "direction": r["direction"], "day": day.strftime("%Y-%m-%d"),
                        "week": day.strftime("%G-W%V"), "t": r["candle_ts"]})
         tr.sort(key=lambda x: x["t"])
         out = {"payout": po, "all": M.summarize(tr, po), "by_asset": M.group(tr, "asset", po), "by_expiry": M.group(tr, "expiry", po),
-               "by_strategy": M.group(tr, "strategy", po), "by_regime": M.group(tr, "regime", po), "by_model": M.group(tr, "model", po),
+               "by_strategy": M.group(tr, "strategy", po), "by_direction": M.group(tr, "direction", po), "by_regime": M.group(tr, "regime", po), "by_model": M.group(tr, "model", po),
                "daily": M.group(tr, "day", po), "weekly": M.group(tr, "week", po),
-               "calibration": M.calibration([x["prob"] for x in tr if x["res"] != "D"], [1 if x["res"] == "W" else 0 for x in tr if x["res"] != "D"])}
+               "calibration": M.calibration([x["prob"] for x in tr if x["res"] != "D" and x["prob"] is not None],
+                                            [1 if x["res"] == "W" else 0 for x in tr if x["res"] != "D" and x["prob"] is not None])}
         out["daily"] = dict(list(out["daily"].items())[-14:])
         out["weekly"] = dict(list(out["weekly"].items())[-8:])
         return out
@@ -354,7 +407,7 @@ class Engine:
         n = self.cfg["monitor"]["window"]
         alerts = []
         for e in self.cfg["expiries"]:
-            rows = [r for r in self.db.signals("s.expiry=? AND o.result IN ('WIN','LOSS')", (e,), n)]
+            rows = [r for r in self.db.signals("s.mode='ai' AND s.expiry=? AND o.result IN ('WIN','LOSS')", (e,), n)]
             if len(rows) >= n:
                 w = sum(1 for r in rows if r["result"] == "WIN")
                 if w / len(rows) < break_even(po) - 0.05:
@@ -381,9 +434,11 @@ class Engine:
         for a in self.cfg["assets"]:
             lo, hi, n = self.db.candle_range(a, self.sec)
             data[a] = {"from": lo, "to": hi, "candles": n}
-        sig = self.db.signals(limit=60)
+        sig = self.db.signals("s.mode='ai'", (), 60)
+        modes = {m: {"name": MODE_NAMES[m], "strategy": k, "signals": self.db.signals("s.mode=?", (m,), 80), "stats": self.stats(mode=m)}
+                 for m, k in MODES.items()}
         return {"status": "ok", "demo": self.demo, "assets": self.assets, "models": models, "train": self.train, "backfill": self.backfill,
-                "health": dict(self.health, db_ok=self.db.ok, db_error=self.db.error), "data": data, "signals": sig,
+                "health": dict(self.health, db_ok=self.db.ok, db_error=self.db.error), "data": data, "signals": sig, "modes": modes, "standalone": self.sbt,
                 "stats": self.stats(), "payout": self.payout(), "margin": self.cfg["decision"]["margin"],
                 "margins_tested": self.cfg["decision"]["margins_tested"], "expiries": self.cfg["expiries"],
                 "xgboost": __import__("otc_ai.gbt", fromlist=["x"]).xgboost_available(), "now": int(self.now())}

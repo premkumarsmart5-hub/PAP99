@@ -168,7 +168,7 @@ details.rules{margin:6px 0;background:#132033;border:1px solid var(--line);borde
 <div id="main" style="display:none">
   <section class="card">
     <div class="sh">1 · Strategy</div>
-    <div id="mkt"><button data-m="fx">Forex &amp; commodities</button><button data-m="otc">OTC</button><button data-m="tf">Trendline + Fib</button><button data-m="bb">Bollinger + EMA 200</button><button data-m="rs">RSI + Bollinger snap-back</button><button data-m="eg">🎯 End Game (AI RSI Reversal)</button><button data-m="ag">🐊 Alligator + RSI 50</button><button data-m="fr">🔺 Fractal + RSI 50</button><button data-m="dv">📦 Darvas Box breakout</button><button data-m="ai">🤖 OTC AI signals</button><button data-m="as">🌐 All strategies</button></div>
+    <div id="mkt"><button data-m="fx">Forex &amp; commodities</button><button data-m="otc">OTC</button><button data-m="tf">Trendline + Fib</button><button data-m="bb">Bollinger + EMA 200</button><button data-m="rs">RSI + Bollinger snap-back</button><button data-m="eg">🎯 End Game (AI RSI Reversal)</button><button data-m="ag">🐊 Alligator + RSI 50</button><button data-m="fr">🔺 Fractal + RSI 50</button><button data-m="dv">📦 Darvas Box breakout</button><button data-m="ai">🤖 OTC AI signals</button><button data-m="oa">🅰 OTC A · EMA trend pullback</button><button data-m="ob">🅱 OTC B · Bollinger reversion</button><button data-m="oc">🅲 OTC C · breakout retest</button><button data-m="as">🌐 All strategies</button></div>
     <button id="bnBtn">🏆 Best strategy right now</button>
     <div id="bnpanel"></div>
   </section>
@@ -1494,11 +1494,15 @@ const MKTS={fx:{name:"Forex & commodities",list:FXP.concat(CMDP),TFMIN:{5:5,10:5
             rs:{name:"RSI + BB snap-back",list:OTCP.concat(FXP),TFMIN:{5:1},KC:{5:5},WIN:{5:15},EX:[5],def:["EUR/USD-OTC","GBP/USD-OTC"]},
             eg:{name:"End Game (AI RSI Reversal)",list:OTCP.concat(FXP),TFMIN:{1:1,2:1,3:1,5:1},KC:{1:1,2:2,3:3,5:5},WIN:{1:10,2:15,3:15,5:15},EX:[1,2,3,5],def:["EUR/USD-OTC","GBP/USD-OTC"]},   // 1-minute candles
             ag:{name:"Alligator + RSI 50",list:OTCP.concat(FXP),TFMIN:{},KC:{},WIN:{},EX:[],def:["EUR/USD-OTC","GBP/USD-OTC"]},   // built from the candle size (alMarket)
+            oa:Object.assign({name:"OTC A · EMA trend pullback"},{list:OTCP,TFMIN:{2:1,3:1,5:1,10:1},KC:{2:2,3:3,5:5,10:10},WIN:{2:15,3:15,5:15,10:15},EX:[2,3,5,10],def:OTCP.slice()}),
+            ob:Object.assign({name:"OTC B · Bollinger reversion"},{list:OTCP,TFMIN:{2:1,3:1,5:1,10:1},KC:{2:2,3:3,5:5,10:10},WIN:{2:15,3:15,5:15,10:15},EX:[2,3,5,10],def:OTCP.slice()}),
+            oc:Object.assign({name:"OTC C · breakout retest"},{list:OTCP,TFMIN:{2:1,3:1,5:1,10:1},KC:{2:2,3:3,5:5,10:10},WIN:{2:15,3:15,5:15,10:15},EX:[2,3,5,10],def:OTCP.slice()}),   // one strategy alone (engine in the server)
             ai:{name:"OTC AI signals",list:OTCP,TFMIN:{2:1},KC:{2:1},WIN:{2:15},EX:[2],def:OTCP.slice()},   // engine in the server: 1-min candles, 2/3/5/10-min expiries
             dv:{name:"Darvas Box breakout",list:OTCP.concat(FXP),TFMIN:{1:1},KC:{1:1},WIN:{1:10},EX:[1],def:["EUR/USD-OTC","GBP/USD-OTC","EUR/JPY-OTC"]},   // 1-minute candles and trades
             fr:{name:"Fractal + RSI 50",list:OTCP.concat(FXP),TFMIN:{1:1},KC:{1:1},WIN:{1:10},EX:[1],def:["EUR/USD-OTC","GBP/USD-OTC"]},   // 1-minute candles and trades
             as:{name:"All strategies",list:OTCP.concat(FXP),TFMIN:{1:1},KC:{1:1},WIN:{1:15,2:15,3:15,5:15,10:15},EX:[1],defExp:1,def:OTCP.concat(FXP)},   // every 1-minute strategy at once, each at its own best expiry
             otc:{name:"OTC",list:OTCP,TFMIN:{2:1,3:1,5:1},KC:{2:2,3:3,5:5},WIN:{2:20,3:25,5:30},EX:[2,3,5],def:OTCP.slice()}};
+const AIM=()=>S.mkt==="ai"||S.mkt==="oa"||S.mkt==="ob"||S.mkt==="oc";   // modes served by the OTC AI engine in the server
 let ALL,TV,TFMIN,KC,WIN,EXS;   // candle size (min), candles ahead, entry window (sec) for the active market
 const STRICT=()=>S.strict&&S.mkt!=="otc";   // OTC runs 24/7: the trading-hours filter does not apply
 const dp=v=>{v=Math.abs(+v);return v>=500?2:v>=20?3:5;};
@@ -1507,7 +1511,7 @@ const CAP=1e9,FOCUS=99;   // local IQ Option server: no credit limits
 const AS_LIM=[["minN",10,200,20],["hours",1,12,3]];   // All strategies: minimum backtest results per expiry, hours between re-tests
 let S={key:"",exp:5,pairs:["EUR/USD","GBP/USD","USD/JPY"],strict:true,payout:85,auto:true,mkt:"fx"};
 S.remember=true;
-try{const st=JSON.parse(localStorage.getItem("live_set")||"{}");if(st&&typeof st==="object")for(const k of ["key","exp","pairs","strict","payout","auto","remember","mtf","mkt","pairs_fx","pairs_otc","exp_fx","exp_otc","pairs_tf","exp_tf","tf","pairs_bb","exp_bb","bb","pairs_rs","exp_rs","rs","pairs_eg","exp_eg","eg","pairs_ag","exp_ag","ag","pairs_fr","exp_fr","fr","pairs_dv","exp_dv","pairs_ai","exp_ai","pairs_as","exp_as","as","notify"])if(k in st)S[k]=st[k];}catch(e){}
+try{const st=JSON.parse(localStorage.getItem("live_set")||"{}");if(st&&typeof st==="object")for(const k of ["key","exp","pairs","strict","payout","auto","remember","mtf","mkt","pairs_fx","pairs_otc","exp_fx","exp_otc","pairs_tf","exp_tf","tf","pairs_bb","exp_bb","bb","pairs_rs","exp_rs","rs","pairs_eg","exp_eg","eg","pairs_ag","exp_ag","ag","pairs_fr","exp_fr","fr","pairs_dv","exp_dv","pairs_ai","exp_ai","pairs_oa","exp_oa","pairs_ob","exp_ob","pairs_oc","exp_oc","pairs_as","exp_as","as","notify"])if(k in st)S[k]=st[k];}catch(e){}
 if(typeof S.key!=="string"||!KEY_RE.test(S.key))S.key="";if(!Array.isArray(S.pairs))S.pairs=[];
 S.exp=+S.exp;S.payout=[75,80,82,85,87,88,90,92,95].includes(+S.payout)?+S.payout:85;S.strict=S.strict!==false;S.auto=S.auto!==false;S.mtf=S.mtf!==false;
 const REMOVED_MODE=["zz","combo","al"].includes(S.mkt)?S.mkt:null;   // ZigZag and All 3 were removed (not profitable)
@@ -1563,7 +1567,7 @@ const addCredit=()=>{try{localStorage.setItem(dayKey(),used()+1);}catch(e){}};
 const reqTimes=[];
 async function throttle(){return;while(true){const now=Date.now();while(reqTimes.length&&now-reqTimes[0]>62000)reqTimes.shift();
   if(reqTimes.length<6)break;await sleep(reqTimes[0]+62000-now+200);}reqTimes.push(Date.now());}
-function marketClosed(){if(S.mkt==="otc"||S.mkt==="tf"||S.mkt==="bb"||S.mkt==="rs"||S.mkt==="eg"||S.mkt==="ag"||S.mkt==="fr"||S.mkt==="dv"||S.mkt==="ai"||S.mkt==="as")return false;const d=new Date(),day=d.getUTCDay(),h=d.getUTCHours();return (day===5&&h>=22)||day===6||(day===0&&h<22);}
+function marketClosed(){if(S.mkt==="otc"||S.mkt==="tf"||S.mkt==="bb"||S.mkt==="rs"||S.mkt==="eg"||S.mkt==="ag"||S.mkt==="fr"||S.mkt==="dv"||AIM()||S.mkt==="as")return false;const d=new Date(),day=d.getUTCDay(),h=d.getUTCHours();return (day===5&&h>=22)||day===6||(day===0&&h<22);}
 
 async function fetchSeries(pair,size){
   await throttle();addCredit();
@@ -2001,24 +2005,85 @@ const AIS={snap:null,rep:null,at:0,err:null,tab:"live",busy:false,seen:{}};
 const aiSym=p=>p.replace("/",""),aiName=a=>a.replace("-OTC"," OTC").replace(/^(...)/,"$1/"),aiPx=(a,v)=>Number.isFinite(v)?fpx(aiName(a).replace(" OTC","-OTC"),v):"-";
 const aiP=v=>Number.isFinite(v)?(v*100).toFixed(1)+"%":"–",aiN=v=>Number.isFinite(v)?v.toFixed(3):"–",aiT=t=>t?uS(t*1000):"-",aiExp=e=>(e/60)+" min";
 async function aiFetch(force){
-  if(IS_WATCHER||S.mkt!=="ai")return;if(!force&&Date.now()-AIS.at<4000)return;AIS.at=Date.now();
+  if(IS_WATCHER||!AIM())return;if(!force&&Date.now()-AIS.at<4000)return;AIS.at=Date.now();
   try{const r=await fetch("api/ai/state",{cache:"no-store"});const j=await r.json();if(j.status!=="ok"){AIS.err=j.message||j.status;}else{AIS.snap=j;AIS.err=null;}}
   catch(e){AIS.err="cannot reach the local server";}
   for(const p of S.pairs)if(state[p]){state[p].ai=AIS.snap&&AIS.snap.assets[aiSym(p)]||null;aiAlert(p);}
   renderAI();render();
 }
 if(!IS_WATCHER)setInterval(()=>aiFetch(false),5000);
-function aiLive(sym){const W=15,now=Date.now()/1000;return ((AIS.snap&&AIS.snap.signals)||[]).filter(q=>q.asset===sym&&(q.status==="PENDING_ENTRY"||q.status==="GENERATED")&&now<=q.entry_ts+W);}
+function aiLive(sym){const W=15,now=Date.now()/1000,z=AIS.snap;return ((z&&(AIST()?(z.modes&&z.modes[S.mkt]||{}).signals:z.signals))||[]).filter(q=>!AIST()||q.expiry===S.exp*60).filter(q=>q.asset===sym&&(q.status==="PENDING_ENTRY"||q.status==="GENERATED")&&now<=q.entry_ts+W);}
 function aiAlert(p){const v=verdict(p);if(v.kind==="signal"&&v.aiSig&&!AIS.seen[v.aiSig.id]){AIS.seen[v.aiSig.id]=1;Orchestrator.decisions++;beep();
-  addLog(p,v.side,"AI",["OTC AI "+aiExp(v.aiSig.expiry)],null,v.aiSig.entry_ts*1000,true,v.aiSig.entry_ref);
-  alog("Orchestrator",`OTC AI ${v.side} ${p} · ${aiExp(v.aiSig.expiry)} · AI ${aiP(v.side==="CALL"?v.aiSig.call_prob:v.aiSig.put_prob)} · ${v.aiSig.strategy} · ${v.aiSig.regime}`);}}
+  addLog(p,v.side,AIST()?"STRAT":"AI",[MKTS[S.mkt].name+" "+aiExp(v.aiSig.expiry)],null,v.aiSig.entry_ts*1000,true,v.aiSig.entry_ref);
+  alog("Orchestrator",`${MKTS[S.mkt].name} ${v.side} ${p} · ${aiExp(v.aiSig.expiry)} · AI ${aiP(v.side==="CALL"?v.aiSig.call_prob:v.aiSig.put_prob)} · ${v.aiSig.strategy} · ${v.aiSig.regime}`);}}
 function processAI(pair,cs,tf,expected,mk){
   const last=cs[cs.length-1],closeT=last.t+tf,stale=Date.now()-last.t>Math.max(5*60000,4*tf),fresh=last.t>=expected;
   const scan=ScannerAgent.inspect(pair,cs,tf);
   state[pair]={mk,t:last.t,price:last.c,ai:AIS.snap&&AIS.snap.assets[aiSym(pair)]||null,scan,stale,fresh,closeT,at:Date.now()};
   aiAlert(pair);aiFetch(false);
 }
+/* ---- OTC A / B / C: one strategy alone (engine in the server). A signal whenever that strategy's own rules are met
+   and the data is good (not in high volatility). The AI probability is shown for information, it is not required. ---- */
+const ST_INFO={oa:{k:"A",name:"EMA trend pullback",rules:"CALL: EMA20 above EMA50, EMA50 rising, ADX above 20, RSI 50–68, price pulled back to EMA20 in the last 3 candles, then a bullish candle that closes above the previous candle's high, price above EMA50. PUT: the mirror image. No trade when ADX is below 18, EMA20/50 crossed in the last 10 candles, or the candle is abnormally large (above 3 ATR)."},
+  ob:{k:"B",name:"Bollinger mean reversion",rules:"CALL: price touches the lower Bollinger Band (20, 2), RSI below 30, Stochastic (5,3,3) crosses up below 20, a bullish rejection candle (lower wick at least 30% of the candle) that closes back inside the band, ADX below 22 (no strong trend). PUT: the mirror image at the upper band (RSI above 70, Stochastic above 80). These conditions are strict, so signals are rare."},
+  oc:{k:"C",name:"S/R breakout retest",rules:"CALL: a candle closes at least 0.15 ATR above the highest high of the previous 30 candles (resistance), price comes back to test that level within 5 candles without closing back below it, then a bullish confirmation candle, EMA20 above EMA50 and ADX above 18. PUT: the mirror image at support. False breakouts and abnormal breakout candles are rejected. One signal per breakout."}};
+const AIST=()=>S.mkt==="oa"||S.mkt==="ob"||S.mkt==="oc";
+function stVerdict(p,s,now){
+  const z=s.ai,sym=aiSym(p),m=S.mkt,I=ST_INFO[m];
+  if(!z||!z.modes)return {p,s,d:{tier:"STRAT",srcs:[MKTS[m].name],side:null},parts:[],side:"CALL",dir:1,conf:0,win:null,winSrc:"",kind:"wait",open:false,skipWhy:AIS.err||"waiting for the engine",aiv:null,rank:0};
+  const zm=z.modes[m]||{},sigs=aiLive(sym),best=sigs[0]||null,bad=!z.data_ok&&(s.stale||/stale|no data/.test(z.why||""));
+  const dir=best?(best.direction==="CALL"?1:-1):(zm.dir||1),side=dir>0?"CALL":"PUT",kind=bad?"closed":best?"signal":"wait";
+  const pb=best&&Number.isFinite(best.call_prob)?(best.direction==="CALL"?best.call_prob:best.put_prob):null;
+  const bt=stBt(m,S.exp*60),btw=bt&&bt.all.signals>=30?bt.all.win_rate:null;
+  return {p,s,d:{tier:"STRAT",srcs:[best?`${I.k} · ${I.name} · ${best.regime}`:MKTS[m].name],side:best?side:null},
+    parts:[{k:I.k+" "+I.name,v:zm.dir||0,w:1,note:zm.why||(zm.dir?"setup on this candle":"")}],side,dir,conf:pb?Math.round(100*pb):0,
+    win:btw,winSrc:bt?`backtest of ${I.k} alone at ${aiExp(S.exp*60)}: ${bt.all.signals} signals, ${aiP(bt.all.win_rate)} won (break-even ${aiP(bt.all.break_even)}) · history, not a promise`:"backtest not ready yet",
+    kind,open:!!best,skipWhy:z.data_ok?(zm.why||"no setup on this candle"):("data check: "+(z.why||"failed")),aiv:z,aiSig:best,
+    asExp:best?best.expiry/60:undefined,alClose:best?best.entry_ts*1000:undefined,rank:({signal:3,wait:1,closed:0}[kind])*1000+(pb?pb*100:0)};
+}
+function stBt(m,e){const r=AIS.snap&&AIS.snap.standalone&&AIS.snap.standalone.result;return r&&r[ST_INFO[m].k]?r[ST_INFO[m].k][String(e)]:null;}
+function renderST(el){
+  const z=AIS.snap,m=S.mkt,I=ST_INFO[m],tabs=[["live","Live"],["signals","Signals"],["perf","Performance"],["bt","Backtest"]];
+  if(AIS.tab==="models")AIS.tab="live";
+  const head=`<div class="card"><b>${I.k==="A"?"🅰":I.k==="B"?"🅱":"🅲"} OTC ${I.k} · ${I.name} · 1-minute OTC candles · expiry ${aiExp(S.exp*60)}</b>
+    <details class="rules"><summary class="sm">📖 Rules (tap to read)</summary><small>${I.rules}<br><br>
+    This mode uses strategy ${I.k} <b>alone</b>: a signal comes whenever its rules are met on a closed candle, the data is fresh and complete, and the market is not in high volatility. The AI model is <b>not</b> required here; its probability is shown for information when a model is available. Every setup is also recorded (paper) at 2, 3, 5 and 10 minutes, so the Performance and Backtest tabs show which expiry works best; notifications come only for the expiry you selected above.
+    Signals only: nothing is traded for you, no martingale. Enter at the START of the next candle, within 15 seconds.</small></details>
+    ${AIS.err?`<div style="margin:6px 0;padding:8px;border-radius:9px;background:#3a1f1f;color:#f0a39b">${esc(AIS.err)}</div>`:""}
+    ${z&&z.demo?`<div style="margin:6px 0;padding:8px;border-radius:9px;background:#2e2818;color:#e0b45c">DEMO DATA: fake candles. Nothing here says anything about real OTC prices.</div>`:""}
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">${tabs.map(([k,n])=>`<button class="mini" data-aitab="${k}" style="margin:0;${AIS.tab===k?"background:#d6b363;color:#111c2e":"background:#1d2d47;color:#d6b363"}">${n}</button>`).join("")}</div></div>`;
+  if(!z){el.innerHTML=head+`<div class="card"><small>${AIS.err?"":"Loading the engine..."}</small></div>`;aiFetch(false);return;}
+  const md=z.modes&&z.modes[m]||{signals:[],stats:{}},st=md.stats||{},e=S.exp*60,sb=z.standalone||{};let body="";
+  if(AIS.tab==="live"){const bt=stBt(m,e);
+    body=`<div class="card"><small>Payout <b>${Math.round(100*z.payout)}%</b> · break-even <b>${aiP(1/(1+z.payout))}</b>${bt?` · backtest of ${I.k} at ${aiExp(e)}: <b>${aiP(bt.all.win_rate)}</b> of ${bt.all.signals} (about ${bt.per_day} signals a day on all pairs)`:""}</small>
+      ${Object.entries(z.assets).map(([a,v])=>{const zm=(v.modes||{})[m]||{},d=(v.decisions||{})[String(e)]||{};return `<div class="bg"><b>${esc(aiName(a))}</b> · ${v.candle_ts?"candle "+uM(v.candle_ts*1000)+" UAE":""} · ${v.price!=null?aiPx(a,v.price):""} · ${esc(v.regime||"-")}
+        <br>${zm.dir>0?"<b style='color:#7fd0a2'>CALL setup</b>":zm.dir<0?"<b style='color:#e07a72'>PUT setup</b>":"<span style='color:#9aa5b5'>no setup</span>"} <small>${esc(zm.why||"")}</small>
+        <br><small>AI at ${aiExp(e)} (information only): CALL ${aiP(d.call_prob)} · PUT ${aiP(d.put_prob)}</small></div>`;}).join("")||"<small>Waiting for the first analysis (after the next candle close).</small>"}
+      <small>Engine: last check ${z.health.last_tick?uS(z.health.last_tick*1000):"-"} · database ${z.health.db_ok?"OK":"<b style='color:#e07a72'>"+esc(z.health.db_error)+"</b>"}${z.backfill.done?"":" · "+esc(z.backfill.progress||"collecting history")}</small></div>`;}
+  if(AIS.tab==="signals"){
+    body=`<div class="card"><b>Signals of strategy ${I.k}</b> (all expiries are recorded; ★ = your expiry, notified) · times UAE
+      <div style="max-height:460px;overflow:auto"><table class="bt" style="font-size:11px"><tr><th>Candle</th><th>Asset</th><th>Dir</th><th>Exp</th><th>AI</th><th>Regime</th><th>Entry → exit</th><th>Status</th></tr>
+      ${(md.signals||[]).map(q=>`<tr><td>${zzDay(q.candle_ts*1000).slice(5)} ${uM(q.entry_ts*1000)}</td><td>${esc(aiName(q.asset))}</td><td style="color:${q.direction==="CALL"?"#7fd0a2":"#e07a72"}">${q.direction}</td><td>${q.expiry===e?"★ ":""}${aiExp(q.expiry)}</td>
+        <td>${aiP(q.direction==="CALL"?q.call_prob:q.put_prob)}</td><td>${esc(q.regime)}</td><td>${aiPx(q.asset,q.entry_price??q.entry_ref)}${q.exit_price!=null?" → "+aiPx(q.asset,q.exit_price):""}</td>
+        <td style="color:${q.status==="WIN"?"#7fd0a2":q.status==="LOSS"?"#e07a72":"#9aa5b5"}"><b>${q.status}</b></td></tr>`).join("")||"<tr><td>No signal yet</td></tr>"}</table></div></div>`;}
+  if(AIS.tab==="perf"){const a=st.all||{},ex=(st.by_expiry||{})[String(e)]||{};
+    body=`<div class="card"><b>Live record of strategy ${I.k}</b> (graded signals · payout ${Math.round(100*z.payout)}% · break-even ${aiP(1/(1+z.payout))})
+      <div style="font-size:13px;margin:6px 0">At your expiry ${aiExp(e)}: <b>${ex.signals||0}</b> signals · ${ex.wins||0} W / ${ex.losses||0} L / ${ex.ties||0} tie · win rate <b>${aiP(ex.win_rate)}</b></div>
+      ${(ex.signals||0)<300?`<div style="margin:6px 0;padding:8px;border-radius:9px;background:#2e2818;color:#e0b45c">Only ${ex.signals||0} graded signals at this expiry: fewer than 300 is too few to judge.</div>`:""}
+      ${aiTable("By expiry (seconds)",st.by_expiry,"Expiry")}${aiTable("By asset (all expiries)",st.by_asset,"Asset")}${aiTable("CALL / PUT",st.by_direction,"Side")}${aiTable("By market regime",st.by_regime,"Regime")}
+      ${aiTable("Daily (UTC)",st.daily,"Day")}${aiTable("Weekly",st.weekly,"Week")}</div>`;}
+  if(AIS.tab==="bt"){const R=sb.result&&sb.result[I.k];
+    body=`<div class="card"><b>Backtest of strategy ${I.k} alone</b> on the stored OTC history (entry = next candle open, exit = close at expiry)
+      <div style="margin:6px 0;padding:8px;border-radius:9px;background:#2e2818;color:#e0b45c">History, not a promise. Pick the expiry above that does best here and in your live record.</div>
+      ${sb.running?"<small>Running the backtest...</small>":""}${sb.error?`<small style="color:#e07a72">${esc(sb.error)}</small>`:""}
+      ${!R?"<small>Not ready yet (it runs after the history is collected).</small>":`<small>Updated ${uS(sb.at*1000)} · payout ${Math.round(100*sb.payout)}%</small>
+      <table class="bt" style="font-size:11px"><tr><th>Expiry</th><th>Signals</th><th>W</th><th>L</th><th>Tie</th><th>Win %</th><th>Units</th><th>Max DD</th><th>Per day</th></tr>
+      ${Object.entries(R).map(([x,v])=>{const s=v.all;return `<tr><td>${+x===e?"★ ":""}${aiExp(+x)}</td><td>${s.signals}</td><td>${s.wins}</td><td>${s.losses}</td><td>${s.ties}</td><td class="${s.win_rate!=null&&s.win_rate>s.break_even?"g":""}">${aiP(s.win_rate)}</td><td>${Number.isFinite(s.net_units)?s.net_units.toFixed(1):"-"}</td><td>${Number.isFinite(s.max_drawdown)?s.max_drawdown.toFixed(1):"-"}</td><td>${v.per_day}</td></tr>`;}).join("")}</table>
+      ${R[String(e)]?aiTable("At "+aiExp(e)+": by asset",R[String(e)].by_asset,"Asset")+aiTable("CALL / PUT",R[String(e)].by_side,"Side")+aiTable("By market regime",R[String(e)].by_regime,"Regime"):""}`}</div>`;}
+  el.innerHTML=head+body;
+}
 function aiVerdict(p,s,now){
+  if(AIST())return stVerdict(p,s,now);
   const z=s.ai,sym=aiSym(p);
   if(!z||!z.decisions)return {p,s,d:{tier:"AI",srcs:["OTC AI"],side:null},parts:[],side:"CALL",dir:1,conf:0,win:null,winSrc:"",kind:"wait",open:false,
     skipWhy:AIS.err||"waiting for the OTC AI engine",aiv:null,rank:0};
@@ -2036,14 +2101,16 @@ function aiVerdict(p,s,now){
 function aiLine(x){const z=x.aiv;if(!z)return "";const st=z.strategies||{},sd=d=>d>0?'<b style="color:#7fd0a2">CALL</b>':d<0?'<b style="color:#e07a72">PUT</b>':"–";
   return `<div class="st" style="margin-top:8px">OTC AI · regime <b>${esc(z.regime||"-")}</b> (allows ${esc((z.eligible||[]).join(", ")||"no strategy")}) · data ${z.data_ok?"OK":"<b style='color:#e07a72'>"+esc(z.why)+"</b>"}<br>
     ${["A","B","C"].map(k=>`${k} ${esc((st[k]||{}).name||"")}: ${sd((st[k]||{}).dir)}`).join(" · ")}
-    ${x.aiSig?`<br><small>Signal ${esc(x.aiSig.id)} · entry reference ${aiPx(x.aiSig.asset,x.aiSig.entry_ref)} · needs ${aiP(x.aiSig.threshold)} · payout ${Math.round(100*x.aiSig.payout)}%</small>`:""}</div>`;}
+    ${x.aiSig?`<br><small>Signal ${esc(x.aiSig.id)} · entry reference ${aiPx(x.aiSig.asset,x.aiSig.entry_ref)}${x.aiSig.threshold!=null?" · needs "+aiP(x.aiSig.threshold):""} · payout ${Math.round(100*x.aiSig.payout)}%</small>`:""}</div>`;}
 async function aiPost(path,body){try{const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body||{})});return await r.json();}catch(e){return {status:"error",message:"cannot reach the local server"};}}
 function aiTable(title,g,keyName){const rows=Object.entries(g||{});if(!rows.length)return `<small><b>${title}</b>: none yet</small>`;
   return `<small style="margin-top:6px"><b>${title}</b></small><table class="bt" style="font-size:11px"><tr><th>${keyName}</th><th>Signals</th><th>W</th><th>L</th><th>Tie</th><th>Win %</th><th>Units</th><th>Max DD</th><th>PF</th></tr>
    ${rows.map(([k,v])=>`<tr><td>${esc(k)}</td><td>${v.signals}</td><td>${v.wins}</td><td>${v.losses}</td><td>${v.ties}</td><td class="${v.win_rate!=null&&v.win_rate>v.break_even?"g":""}">${aiP(v.win_rate)}</td><td>${Number.isFinite(v.net_units)?(v.net_units>=0?"+":"")+v.net_units.toFixed(2):"-"}</td><td>${Number.isFinite(v.max_drawdown)?v.max_drawdown.toFixed(1):"-"}</td><td>${Number.isFinite(v.profit_factor)?v.profit_factor.toFixed(2):"-"}</td></tr>`).join("")}</table>`;}
 function aiCal(c){if(!c||!c.length)return "<small>No graded signals yet.</small>";return `<table class="bt" style="font-size:11px"><tr><th>AI probability</th><th>Signals</th><th>Predicted</th><th>Actual</th></tr>${c.map(b=>`<tr><td>${aiP(b.from)}–${aiP(b.to)}</td><td>${b.n}</td><td>${aiP(b.predicted)}</td><td>${aiP(b.actual)}</td></tr>`).join("")}</table>`;}
 function renderAI(){
-  const el=$("aipanel");if(!el||IS_WATCHER)return;if(S.mkt!=="ai"){el.innerHTML="";return;}
+  const el=$("aipanel");if(!el||IS_WATCHER)return;if(!AIM()){el.innerHTML="";return;}
+  if(el.contains(document.activeElement)&&document.activeElement.tagName==="SELECT")return;
+  if(AIST())return renderST(el);
   if(el.contains(document.activeElement)&&document.activeElement.tagName==="SELECT")return;
   const z=AIS.snap,tabs=[["live","Live"],["signals","Signals"],["perf","Performance"],["models","Models"],["bt","Backtest"]];
   const head=`<div class="card"><b>🤖 OTC AI signals · 1-minute OTC candles · 2 / 3 / 5 / 10-minute expiries</b>
@@ -2698,7 +2765,7 @@ const AnalystAgent={
     }
     if(changed){this.save();renderAgents();}
   },
-  record(exp){const zm=S.mkt==="tf"||S.mkt==="bb"||S.mkt==="rs"||S.mkt==="eg"||S.mkt==="ag"||S.mkt==="fr"||S.mkt==="dv"||S.mkt==="ai"||S.mkt==="as";const r=this.paper.filter(q=>(exp==null||q.exp===exp)&&ALL.includes(q.pair)&&(zm?q.mode===S.mkt:q.mode!=="zz"&&q.mode!=="tf"&&q.mode!=="bb"&&q.mode!=="rs"&&q.mode!=="eg"&&q.mode!=="cs"&&q.mode!=="sp"&&q.mode!=="sx"&&q.mode!=="mt"&&q.mode!=="ag"&&q.mode!=="age"&&q.mode!=="fr"&&q.mode!=="dv"&&q.mode!=="as")&&(q.res==="W"||q.res==="L"));const w=r.filter(q=>q.res==="W").length;return {n:r.length,w};}
+  record(exp){const zm=S.mkt==="tf"||S.mkt==="bb"||S.mkt==="rs"||S.mkt==="eg"||S.mkt==="ag"||S.mkt==="fr"||S.mkt==="dv"||AIM()||S.mkt==="as";const r=this.paper.filter(q=>(exp==null||q.exp===exp)&&ALL.includes(q.pair)&&(zm?q.mode===S.mkt:q.mode!=="zz"&&q.mode!=="tf"&&q.mode!=="bb"&&q.mode!=="rs"&&q.mode!=="eg"&&q.mode!=="cs"&&q.mode!=="sp"&&q.mode!=="sx"&&q.mode!=="mt"&&q.mode!=="ag"&&q.mode!=="age"&&q.mode!=="fr"&&q.mode!=="dv"&&q.mode!=="as")&&(q.res==="W"||q.res==="L"));const w=r.filter(q=>q.res==="W").length;return {n:r.length,w};}
 };
 
 /* 4. OTC Pattern agent: hunts for the OTC generator's statistical fingerprints across all OTC assets */
@@ -2774,7 +2841,7 @@ async function processPair(pair){
   if(S.mkt==="rs")return processRS(pair,cs,tf,expected,mk);
   if(S.mkt==="eg")return processEG(pair,cs,tf,expected,mk);
   if(S.mkt==="ag")return processAL(pair,cs,tf,expected,mk);   // Alligator + RSI 50 (own module)
-  if(S.mkt==="ai")return processAI(pair,cs,tf,expected,mk);   // OTC AI engine (runs in the server)
+  if(AIM())return processAI(pair,cs,tf,expected,mk);   // OTC AI engine (runs in the server)
   if(S.mkt==="dv")return processDV(pair,cs,tf,expected,mk);   // Darvas Box breakout (own module)
   if(S.mkt==="fr")return processFR(pair,cs,tf,expected,mk);   // Fractal + RSI 50 (own module)
   if(S.mkt==="as")return processAS(pair,cs,tf,expected,mk);   // All strategies (own module)
@@ -2973,7 +3040,7 @@ function verdict(p){
     return {p,s,d,v:null,parts,side,dir,conf:Math.round(100*(z.met||0)/3),win,winSrc,kind,open,skipWhy:z.why,alv:z,alEarly:!!E,alClose:cT,alLiveR:L,alPz:pz,
       rank:({signal:3,paused:2,late:1,wait:1,closed:0}[kind])*1000+(z.met||0)*10+(win?win*10:0)};
   }
-  if(S.mkt==="ai")return aiVerdict(p,s,now);
+  if(AIM())return aiVerdict(p,s,now);
   if(S.mkt==="dv"){
     if(!s.dv)return {p,s,kind:"busy",rank:-1};
     const z=s.dv,open=s.fresh&&!s.stale&&now<=s.closeT+WIN[S.exp]*1000,dir=z.dir||1,side=dir>0?"CALL":"PUT",up=dir>0;
@@ -3111,14 +3178,14 @@ function cardHtml(x,idx){
   if(x.kind==="err")return `<div class="r1">${rk}<div><div class="pn">${x.p}</div><div class="pp" style="color:#e39a6b">${esc(x.s.err)}</div></div><span class="pill wait">ERROR</span></div>`;
   const sc=x.side.toLowerCase(),arrow=x.dir>0?"▲":"▼";
   const pill=x.kind==="signal"&&x.alEarly?`<span class="pill ${sc}" style="background:#f59e0b;color:#1a1300">EARLY ${sideLbl(x.side)} ${arrow}</span>`:x.kind==="signal"?`<span class="pill ${sc}">${sideLbl(x.side)} ${arrow}</span>`:x.kind==="lean"?`<span class="pill lean ${sc}">${x.side}? ${arrow}</span>`
-    :`<span class="pill wait">${{off:x.d.off==="OFF-HOURS"?"OFF-HOURS":"VOLATILE",closed:S.mkt==="ag"||S.mkt==="fr"||S.mkt==="dv"||S.mkt==="ai"?"NO DATA":"CLOSED",late:"LATE - SKIP",paused:"PAUSED",conflict:"CONFLICT",weak:"SKIP",notrade:"NO TRADE",wait:"WAIT"}[x.kind]}</span>`;
+    :`<span class="pill wait">${{off:x.d.off==="OFF-HOURS"?"OFF-HOURS":"VOLATILE",closed:S.mkt==="ag"||S.mkt==="fr"||S.mkt==="dv"||AIM()?"NO DATA":"CLOSED",late:"LATE - SKIP",paused:"PAUSED",conflict:"CONFLICT",weak:"SKIP",notrade:"NO TRADE",wait:"WAIT"}[x.kind]}</span>`;
   const cT0=x.alClose||x.s.closeT,until=cT0+WIN[S.exp]*1000,exp=cT0+(x.asExp||S.exp)*60000;
   const st=S.mkt==="ag"&&x.kind==="signal"?`<div class="st ${x.alEarly?"":"ok"}" ${x.alEarly?'style="color:#f5b04b"':""}>${x.alEarly?"⚠ EARLY - may disappear · ":"✅ CONFIRMED · "}enter at the START of the next candle (${uS(cT0)}) · <b data-until="${until}">${mmss(Math.max(0,Math.ceil((until-Date.now())/1000)))}</b> left · expiry ${uS(exp)} UAE</div>`
     :x.kind==="late"?`<div class="st off">LATE - SKIP · the ${x.side} signal is more than ${WIN[S.exp]} seconds old</div>`
     :x.kind==="paused"?`<div class="st off">PAUSED - below break-even · last ${x.alPz.n} results ${pct(x.alPz.rate)} (break-even ${pct(x.alPz.be)}) · recorded, not a trade</div>`
-    :S.mkt==="ai"&&x.kind==="signal"?`<div class="st ok">✅ ${x.side==="CALL"?"BUY":"SELL"} · expiry ${aiExp(x.aiSig.expiry)} · enter at the START of the candle (${uS(x.aiSig.entry_ts*1000)}) · <b data-until="${(x.aiSig.entry_ts+15)*1000}">${mmss(Math.max(0,Math.ceil(((x.aiSig.entry_ts+15)*1000-Date.now())/1000)))}</b> left · expiry ${uS(x.aiSig.expiry_ts*1000)} UAE</div>`
-    :S.mkt==="ai"&&x.kind==="closed"?`<div class="st">No fresh OTC data: ${esc(x.skipWhy)}</div>`
-    :S.mkt==="ai"?`<div class="st">NO TRADE · ${esc(x.skipWhy||"waiting")}</div>`
+    :AIM()&&x.kind==="signal"?`<div class="st ok">✅ ${x.side==="CALL"?"BUY":"SELL"} · expiry ${aiExp(x.aiSig.expiry)} · enter at the START of the candle (${uS(x.aiSig.entry_ts*1000)}) · <b data-until="${(x.aiSig.entry_ts+15)*1000}">${mmss(Math.max(0,Math.ceil(((x.aiSig.entry_ts+15)*1000-Date.now())/1000)))}</b> left · expiry ${uS(x.aiSig.expiry_ts*1000)} UAE</div>`
+    :AIM()&&x.kind==="closed"?`<div class="st">No fresh OTC data: ${esc(x.skipWhy)}</div>`
+    :AIM()?`<div class="st">NO TRADE · ${esc(x.skipWhy||"waiting")}</div>`
     :S.mkt==="dv"&&x.kind==="signal"?`<div class="st ok">✅ ${x.side==="CALL"?"BUY":"SELL"} at the START of this candle (${uS(cT0)}) · <b data-until="${until}">${mmss(Math.max(0,Math.ceil((until-Date.now())/1000)))}</b> left · expiry 1 min → ${uS(exp)} UAE</div>`
     :S.mkt==="dv"&&x.kind==="closed"?`<div class="st">No fresh data: the newest candle is too old (market closed?)</div>`
     :S.mkt==="fr"&&x.kind==="signal"?`<div class="st ok">✅ ${x.frv.first?"NEW CYCLE":"CYCLE TRADE "+x.frv.k} · ${x.side==="CALL"?"BUY":"SELL"} at the START of this candle (${uS(cT0)}) · <b data-until="${until}">${mmss(Math.max(0,Math.ceil((until-Date.now())/1000)))}</b> left · expiry ${uS(exp)} UAE</div>`
@@ -3140,10 +3207,10 @@ function cardHtml(x,idx){
     :`<div class="st">No clear setup on this candle (leaning ${x.side})</div>`;
   const bars=x.parts.map(q=>{const c=q.v>0.05?"up":q.v<-0.05?"dn":"";return `<span>${q.k}${q.note?`<br><i style="font-style:normal;font-size:10px;opacity:.75">${q.note}</i>`:""}</span><div class="dv"><i class="${q.v>=0?"up":"dn"}" data-s="${q.v.toFixed(3)}"></i></div><span class="vv ${c}">${q.v>0.05?"▲":q.v<-0.05?"▼":"–"}${Math.round(Math.abs(q.v)*100)}</span>`;}).join("");
   return `<div class="r1">${rk}<div><div class="pn">${x.p}${x.s.busy?'<span class="upd">updating</span>':""}</div><div class="tap">${PCOPEN.has(x.p)?"tap to close ▴":"tap for details ▾"}</div><div class="pp">${(+x.s.price).toFixed(dp(x.s.price))} · candle ${(S.mkt==="ag"?uS:uM)(x.s.t)}–${(S.mkt==="ag"?uS:uM)(x.s.closeT)} closed · checked ${uS(x.s.at||x.s.closeT)}</div></div>${pill}</div>
-   <div class="mt"><div><div class="lb">${S.mkt==="as"?"Best backtest win <b>"+x.conf+"%</b>":S.mkt==="ai"?"AI probability <b>"+(x.conf?x.conf+"%":"–")+"</b>":S.mkt==="ag"||S.mkt==="fr"||S.mkt==="dv"?"Setup <b>"+x.conf+"%</b>":"Confidence <b>"+x.conf+"%</b>"}</div><div class="bar"><i data-s="${(x.conf/100).toFixed(3)}"></i></div></div>
-     <div><div class="lb">${S.mkt==="ag"||S.mkt==="fr"||S.mkt==="dv"||S.mkt==="ai"?"Real win rate":"Win analytics"} <b>${x.win?pct(x.win):"–"}</b></div><div class="bar w"><i data-s="${x.win?Math.max(0,(x.win-0.4)/0.35).toFixed(3):0}"></i></div></div></div>
-   <div class="pp" style="margin-top:3px">${x.win||S.mkt==="ag"||S.mkt==="fr"||S.mkt==="dv"||S.mkt==="ai"?x.winSrc:"not proven on this pair yet"}</div>
-   <div class="bd">${bars}</div>${fpLine(x)}${st}${S.mkt==="tf"?tfLine(x):S.mkt==="bb"?bbLine(x):S.mkt==="rs"?rsLine(x):S.mkt==="eg"?egLine(x):S.mkt==="ag"?alLine(x):S.mkt==="fr"?frLine(x):S.mkt==="dv"?dvLine(x):S.mkt==="ai"?aiLine(x):S.mkt==="as"?asLine(x):detailsHtml(x)}`;
+   <div class="mt"><div><div class="lb">${S.mkt==="as"?"Best backtest win <b>"+x.conf+"%</b>":AIM()?(AIST()?"AI (info) <b>":"AI probability <b>")+(x.conf?x.conf+"%":"–")+"</b>":S.mkt==="ag"||S.mkt==="fr"||S.mkt==="dv"?"Setup <b>"+x.conf+"%</b>":"Confidence <b>"+x.conf+"%</b>"}</div><div class="bar"><i data-s="${(x.conf/100).toFixed(3)}"></i></div></div>
+     <div><div class="lb">${AIST()?"Backtest win":S.mkt==="ag"||S.mkt==="fr"||S.mkt==="dv"||AIM()?"Real win rate":"Win analytics"} <b>${x.win?pct(x.win):"–"}</b></div><div class="bar w"><i data-s="${x.win?Math.max(0,(x.win-0.4)/0.35).toFixed(3):0}"></i></div></div></div>
+   <div class="pp" style="margin-top:3px">${x.win||S.mkt==="ag"||S.mkt==="fr"||S.mkt==="dv"||AIM()?x.winSrc:"not proven on this pair yet"}</div>
+   <div class="bd">${bars}</div>${fpLine(x)}${st}${S.mkt==="tf"?tfLine(x):S.mkt==="bb"?bbLine(x):S.mkt==="rs"?rsLine(x):S.mkt==="eg"?egLine(x):S.mkt==="ag"?alLine(x):S.mkt==="fr"?frLine(x):S.mkt==="dv"?dvLine(x):AIM()?aiLine(x):S.mkt==="as"?asLine(x):detailsHtml(x)}`;
 }
 const cards={},lastSide={};
 const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -3173,7 +3240,7 @@ function renderPairs(){
 }
 function reasonsFor(x){const r=[];
   if(S.mkt==="eg"||S.mkt==="as"){x.parts.forEach(q=>{if(q.v*x.dir>0)r.push(q.k+" "+q.note);});return r;}
-  if(S.mkt==="tf"||S.mkt==="bb"||S.mkt==="rs"||S.mkt==="ag"||S.mkt==="fr"||S.mkt==="dv"||S.mkt==="ai"){x.parts.forEach(q=>{if(q.v===x.dir)r.push(q.k+" "+q.note);});return r;}
+  if(S.mkt==="tf"||S.mkt==="bb"||S.mkt==="rs"||S.mkt==="ag"||S.mkt==="fr"||S.mkt==="dv"||AIM()){x.parts.forEach(q=>{if(q.v===x.dir)r.push(q.k+" "+q.note);});return r;}
   x.d.ro.pats.forEach(q=>{if(q[1]===x.dir)r.push(q[0]);});x.d.ro.hp.forEach(q=>{if(q[1]===x.dir)r.push("15m "+q[0]);});
   x.d.ro.items.forEach(q=>{if(q.dir===x.dir)r.push(q.k+" "+q.txt);});return r;}
 let heroKey="";
@@ -3192,9 +3259,9 @@ function bannerHtml(){
     b.innerHTML=`<div class="pop"><span class="hrank">#${idx+1} ${c.alEarly?"EARLY - MAY DISAPPEAR":ok?"BEST SIGNAL":"BEST LEAN · DEMO ONLY"}</span>
      <div class="hpair">${c.p}</div>
      <div class="hdir"><span class="arw">${c.dir>0?"▲":"▼"}</span>${sideLbl(c.side)}</div>
-     <div class="hstats"><div class="hstat"><b>${c.conf}%</b><span>${S.mkt==="as"?"backtest win":S.mkt==="ai"?"AI probability":S.mkt==="ag"||S.mkt==="fr"||S.mkt==="dv"?"setup":"confidence"}</span></div>
+     <div class="hstats"><div class="hstat"><b>${c.conf}%</b><span>${S.mkt==="as"?"backtest win":AIM()?"AI probability":S.mkt==="ag"||S.mkt==="fr"||S.mkt==="dv"?"setup":"confidence"}</span></div>
        <div class="ring"><svg width="74" height="74"><circle class="bg" cx="37" cy="37" r="31"/><circle class="fg" cx="37" cy="37" r="31" stroke-dasharray="194.8" stroke-dashoffset="0"/></svg><div data-left="1">0:00</div></div>
-       <div class="hstat"><b>${c.win?pct(c.win):"–"}</b><span>${S.mkt==="ag"||S.mkt==="fr"||S.mkt==="dv"||S.mkt==="ai"?"real win rate":"win analytics"}</span></div></div>
+       <div class="hstat"><b>${c.win?pct(c.win):"–"}</b><span>${AIST()?"backtest win":S.mkt==="ag"||S.mkt==="fr"||S.mkt==="dv"||AIM()?"real win rate":"win analytics"}</span></div></div>
      <div class="hline">Entry <b>${uS(closeT)}</b> → Expiry <b>${uS(expiryAt)}</b> UAE (${expLbl(cex)})</div>
      <div class="hiq">IQ Option: <b>${c.p.replace("/","")}</b> → tap <b>${c.side==="CALL"?"HIGHER ▲":"LOWER ▼"}</b> → expiry <b>${uM(expiryAt)}</b></div>
      <div class="hline">${ok?`Validated ${c.d.tier}: ${c.d.srcs.join(" + ")}`:"Not validated: practise on demo"}</div>
@@ -3513,7 +3580,7 @@ function render(){
   renderPairs();
   $("credit").textContent="Candles from IQ Option (Termux server). No daily limits.";
   document.querySelectorAll("#seg button").forEach(b=>b.classList.toggle("on",+b.dataset.e===S.exp));
-  bannerHtml();logHtml();renderAgents();if(S.mkt==="tf")renderTF();if(S.mkt==="bb")renderBB();if(S.mkt==="rs")renderRS();if(S.mkt==="eg")renderEG();if(S.mkt==="ag")renderAL();if(S.mkt==="fr")renderFR();if(S.mkt==="dv")renderDV();if(S.mkt==="ai")renderAI();if(S.mkt==="as")renderAS();
+  bannerHtml();logHtml();renderAgents();if(S.mkt==="tf")renderTF();if(S.mkt==="bb")renderBB();if(S.mkt==="rs")renderRS();if(S.mkt==="eg")renderEG();if(S.mkt==="ag")renderAL();if(S.mkt==="fr")renderFR();if(S.mkt==="dv")renderDV();if(AIM())renderAI();if(S.mkt==="as")renderAS();
 }
 let REFRESHED_AT=0,TMR_LAST=-1;
 function renderTimer(now,tf,nxt,left){
@@ -3585,7 +3652,7 @@ $("start").onclick=start;$("bestBtn").onclick=findBest;$("stop").onclick=stop;$(
 function drawSeg(){$("seg").innerHTML=EXS.map(e=>`<button data-e="${e}">${expLbl(e)}</button>`).join("");
   document.querySelectorAll("#seg button").forEach(b=>b.onclick=()=>{S.exp=+b.dataset.e;save();resetAll();setChart();render();refreshNow();PatternAgent.res=null;});
   document.querySelectorAll("#mkt button").forEach(b=>b.classList.toggle("on",b.dataset.m===S.mkt));
-  $("bestBtn").style.display=S.mkt==="tf"||S.mkt==="bb"||S.mkt==="rs"||S.mkt==="eg"||S.mkt==="ag"||S.mkt==="fr"||S.mkt==="dv"||S.mkt==="ai"||S.mkt==="as"?"none":"";$("seg").style.display=S.mkt==="as"?"none":"";renderTF();renderBB();renderRS();renderEG();renderAL();renderFR();renderDV();renderAI();renderAS();
+  $("bestBtn").style.display=S.mkt==="tf"||S.mkt==="bb"||S.mkt==="rs"||S.mkt==="eg"||S.mkt==="ag"||S.mkt==="fr"||S.mkt==="dv"||AIM()||S.mkt==="as"?"none":"";$("seg").style.display=S.mkt==="as"?"none":"";renderTF();renderBB();renderRS();renderEG();renderAL();renderFR();renderDV();renderAI();renderAS();
   $("bestBtn").textContent=`Find best expiry (tests ${EXS.join(", ")} min on all pairs)`;}
 document.querySelectorAll("#mkt button").forEach(b=>b.onclick=()=>{if(b.dataset.m===S.mkt)return;
   S["pairs_"+S.mkt]=S.pairs.slice();S["exp_"+S.mkt]=S.exp;S.mkt=b.dataset.m;S.pairs=(S["pairs_"+S.mkt]||[]).slice();S.exp=S["exp_"+S.mkt]||0;

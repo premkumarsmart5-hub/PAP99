@@ -377,6 +377,7 @@ try:
 except (OSError, ValueError):
     RESULTS = {}  # every graded signal from the background watcher (kept across restarts, for the results analysis)
 HEARTS = {}   # latest heartbeat of the background watcher
+AI_MODES = ("ai", "oa", "ob", "oc")   # modes served by the OTC AI engine (AI ensemble + strategies A, B, C alone)
 AI = {"engine": None}   # the OTC AI signal engine (otc_ai package): signals only, reads candles through Store
 
 
@@ -396,7 +397,7 @@ def ai_notify(title, body, nid):
     import shutil
     import subprocess
     st = load_settings()
-    if st.get("mkt") != "ai" or st.get("notify") is False:
+    if st.get("mkt") not in AI_MODES or st.get("notify") is False:
         return
     log("NOTIFY: " + title + " | " + body.replace("\n", " | "))
     if shutil.which("termux-notification"):
@@ -406,7 +407,7 @@ def ai_notify(title, body, nid):
 
 def ai_post(v):
     """OTC AI signals also appear in the app's 'Signals sent as notifications' list (OTC AI mode only)."""
-    if load_settings().get("mkt") != "ai":
+    if load_settings().get("mkt") not in AI_MODES:
         return
     for x in SIGNALS:
         if x.get("id") == v.get("id"):
@@ -439,7 +440,7 @@ def num(x, lo, hi):
 def clean_settings(v):
     """Only accept known keys with sane values (the background watcher reads these)."""
     out = {}
-    if v.get("mkt") in ("fx", "otc", "tf", "bb", "rs", "eg", "as", "ag", "fr", "dv", "ai"):
+    if v.get("mkt") in ("fx", "otc", "tf", "bb", "rs", "eg", "as", "ag", "fr", "dv", "ai", "oa", "ob", "oc"):
         out["mkt"] = v["mkt"]
     names = {k[:3] + "/" + k[3:] if "-OTC" not in k else k[:3] + "/" + k[3:] for k in ASSETS}
     if isinstance(v.get("pairs"), list):
@@ -697,7 +698,7 @@ def sync_watchers():
     if not port or not node:
         return
     mkt = load_settings().get("mkt") or "fx"
-    want = [] if mkt == "ai" else [""]   # OTC AI: the engine inside this server sends its own notifications
+    want = [] if mkt in AI_MODES else [""]   # OTC AI: the engine inside this server sends its own notifications
     with WATCH["lock"]:
         procs = WATCH["procs"]
         for k in list(procs):
@@ -714,7 +715,8 @@ def sync_watchers():
                 log("Background watcher now follows: " + {"fx": "Forex & commodities", "otc": "OTC", "tf": "Trendline + Fib", "bb": "Bollinger + EMA 200", "rs": "RSI + BB snap-back", "eg": "End Game (AI RSI Reversal)", "as": "All strategies", "ag": "Alligator + RSI 50", "fr": "Fractal + RSI 50", "dv": "Darvas Box breakout"}.get(mkt, mkt) + " only.")
         if not want and WATCH.get("mkt") != mkt:
             WATCH["mkt"] = mkt
-            log("OTC AI mode: notifications come from the OTC AI engine in this server.")
+            log("%s mode: notifications come from the OTC AI engine in this server." % {"ai": "OTC AI", "oa": "OTC A (EMA trend pullback)",
+                "ob": "OTC B (Bollinger mean reversion)", "oc": "OTC C (S/R breakout retest)"}[mkt])
 
 
 def stop_watchers():

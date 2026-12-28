@@ -15,9 +15,10 @@ CREATE TABLE IF NOT EXISTS strategy_results (asset TEXT NOT NULL, ts INTEGER NOT
   dir INTEGER NOT NULL, why TEXT, regime TEXT, eligible INTEGER NOT NULL, PRIMARY KEY (asset, ts, strategy));
 CREATE TABLE IF NOT EXISTS trading_signals (id TEXT PRIMARY KEY, asset TEXT NOT NULL, direction TEXT NOT NULL,
   expiry INTEGER NOT NULL, candle_ts INTEGER NOT NULL, entry_ts INTEGER NOT NULL, expiry_ts INTEGER NOT NULL,
-  entry_ref REAL NOT NULL, entry_price REAL, call_prob REAL NOT NULL, put_prob REAL NOT NULL, threshold REAL NOT NULL,
-  regime TEXT NOT NULL, strategy TEXT NOT NULL, payout REAL NOT NULL, model_version TEXT NOT NULL, status TEXT NOT NULL,
-  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE (asset, direction, expiry, candle_ts));
+  entry_ref REAL NOT NULL, entry_price REAL, call_prob REAL, put_prob REAL, threshold REAL,
+  regime TEXT NOT NULL, strategy TEXT NOT NULL, payout REAL NOT NULL, model_version TEXT, status TEXT NOT NULL,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, mode TEXT NOT NULL DEFAULT 'ai',
+  UNIQUE (mode, asset, direction, expiry, candle_ts));
 CREATE TABLE IF NOT EXISTS signal_outcomes (signal_id TEXT PRIMARY KEY REFERENCES trading_signals(id),
   entry_price REAL, exit_price REAL, result TEXT NOT NULL, profit REAL NOT NULL, settled_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS model_versions (version TEXT PRIMARY KEY, expiry INTEGER NOT NULL, name TEXT NOT NULL,
@@ -40,6 +41,7 @@ class DB:
         try:
             self.con = sqlite3.connect(path, check_same_thread=False, timeout=10)
             self.con.execute("PRAGMA journal_mode=WAL")
+            self._migrate()
             self.con.executescript(SCHEMA)
             self.con.commit()
         except sqlite3.Error as e:   # database unavailable: everything that needs it returns empty / NO TRADE
@@ -47,6 +49,17 @@ class DB:
             self.log("database error: " + self.error)
             self.con = sqlite3.connect(":memory:", check_same_thread=False)
             self.con.executescript(SCHEMA)
+
+    def _migrate(self):
+        """Databases made before the strategy modes have no 'mode' column: rebuild trading_signals with it (old rows = 'ai')."""
+        cols = [r[1] for r in self.con.execute("PRAGMA table_info(trading_signals)")]
+        if not cols or "mode" in cols:
+            return
+        self.con.execute("ALTER TABLE trading_signals RENAME TO trading_signals_old")
+        self.con.executescript(SCHEMA)
+        self.con.execute("INSERT INTO trading_signals (%s, mode) SELECT %s, 'ai' FROM trading_signals_old" % (",".join(cols), ",".join(cols)))
+        self.con.execute("DROP TABLE trading_signals_old")
+        self.con.commit()
 
     def _fail(self):
         return not self.ok and self.error and self.error.startswith("unable to open")
@@ -105,9 +118,10 @@ class DB:
 
     # signals ------------------------------------------------------------
     def add_signal(self, s):
-        """False when the same asset, direction, expiry and candle already has a signal (duplicate)."""
+        """False when the same mode, asset, direction, expiry and candle already has a signal (duplicate)."""
+        s = dict({"mode": "ai"}, **s)
         cols = ("id", "asset", "direction", "expiry", "candle_ts", "entry_ts", "expiry_ts", "entry_ref", "entry_price", "call_prob", "put_prob",
-                "threshold", "regime", "strategy", "payout", "model_version", "status", "created_at", "updated_at")
+                "threshold", "regime", "strategy", "payout", "model_version", "status", "created_at", "updated_at", "mode")
         n = self._run("INSERT OR IGNORE INTO trading_signals (%s) VALUES (%s)" % (",".join(cols), ",".join("?" * len(cols))),
                       tuple(s.get(k) for k in cols))
         return n == 1
@@ -121,10 +135,12 @@ class DB:
         self.set_status(sid, result, entry)
 
     def signals(self, where="1=1", args=(), limit=500):
-        rows = self._run("SELECT s.*, o.exit_price, o.result, o.profit FROM trading_signals s LEFT JOIN signal_outcomes o ON o.signal_id=s.id WHERE "
+        rows = self._run("SELECT s.id, s.asset, s.direction, s.expiry, s.candle_ts, s.entry_ts, s.expiry_ts, s.entry_ref, s.entry_price, s.call_prob, "
+                         "s.put_prob, s.threshold, s.regime, s.strategy, s.payout, s.model_version, s.status, s.created_at, s.updated_at, s.mode, "
+                         "o.exit_price, o.result, o.profit FROM trading_signals s LEFT JOIN signal_outcomes o ON o.signal_id=s.id WHERE "
                          + where + " ORDER BY s.candle_ts DESC LIMIT %d" % int(limit), args, fetch=True)
         cols = ("id", "asset", "direction", "expiry", "candle_ts", "entry_ts", "expiry_ts", "entry_ref", "entry_price", "call_prob", "put_prob",
-                "threshold", "regime", "strategy", "payout", "model_version", "status", "created_at", "updated_at", "exit_price", "result", "profit")
+                "threshold", "regime", "strategy", "payout", "model_version", "status", "created_at", "updated_at", "mode", "exit_price", "result", "profit")
         return [dict(zip(cols, r)) for r in rows]
 
     def open_signals(self):

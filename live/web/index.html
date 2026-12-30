@@ -965,9 +965,12 @@ function rsBacktest(series,R){
    CALL at candle close: lips cross from below to above the jaws on this candle, RSI above 50, and RSI crossed 50 within
      the last 5 candles (some RSI value in candles i-5..i is at or below 50). PUT: the exact mirror.
    One signal per cross (a cross happens on one candle only). Entry = open of the next candle; expiry = 2 candles later.
+   OPTIONAL (off by default, S.ag.after = 2): RSI AFTER. When the lines cross while RSI is still on the wrong side of 50, a
+     signal also comes if RSI crosses 50 one or two candles later and the lines have not crossed back. Still at most one signal
+     per cross; these signals carry after = 1 or 2 and have their own record and their own PAUSED check.
    Same logic as the tested Python reference (alligator_rsi in live/tools/alligator_backtest.py).
    ===================================================================== */
-const AL={lips:3,jaws:10,lipsShift:1,jawsShift:5,rsi:10,win:5,hold:2};
+const AL={lips:3,jaws:10,lipsShift:1,jawsShift:5,rsi:10,win:5,hold:2,after:2};
 function alSmma(x,n){   // smoothed MA: SMA of the first n, then (prev*(n-1)+x)/n
   const out=new Array(x.length).fill(NaN);if(x.length<n)return out;let s=0;for(let i=0;i<n;i++)s+=x[i];out[n-1]=s/n;
   for(let i=n;i<x.length;i++)out[i]=(out[i-1]*(n-1)+x[i])/n;return out;}
@@ -981,8 +984,8 @@ function alInd(cs){
   for(let i=k;i<n;i++){jawsS[i]=jaws[i-k];gap[i]=lips[i]-jaws[i-k];}
   return {n,t:cs.map(x=>x.t),o:cs.map(x=>x.o),h:cs.map(x=>x.h),l:cs.map(x=>x.l),c,lips,jaws,jawsS,gap,rsi};}
 /* decision at the close of candle i: side CALL / PUT / null, plus the three checks for the side the lines point to now */
-function alEval(I,i){
-  const r={i,t:I.t[i],open:I.o[i],close:I.c[i],rsi:I.rsi[i],lips:I.lips[i],jaws:I.jawsS[i],gap:I.gap[i],side:null,ok:false,why:""};
+function alEval(I,i,after){   // after: 0 / undefined = original rule only, 2 = RSI may also cross 50 up to 2 candles after the lines
+  const r={i,after:0,t:I.t[i],open:I.o[i],close:I.c[i],rsi:I.rsi[i],lips:I.lips[i],jaws:I.jawsS[i],gap:I.gap[i],side:null,ok:false,why:""};
   if(i<1||!Number.isFinite(I.gap[i-1])){r.why="not enough candles for the Alligator lines yet";return r;}
   const w=[];for(let k=Math.max(0,i-AL.win);k<=i;k++)w.push(I.rsi[k]);
   if(w.some(v=>!Number.isFinite(v))){r.why="RSI not available yet";return r;}
@@ -994,16 +997,25 @@ function alEval(I,i){
   const up=r.dir>0;r.crossed=up?crossUp:crossDn;r.rsiSide=up?r.rsi>50:r.rsi<50;r.recent=up?mn<=50:mx>=50;
   r.met=[r.crossed,r.rsiSide,r.recent].filter(Boolean).length;
   if(!r.side)r.why=!r.crossed?`no ${up?"upward":"downward"} lips / jaws cross on this candle`:!r.rsiSide?`lines crossed ${up?"up":"down"} but RSI is ${up?"not above":"not below"} 50`:`lines crossed ${up?"up":"down"} but RSI did not cross 50 within the last 5 candles`;
+  if(after>0&&!r.side&&g1!==0){   // RSI AFTER: find the cross at candle i-k, with RSI on the wrong side from the cross until now
+    const on=j=>up?I.rsi[j]>50:I.rsi[j]<50,g=j=>up?I.gap[j]:-I.gap[j];
+    for(let k=0;k<=after&&i-k>=1;k++){const j=i-k;
+      if(!(g(j)>0)||(k>0&&on(j)))break;   // lines crossed back, or RSI was already on this side after the cross
+      if(!(g(j-1)<=0))continue;           // not the cross candle: look one candle further back
+      if(on(i)){if(k>0){r.side=up?"CALL":"PUT";r.after=k;r.crossed=r.recent=true;r.met=3;r.why="";}}
+      else if(k<after){r.crossed=true;r.met=[r.crossed,r.rsiSide,r.recent].filter(Boolean).length;r.why=`lines crossed ${up?"up":"down"}${k?" "+k+" candle ago":""}: waiting for RSI to cross 50 (${after-k} candle${after-k>1?"s":""} left)`;}
+      break;}}
   r.key=r.side?r.side+"|"+r.t:null;return r;}
 /* backtest: entry = open of the candle after the signal, result = close `hold` candles later (equal price = tie).
-   Candles must be consecutive (a gap means the trade cannot be graded). R={payout,hold,tf} */
+   Candles must be consecutive (a gap means the trade cannot be graded). R={payout,hold,tf,after}; with after, base / extra
+   split the trades into the original rule and the RSI AFTER signals. */
 function alBacktest(series,R){
   const po=R.payout,hold=R.hold||AL.hold,tf=R.tf,be=1/(1+po),trades=[];let gapSkip=0;
   for(const pair in series){const cs=series[pair];if(cs.length<AL.jaws+AL.jawsShift+AL.win+2)continue;const I=alInd(cs);
-    for(let i=1;i+hold<cs.length;i++){const e=alEval(I,i);if(!e.side)continue;
+    for(let i=1;i+hold<cs.length;i++){const e=alEval(I,i,R.after);if(!e.side)continue;
       if(I.t[i+hold]-I.t[i]!==hold*tf){gapSkip++;continue;}
       const entry=I.o[i+1],exit=I.c[i+hold],up=e.side==="CALL";
-      trades.push({pair,t:I.t[i],signalAt:I.t[i]+tf,side:e.side,entry,exit,res:exit===entry?"D":((exit>entry)===up?"W":"L"),rsi:e.rsi,lips:e.lips,jaws:e.jaws});}}
+      trades.push({pair,t:I.t[i],signalAt:I.t[i]+tf,side:e.side,entry,exit,res:exit===entry?"D":((exit>entry)===up?"W":"L"),rsi:e.rsi,lips:e.lips,jaws:e.jaws,after:e.after});}}
   trades.sort((a,b)=>a.t-b.t);
   const sum=a=>{let w=0,lo=0,d=0,run=0,mx=0;for(const x of a){if(x.res==="W"){w++;run=0;}else if(x.res==="L"){lo++;run++;if(run>mx)mx=run;}else d++;}
     const n=w+lo;return {trades:a.length,calls:a.filter(x=>x.side==="CALL").length,puts:a.filter(x=>x.side==="PUT").length,wins:w,losses:lo,draws:d,winPct:n?w/n:0,maxLossStreak:mx,
@@ -1011,7 +1023,7 @@ function alBacktest(series,R){
   const grp=f=>{const g={};for(const x of trades)(g[f(x)]=g[f(x)]||[]).push(x);return Object.fromEntries(Object.entries(g).map(([k,v])=>[k,sum(v)]));};
   let t0=Infinity,t1=-Infinity;for(const p in series){const cs=series[p];if(!cs.length)continue;t0=Math.min(t0,cs[0].t);t1=Math.max(t1,cs[cs.length-1].t);}
   const mid=(t0+t1)/2;
-  return {be,all:sum(trades),first:sum(trades.filter(x=>x.t<mid)),second:sum(trades.filter(x=>x.t>=mid)),gapSkip,hold,
+  return {be,all:sum(trades),first:sum(trades.filter(x=>x.t<mid)),second:sum(trades.filter(x=>x.t>=mid)),gapSkip,hold,mid,sum,
     days:Number.isFinite(t1-t0)?Math.max(1/1440,(t1-t0)/86400000):0,byPair:grp(x=>x.pair),bySide:{CALL:sum(trades.filter(x=>x.side==="CALL")),PUT:sum(trades.filter(x=>x.side==="PUT"))},trades};
 }
 
@@ -1416,7 +1428,7 @@ S.bb=Object.assign({cool:5},S.bb&&typeof S.bb==="object"?S.bb:{});if(!(+S.bb.coo
 S.rs=Object.assign({cool:5},S.rs&&typeof S.rs==="object"?S.rs:{});if(!(+S.rs.cool>=0&&+S.rs.cool<=60))S.rs.cool=5;S.rs.cool=Math.round(+S.rs.cool);   // RSI + BB snap-back: cooldown candles
 S.eg=Object.assign({rsi:14,os:30,ob:70,minConf:70},S.eg&&typeof S.eg==="object"?S.eg:{});   // End Game: RSI period, oversold, overbought, minimum AI confidence
 for(const [k,lo,hi,d] of [["rsi",2,50,14],["os",5,45,30],["ob",55,95,70],["minConf",0,100,70]]){const v=Math.round(+S.eg[k]);S.eg[k]=v>=lo&&v<=hi?v:d;}
-S.ag=Object.assign({tfSec:30,early:0},S.ag&&typeof S.ag==="object"?S.ag:{});S.ag.tfSec=+S.ag.tfSec===60?60:30;S.ag.early=S.ag.early===1||S.ag.early===true?1:0;   // Alligator + RSI 50: candle size, EARLY signals
+S.ag=Object.assign({tfSec:30,early:0,after:0},S.ag&&typeof S.ag==="object"?S.ag:{});S.ag.tfSec=+S.ag.tfSec===60?60:30;S.ag.early=S.ag.early===1||S.ag.early===true?1:0;S.ag.after=S.ag.after===2?2:0;   // Alligator + RSI 50: candle size, EARLY signals, RSI AFTER (candles)
 S.as=Object.assign({},S.as&&typeof S.as==="object"?S.as:{});for(const [k,lo,hi,d] of AS_LIM){const v=Math.round(+S.as[k]);S.as[k]=v>=lo&&v<=hi?v:d;}
 for(const st of ["bb","rs","eg"]){const v=S.as["on_"+st];S.as["on_"+st]=v===0?0:1;}   // strategies included in All strategies
 /* Trendline + Fib strategy settings (all configurable). Assumed values (not fixed by the brief) are marked in TF_DEF. */
@@ -1760,26 +1772,27 @@ function alSync(){   // every live signal (CONFIRMED and EARLY) is kept in its o
     if(!o){ALLOG.push(v);ch=true;}else if(JSON.stringify(o)!==JSON.stringify(v)){Object.assign(o,v);ch=true;}}
   if(ch){ALLOG.sort((a,b)=>a.closeT-b.closeT);ALLOG=ALLOG.slice(-5000);try{localStorage.setItem("ag_log",JSON.stringify(ALLOG));}catch(e){}}}
 /* real live record (W / L only; ties are refunds) of one signal mode, optionally for one pair, at the current expiry */
-function alLive(mode,pair){const r=AnalystAgent.paper.filter(q=>q.mode===mode&&q.exp===S.exp&&(!pair||q.pair===pair)&&(q.res==="W"||q.res==="L"||q.res==="D"));
+const alAf=q=>!!(q.ag&&q.ag.after);   // an RSI AFTER signal: kept apart from the original rule in every record
+function alLive(mode,pair,af){const r=AnalystAgent.paper.filter(q=>q.mode===mode&&alAf(q)===!!af&&q.exp===S.exp&&(!pair||q.pair===pair)&&(q.res==="W"||q.res==="L"||q.res==="D"));
   const w=r.filter(q=>q.res==="W").length,l=r.filter(q=>q.res==="L").length;return {n:w+l,w,l,d:r.length-w-l,rate:w+l?w/(w+l):0};}
 /* PAUSED when the last 100 results (W / L) of this signal mode are below break-even. Signals are still recorded while
    paused (without an alert), so the record can show when it recovers. */
-function alPaused(mode){const r=AnalystAgent.paper.filter(q=>q.mode===mode&&q.exp===S.exp&&(q.res==="W"||q.res==="L")).slice(-100),w=r.filter(q=>q.res==="W").length,be=1/(1+S.payout/100);
+function alPaused(mode,af){const r=AnalystAgent.paper.filter(q=>q.mode===mode&&alAf(q)===!!af&&q.exp===S.exp&&(q.res==="W"||q.res==="L")).slice(-100),w=r.filter(q=>q.res==="W").length,be=1/(1+S.payout/100);
   return {on:r.length>=100&&w/r.length<be,n:r.length,rate:r.length?w/r.length:0,be};}
 function alSpark(I){const k=Math.max(0,I.n-40),s=a=>a.slice(k);return {c:s(I.c),lips:s(I.lips),jaws:s(I.jawsS),rsi:I.rsi[I.n-1]};}
 function processAL(pair,cs,tf,expected,mk){
   const last=cs[cs.length-1],closeT=last.t+tf,stale=Date.now()-last.t>Math.max(5*60000,4*tf),fresh=last.t>=expected;
   const scan=ScannerAgent.inspect(pair,cs,tf);AnalystAgent.resolve(pair,cs,tf);alSync();
-  const I=alInd(cs.slice(-1500)),e=alEval(I,I.n-1);let why="";   // cs holds CLOSED candles only
+  const I=alInd(cs.slice(-1500)),e=alEval(I,I.n-1,S.ag.after);let why="";   // cs holds CLOSED candles only
   if(e.side&&alTrades("ag").some(q=>q.pair===pair&&q.closeT===closeT))why="already signalled on this candle";
   const pe=state[pair]&&state[pair].alE;
-  state[pair]={mk,t:last.t,price:last.c,al:Object.assign({},e,{why,paused:alPaused("ag").on}),alE:pe&&pe.closeT>closeT?pe:null,alSp:alSpark(I),scan,stale,fresh,closeT,at:Date.now()};
+  state[pair]={mk,t:last.t,price:last.c,al:Object.assign({},e,{why:why||(e.side||!S.ag.after?"":e.why),paused:alPaused("ag",e.after).on}),alE:pe&&pe.closeT>closeT?pe:null,alSp:alSpark(I),scan,stale,fresh,closeT,at:Date.now()};
   const v=verdict(pair);
   if((v.kind==="signal"||v.kind==="paused")&&!v.alEarly&&!logged["ag"+pair+closeT]){
     logged["ag"+pair+closeT]=1;Orchestrator.decisions++;
     AnalystAgent.open(pair,e.side,closeT,last.c,[{src:"Alligator + RSI 50",wr:0.5,n:0,dir:e.side==="CALL"?1:-1}],"ag");alSync();
     if(v.kind==="signal"){addLog(pair,e.side,"AL",["Alligator + RSI 50"],null,closeT,true,last.c);beep();}
-    alog("Orchestrator",`ALLIGATOR + RSI 50 ${v.kind==="paused"?"(PAUSED, recorded only) ":""}SIGNAL ${pair} ${e.side} ${expLbl(S.exp)} - lips crossed ${e.side==="CALL"?"above":"below"} the jaws, RSI ${e.rsi.toFixed(1)} ${e.side==="CALL"?"above":"below"} 50, crossed 50 within the last 5 candles`);
+    alog("Orchestrator",`ALLIGATOR + RSI 50 ${v.kind==="paused"?"(PAUSED, recorded only) ":""}SIGNAL ${pair} ${e.side} ${expLbl(S.exp)} - lips crossed ${e.side==="CALL"?"above":"below"} the jaws, RSI ${e.rsi.toFixed(1)} ${e.side==="CALL"?"above":"below"} 50, ${e.after?`crossed 50 ${e.after} candle(s) after the lines (RSI AFTER)`:"crossed 50 within the last 5 candles"}`);
   }
 }
 /* EARLY check: a few seconds before the candle closes, evaluate the candle still forming (its current price as the close) */
@@ -1792,8 +1805,8 @@ async function alEarly(){
     try{hist[hk]=mergeC(hist[hk],await fetchSeries(pair,40));}catch(e){continue;}
     const now=Date.now(),f=hist[hk].filter(c=>c.t<=now).pop();if(!f||f.t+tf<=now||now-f.t<tf/2)continue;   // the candle forming now, at least half done
     const prev=closedOf(hist[hk],tf);if(!prev.length||prev[prev.length-1].t!==f.t-tf)continue;
-    const I=alInd(prev.slice(-1499).concat([f])),e=alEval(I,I.n-1),closeT=f.t+tf;
-    st.alE=e.side?Object.assign({},e,{closeT,at:now,price:f.c,paused:alPaused("age").on}):null;any=true;
+    const I=alInd(prev.slice(-1499).concat([f])),e=alEval(I,I.n-1,S.ag.after),closeT=f.t+tf;
+    st.alE=e.side?Object.assign({},e,{closeT,at:now,price:f.c,paused:alPaused("age",e.after).on}):null;any=true;
     if(e.side&&!alTrades("age").some(q=>q.pair===pair&&q.closeT===closeT)){
       AnalystAgent.open(pair,e.side,closeT,f.c,[{src:"Alligator + RSI 50 (EARLY)",wr:0.5,n:0,dir:e.side==="CALL"?1:-1}],"age");alSync();
       if(!st.alE.paused)beep();
@@ -1804,18 +1817,18 @@ function alSeries(){const tf=TF(),o={};for(const p of S.pairs){const h=hist[p+"|
 async function alRunBacktest(){
   if(ALS.busy)return;ALS.busy=true;renderAL();
   try{for(const p of S.pairs){const hk=p+"|"+tfm();if(!hist[hk]||hist[hk].length<HIST/2){try{hist[hk]=await fetchSeries(p,HIST);}catch(e){}}}
-    await sleep(20);const ser=alSeries(),B=alBacktest(ser,{payout:S.payout/100,hold:2,tf:TF()});
-    ALS.bt={B,at:Date.now(),payout:S.payout,tfSec:S.ag.tfSec,pairs:Object.keys(ser),from:Math.min(...Object.values(ser).map(c=>c[0].t)),to:Math.max(...Object.values(ser).map(c=>c[c.length-1].t))};ALS.btAll=false;
+    await sleep(20);const ser=alSeries(),X=alBacktest(ser,{payout:S.payout/100,hold:2,tf:TF(),after:AL.after}),B=S.ag.after?X:alBacktest(ser,{payout:S.payout/100,hold:2,tf:TF()});
+    ALS.bt={B,X,after:S.ag.after,at:Date.now(),payout:S.payout,tfSec:S.ag.tfSec,pairs:Object.keys(ser),from:Math.min(...Object.values(ser).map(c=>c[0].t)),to:Math.max(...Object.values(ser).map(c=>c[c.length-1].t))};ALS.btAll=false;
     alog("Analyst",`Alligator + RSI 50 backtest: ${B.all.trades} signals, ${B.all.wins} wins, ${B.all.losses} losses, ${B.all.draws} ties, ${(B.all.winPct*100).toFixed(1)}% wins`);}
   finally{ALS.busy=false;renderAL();render();}
 }
 function alCsv(rows,name){
-  const h="asset,signal_mode,direction,strategy,signal_time_utc,candle_sec,expiry_min,entry,exit,result,rsi,lips,jaws";
+  const h="asset,signal_mode,direction,strategy,signal_time_utc,candle_sec,expiry_min,entry,exit,result,rsi,lips,jaws,rsi_after_candles";
   const f=v=>v==null||v===""?"":String(v),iso=t=>t?new Date(t).toISOString():"";
-  const lines=rows.map(r=>[r.pair,r.mode,r.side,"Alligator + RSI 50",iso(r.signalAt),r.sec,r.exp,f(r.entry),f(r.exit),r.res==="D"?"T":f(r.res),f(r.rsi),f(r.lips),f(r.jaws)].join(","));
+  const lines=rows.map(r=>[r.pair,r.mode,r.side,"Alligator + RSI 50",iso(r.signalAt),r.sec,r.exp,f(r.entry),f(r.exit),r.res==="D"?"T":f(r.res),f(r.rsi),f(r.lips),f(r.jaws),r.after||0].join(","));
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([h+"\n"+lines.join("\n")+"\n"],{type:"text/csv"}));a.download=name;document.body.appendChild(a);a.click();
   setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);}
-const alLiveRows=()=>ALLOG.map(q=>{const b=q.ag||{};return {pair:q.pair,mode:q.mode==="age"?"EARLY":"CONFIRMED",side:q.side,signalAt:q.closeT,sec:b.sec||"",exp:q.exp,entry:q.entryFinal?q.entry:"",exit:q.exit,res:q.res||"",rsi:b.rsi,lips:b.lips,jaws:b.jaws};});
+const alLiveRows=()=>ALLOG.map(q=>{const b=q.ag||{};return {pair:q.pair,mode:q.mode==="age"?"EARLY":"CONFIRMED",side:q.side,signalAt:q.closeT,sec:b.sec||"",exp:q.exp,entry:q.entryFinal?q.entry:"",exit:q.exit,res:q.res||"",rsi:b.rsi,lips:b.lips,jaws:b.jaws,after:b.after};});
 /* chart: closed candles with lips (SMMA 3, shift 1) and jaws (SMMA 10, shift 5) as compared at each close, RSI 10 underneath with the 50 line */
 function alDrawChart(){
   const cv=$("alCv");if(IS_WATCHER||!cv||!cv.getContext)return;const pair=ALS.pair&&S.pairs.includes(ALS.pair)?ALS.pair:S.pairs[0];const h0=pair&&hist[pair+"|"+tfm()];
@@ -1831,8 +1844,8 @@ function alDrawChart(){
   line(I.jawsS,"#5ab0e0",1.6);line(I.lips,"#e8b04b",1.6);
   g.strokeStyle="#5a6a85";g.setLineDash([3,3]);g.beginPath();g.moveTo(0,YR(50));g.lineTo(W-padR,YR(50));g.stroke();g.setLineDash([]);
   line(I.rsi,"#b48be8",1.4,YR);
-  for(let i=Math.max(i0,1);i<all.length;i++){const e=alEval(I,i);if(!e.side)continue;const up=e.side==="CALL";g.fillStyle=up?"#4caf7a":"#d4625c";g.font="bold 15px system-ui";
-    g.fillText(up?"▲":"▼",X(i)-6,up?Math.min(ph-2,Y(all[i].l)+16):Math.max(14,Y(all[i].h)-5));}
+  for(let i=Math.max(i0,1);i<all.length;i++){const e=alEval(I,i,S.ag.after);if(!e.side)continue;const up=e.side==="CALL";g.fillStyle=up?"#4caf7a":"#d4625c";g.font="bold 15px system-ui";
+    g.fillText(e.after?(up?"△":"▽"):up?"▲":"▼",X(i)-6,up?Math.min(ph-2,Y(all[i].l)+16):Math.max(14,Y(all[i].h)-5));}
   g.font="11px system-ui";const fv=v=>Number.isFinite(v)?fpx(pair,v):"-";
   g.fillStyle="#e8b04b";g.fillText("lips "+fv(I.lips[L]),4,H-4);g.fillStyle="#5ab0e0";g.fillText("jaws "+fv(I.jawsS[L]),110,H-4);g.fillStyle="#b48be8";g.fillText("RSI "+(Number.isFinite(I.rsi[L])?I.rsi[L].toFixed(1):"-"),220,H-4);
   g.fillStyle="#8f9cb1";g.fillText(fpx(pair,hi),W-padR+2,12);g.fillText(fpx(pair,lo),W-padR+2,ph-2);g.fillText("50",W-padR+2,YR(50)+4);g.fillText(uS(all[L].t),W-padR+2,H-4);
@@ -1844,11 +1857,11 @@ function renderAL(){
   const hdr=`<tr><th></th><th>Signals</th><th>Win</th><th>Loss</th><th>Tie</th><th>Win %</th><th>Profit / 1 unit</th></tr>`;
   const row=(k,x)=>`<tr><td>${esc(k)}</td><td>${x.trades}</td><td>${x.wins}</td><td>${x.losses}</td><td>${x.draws}</td><td class="${x.wins+x.losses&&x.winPct>be?"g":""}">${x.wins+x.losses?(x.winPct*100).toFixed(1)+"%":"-"}</td><td>${x.trades?(x.pl>=0?"+":"")+x.pl.toFixed(2):"-"}</td></tr>`;
   const lst=a=>{let w=0,l=0,d=0;for(const q of a){if(q.res==="W")w++;else if(q.res==="L")l++;else if(q.res==="D")d++;}return {trades:w+l+d,wins:w,losses:l,draws:d,winPct:w+l?w/(w+l):0,pl:w*po-l};};
-  const mine=ALLOG.filter(q=>q.exp===S.exp),C=mine.filter(q=>q.mode==="ag"),E=mine.filter(q=>q.mode==="age"),pC=alPaused("ag"),pE=alPaused("age");
+  const mine=ALLOG.filter(q=>q.exp===S.exp),C=mine.filter(q=>q.mode==="ag"&&!alAf(q)),E=mine.filter(q=>q.mode==="age"&&!alAf(q)),CA=mine.filter(q=>q.mode==="ag"&&alAf(q)),EA=mine.filter(q=>q.mode==="age"&&alAf(q)),pC=alPaused("ag"),pE=alPaused("age"),pCA=alPaused("ag",1),pEA=alPaused("age",1),aft=S.ag.after;
   const byPair=a=>{const g={};for(const q of a)(g[q.pair]=g[q.pair]||[]).push(q);return Object.entries(g).map(([k,v])=>row(k,lst(v))).join("")||"<tr><td>none</td></tr>";};
   const pz=(p,name)=>p.on?`<div style="margin:6px 0;padding:8px;border-radius:9px;background:#3a1f1f;color:#f0a39b"><b>${name}: PAUSED - below break-even</b> · last ${p.n} results ${pct(p.rate)} (break-even ${pct(p.be)}). Signals are still recorded, without alerts, until the last 100 are above break-even again.</div>`:"";
   const sigRow=q=>{const b=q.ag||{},s=bbStatus(q,now);return `<div class="bg"><span class="r" style="color:${s.col}">${s.until?`ACTIVE · <span data-until="${s.until}">${mmss(Math.max(0,Math.ceil((s.until-now)/1000)))}</span> left`:s.txt}</span>
-    ${q.mode==="age"?'<span style="background:#f59e0b;color:#1a1300;border-radius:6px;padding:0 5px;font-size:11px;font-weight:700">EARLY</span> ':""}<b style="color:${q.side==="CALL"?"#4caf7a":"#d4625c"}">${q.side==="CALL"?"▲ CALL":"▼ PUT"}</b> <b>${esc(q.pair)}</b> · candle closed ${uS(q.closeT)} UAE · expiry ${expLbl(q.exp)} (${uS(q.expiryAt)})${b.paused?" · paused, not alerted":""}
+    ${q.mode==="age"?'<span style="background:#f59e0b;color:#1a1300;border-radius:6px;padding:0 5px;font-size:11px;font-weight:700">EARLY</span> ':""}<b style="color:${q.side==="CALL"?"#4caf7a":"#d4625c"}">${q.side==="CALL"?"▲ CALL":"▼ PUT"}</b> <b>${esc(q.pair)}</b> · candle closed ${uS(q.closeT)} UAE · expiry ${expLbl(q.exp)} (${uS(q.expiryAt)})${b.after?` · RSI AFTER (+${b.after})`:""}${b.paused?" · paused, not alerted":""}
     <br><small>Entry ${q.entryFinal?fpx(q.pair,q.entry)+" (open of the next candle)":"= open of the next candle (≈ "+fpx(q.pair,q.entry)+")"}${q.exit!=null?" → expiry close "+fpx(q.pair,q.exit):""}${b.lips!=null?` · lips ${fpx(q.pair,b.lips)} · jaws ${fpx(q.pair,b.jaws)} · RSI ${Number.isFinite(b.rsi)?b.rsi.toFixed(1):"-"}`:""}</small></div>`;};
   const liveAll=ALLOG.slice().reverse(),liveShown=ALS.showAll?liveAll:liveAll.slice(0,10);
   let bt="";const Bx=ALS.bt;
@@ -1857,6 +1870,10 @@ function renderAL(){
       <small>${Bx.pairs.length} pair(s), closed IQ Option candles from ${uM(Bx.from)} (${zzDay(Bx.from)}) to ${uM(Bx.to)} (${zzDay(Bx.to)}) UAE, ${m.days.toFixed(1)} days. Same rules as live. Entry = open of the candle after the signal; result = close 2 candles later; equal price = tie.${m.gapSkip?` ${m.gapSkip} signal(s) not graded (missing candles).`:""} Break-even at ${Bx.payout}%: ${(m.be*100).toFixed(1)}%.</small>
       <table class="bt" style="font-size:11px">${hdr}${row("All",m.all)}${row("CALL",m.bySide.CALL)}${row("PUT",m.bySide.PUT)}${row("First half of the data",m.first)}${row("Second half of the data",m.second)}</table>
       ${m.all.trades<300?`<div style="margin:6px 0;padding:8px;border-radius:9px;background:#2e2818;color:#e0b45c"><b>Only ${m.all.trades} signals: fewer than 300 is too few to trust this win rate.</b></div>`:""}
+      ${(()=>{const X=Bx.X,o=X.trades.filter(x=>!x.after),a=X.trades.filter(x=>x.after),h=(t,f)=>X.sum(t.filter(x=>f?x.t<X.mid:x.t>=X.mid));
+        return `<small style="margin-top:8px"><b>Compare: RSI crossing after the lines</b> (the table above uses ${Bx.after?"both kinds of signal":"the original rule only"})</small>
+        <table class="bt" style="font-size:11px">${hdr}${row("Original rule",X.sum(o))}${row("· first half",h(o,1))}${row("· second half",h(o,0))}${row("Only RSI AFTER",X.sum(a))}${row("· first half",h(a,1))}${row("· second half",h(a,0))}${row("Both together",X.all)}</table>
+        <small>${a.length<300?`Only ${a.length} RSI AFTER signals: fewer than 300 is too few to trust. `:""}Turn RSI AFTER on only if its own row is above ${(X.be*100).toFixed(1)}% in BOTH halves.</small>`;})()}
       <small>A win rate is only what this history shows, not a promise.</small>
       <small style="margin-top:8px"><b>By asset</b></small><table class="bt" style="font-size:11px">${hdr}${Object.entries(m.byPair).map(([k,v])=>row(k,v)).join("")||"<tr><td>none</td></tr>"}</table>
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px"><small><b>Every signal</b> (newest first): ${m.trades.length}</small><button class="mini" data-alcsv="bt" style="margin:0;background:#1d2d47;color:#d6b363">Download CSV</button></div>
@@ -1868,22 +1885,25 @@ function renderAL(){
     <details class="rules"><summary class="sm">📖 Rules (tap to read)</summary>
     <small><b>Alligator</b> on close (not the median price): lips = smoothed MA 3, shift 1 · jaws = smoothed MA 10, shift 5 (teeth not used). Shift means the line is drawn that many candles forward, so at each close the lips are compared with the jaws value from 4 candles earlier. <b>RSI 10</b>, only the 50 level.
     <b style="color:#7fd0a2">CALL ▲</b> at the candle close: lips cross from below to above the jaws on this candle, RSI is above 50, and RSI crossed 50 within the last 5 candles.
-    <b style="color:#e07a72">PUT ▼</b>: the exact mirror. One signal per cross. Enter at the START of the next candle; ${S.ag.tfSec===30?"10":"20"} seconds after the candle close the card shows LATE - SKIP.
+    <b style="color:#e07a72">PUT ▼</b>: the exact mirror. One signal per cross.
+    <b>RSI AFTER</b> (optional, off by default): if RSI is still on the wrong side of 50 when the lines cross, a signal also comes when RSI crosses 50 one or two candles later, as long as the lines have not crossed back. Its results are kept apart.
+    Enter at the START of the next candle; ${S.ag.tfSec===30?"10":"20"} seconds after the candle close the card shows LATE - SKIP.
     <b>Setup</b> bar = how many of the 3 rules are met now (not a win chance). <b>Real win rate</b> = this phone's live results on that pair and expiry (shown from 100 results).
     Signals only: nothing is traded for you, no martingale.</small></details>
     <small style="color:#8f9cb1">Prices: IQ Option's own candles (practice account), the same OTC and forex prices the broker shows. Candles are never invented; when the newest candle is old the card says No fresh data.</small>
     <div style="margin-top:6px;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center">
       <span>Candle <select data-altf="1" style="width:auto;padding:7px">${[30,60].map(v=>`<option value="${v}" ${v===sec?"selected":""}>${v===30?"30 seconds (original)":"1 minute (adapted)"}</option>`).join("")}</select></span>
-      <span>Signals <select data-alearly="1" style="width:auto;padding:7px"><option value="0" ${S.ag.early?"":"selected"}>CONFIRMED (closed candles)</option><option value="1" ${S.ag.early?"selected":""}>CONFIRMED + EARLY</option></select></span></div>
+      <span>Signals <select data-alearly="1" style="width:auto;padding:7px"><option value="0" ${S.ag.early?"":"selected"}>CONFIRMED (closed candles)</option><option value="1" ${S.ag.early?"selected":""}>CONFIRMED + EARLY</option></select></span>
+      <span>RSI cross <select data-alafter="1" style="width:auto;padding:7px"><option value="0" ${aft?"":"selected"}>before or with the lines (original)</option><option value="2" ${aft?"selected":""}>also 1-2 candles after (RSI AFTER)</option></select></span></div>
     ${S.ag.early?`<small style="color:#f5b04b">EARLY checks the candle still forming ${sec===30?8:15} seconds before it closes. It may disappear at the close, and its results are kept apart from CONFIRMED.</small>`:""}
-    ${pz(pC,"CONFIRMED")}${S.ag.early||E.length?pz(pE,"EARLY"):""}
+    ${pz(pC,"CONFIRMED")}${S.ag.early||E.length?pz(pE,"EARLY"):""}${aft?pz(pCA,"RSI AFTER")+(S.ag.early?pz(pEA,"RSI AFTER, EARLY"):""):""}
     <div style="margin-top:6px">Chart <select data-alpair="1" style="width:auto;padding:8px">${S.pairs.map(p=>`<option value="${p}" ${p===pair?"selected":""}>${lbl(p)}</option>`).join("")}</select>
       <span style="font-size:12px"><b style="color:#e8b04b">— lips</b> <b style="color:#5ab0e0">— jaws</b> <b style="color:#b48be8">— RSI 10</b> <b style="color:#5a6a85">-- 50</b></span></div>
     <canvas id="alCv" style="width:100%;height:300px;display:block;margin-top:6px;background:#111c2e;border-radius:10px"></canvas>
     ${HEART&&HEART.mkt==="ag"?`<small class="ok">Background watcher: last check ${uS(HEART.last||HEART.at)} · today ${HEART.today} notification signal(s)</small>`:""}
     <button data-albt="1" ${ALS.busy?"disabled":""}>${ALS.busy?"Backtesting...":"Backtest this strategy on history (report)"}</button>
     <small style="margin-top:6px"><b>Live record at ${expLbl(S.exp)}</b> (break-even ${pct(be)} at ${S.payout}% payout)</small>
-    <table class="bt" style="font-size:11px">${hdr}${row("CONFIRMED",lst(C))}${row("EARLY",lst(E))}</table>
+    <table class="bt" style="font-size:11px">${hdr}${row("CONFIRMED",lst(C))}${row("EARLY",lst(E))}${aft||CA.length?row("RSI AFTER",lst(CA)):""}${EA.length?row("RSI AFTER, EARLY",lst(EA)):""}</table>
     ${C.length?`<small style="margin-top:6px"><b>CONFIRMED by asset</b></small><table class="bt" style="font-size:11px">${hdr}${byPair(C)}</table>`:""}
     ${E.length?`<small style="margin-top:6px"><b>EARLY by asset</b></small><table class="bt" style="font-size:11px">${hdr}${byPair(E)}</table>`:""}
     ${ALLOG.length?`<div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px"><small><b>Live signals</b> (newest first, losses included)</small><button class="mini" data-alcsv="live" style="margin:0;background:#1d2d47;color:#d6b363">Download CSV</button></div>
@@ -2344,7 +2364,7 @@ const AnalystAgent={
       rs:S.mkt==="rs"&&state[pair]&&state[pair].rs?(({key,t,open,high,low,close,rsi,up,mid,lo,ext})=>({key,t,open,high,low,close,rsi,up,mid,lo,ext,entryNext:true}))(state[pair].rs):undefined,
       eg:S.mkt==="eg"&&state[pair]&&state[pair].eg?(({key,t,open,high,low,close,rsi,prsi,conf,pat,parts,ext})=>({key,t,open,high,low,close,rsi,prsi,conf,pat,parts,ext,entryNext:true}))(state[pair].eg):undefined,
       as:S.mkt==="as"&&state[pair]&&state[pair].as&&state[pair].as.snap?Object.assign({},state[pair].as.snap,{entryNext:true}):undefined,
-      ag:(mode==="ag"||mode==="age")&&state[pair]&&(mode==="age"?state[pair].alE:state[pair].al)?(({key,t,open,close,rsi,lips,jaws,gap,paused})=>({key,t,open,close,rsi,lips,jaws,gap,paused,sec:S.ag.tfSec,entryNext:true}))(mode==="age"?state[pair].alE:state[pair].al):undefined,
+      ag:(mode==="ag"||mode==="age")&&state[pair]&&(mode==="age"?state[pair].alE:state[pair].al)?(({key,t,open,close,rsi,lips,jaws,gap,paused,after})=>({key,t,open,close,rsi,lips,jaws,gap,paused,after,sec:S.ag.tfSec,entryNext:true}))(mode==="age"?state[pair].alE:state[pair].al):undefined,
       srcs:stats.map(q=>({src:q.src,wr:q.wr})),res:null});this.save();
     alog("Analyst",`${pair} ${side} recorded at ${fpx(pair,entry)} - result checked automatically at ${uM(closeT+S.exp*60000)}`);
   },
@@ -2644,10 +2664,10 @@ function verdict(p){
     const open=s.fresh&&!s.stale&&now<=cT+WIN[S.exp]*1000,dir=z.dir||1,side=dir>0?"CALL":"PUT",up=dir>0;
     const parts=z.ok?[{k:up?"Lips crossed above the jaws":"Lips crossed below the jaws",v:z.crossed?dir:0,w:1,note:`lips ${fpx(p,z.lips)} · jaws ${fpx(p,z.jaws)}`},
       {k:up?"RSI above 50":"RSI below 50",v:z.rsiSide?dir:0,w:1,note:`RSI ${z.rsi.toFixed(1)}`},
-      {k:"RSI crossed 50 in the last 5 candles",v:z.recent?dir:0,w:1,note:z.recent?"yes":"no"}]:[];
-    const L=alLive(E?"age":"ag",p),pz=alPaused(E?"age":"ag"),sig=!!(z.side&&!z.why);
+      {k:z.after?"RSI crossed 50 after the lines":"RSI crossed 50 in the last 5 candles",v:z.recent?dir:0,w:1,note:z.after?`${z.after} candle(s) after`:z.recent?"yes":"no"}]:[];
+    const L=alLive(E?"age":"ag",p,z.after),pz=alPaused(E?"age":"ag",z.after),sig=!!(z.side&&!z.why);
     const kind=s.stale?"closed":sig&&!open?(s.fresh?"late":"wait"):sig&&pz.on?"paused":sig?"signal":"wait";
-    const win=L.n>=100?L.rate:null,winSrc=L.n>=100?`${Math.round(L.rate*100)}% of ${L.n} live results (${E?"EARLY, ":""}this pair, ${expLbl(S.exp)})`:`not enough data (${L.n} of 100 live results)`;
+    const win=L.n>=100?L.rate:null,winSrc=L.n>=100?`${Math.round(L.rate*100)}% of ${L.n} live results (${E?"EARLY, ":""}${z.after?"RSI AFTER, ":""}this pair, ${expLbl(S.exp)})`:`not enough data (${L.n} of 100 live results)`;
     const d={tier:E?"EARLY":"AL",srcs:[`Alligator + RSI 50 · lips ${fpx(p,z.lips)} · jaws ${fpx(p,z.jaws)} · RSI ${Number.isFinite(z.rsi)?z.rsi.toFixed(1):"-"}`],p:null,side:z.side};
     return {p,s,d,v:null,parts,side,dir,conf:Math.round(100*(z.met||0)/3),win,winSrc,kind,open,skipWhy:z.why,alv:z,alEarly:!!E,alClose:cT,alLiveR:L,alPz:pz,
       rank:({signal:3,paused:2,late:1,wait:1,closed:0}[kind])*1000+(z.met||0)*10+(win?win*10:0)};
@@ -2739,7 +2759,7 @@ function alLine(x){const z=x.alv;if(!z)return "";const ok=b=>b?'<b style="color:
     const pts=a=>a.map((v,i)=>Number.isFinite(v)?(i*(Wd/(n-1))).toFixed(1)+","+(4+(hi-v)/((hi-lo)||1e-9)*(Hd-8)).toFixed(1):null).filter(Boolean).join(" ");
     svg=`<svg viewBox="0 0 ${Wd} ${Hd}" preserveAspectRatio="none" style="width:100%;height:60px;display:block;margin-top:6px;background:#111c2e;border-radius:8px"><polyline points="${pts(sp.c)}" fill="none" stroke="#8f9cb1" stroke-width="1"/><polyline points="${pts(sp.jaws)}" fill="none" stroke="#5ab0e0" stroke-width="1.6"/><polyline points="${pts(sp.lips)}" fill="none" stroke="#e8b04b" stroke-width="1.6"/></svg>`;}
   return `<div class="st" style="margin-top:8px">${x.alEarly?'<span style="background:#f59e0b;color:#1a1300;border-radius:6px;padding:1px 6px;font-weight:700">EARLY - may disappear</span> ':""}Alligator + RSI 50 · ${S.ag.tfSec}s candles · expiry ${expLbl(S.exp)}${S.ag.tfSec===60?" (adapted)":""}<br>
-    ${z.ok?`${ok(z.crossed)} lines crossed ${up?"up":"down"} · ${ok(z.rsiSide)} RSI ${up?"above":"below"} 50 · ${ok(z.recent)} RSI crossed 50 recently · <b>RSI ${z.rsi.toFixed(1)}</b>`:esc(z.why)}
+    ${z.ok?`${ok(z.crossed)} lines crossed ${up?"up":"down"} · ${ok(z.rsiSide)} RSI ${up?"above":"below"} 50 · ${ok(z.recent)} RSI crossed 50 ${z.after?`${z.after} candle(s) after the lines (RSI AFTER)`:"recently"} · <b>RSI ${z.rsi.toFixed(1)}</b>`:esc(z.why)}
     <br><small><b style="color:#e8b04b">— lips</b> ${fpx(x.p,z.lips)} · <b style="color:#5ab0e0">— jaws</b> ${fpx(x.p,z.jaws)} · <b style="color:#8f9cb1">— price</b></small>${svg}</div>`;}
 function cardHtml(x,idx){
   const rk=`<div class="rk ${["g","s","b"][idx]||""}">${idx+1}</div>`;
@@ -2911,6 +2931,7 @@ $("aipanel").onclick=async e=>{const b=e.target.closest("button");if(!b)return;
   if(b.dataset.airollback){if(!confirm("Restore the previous model for this expiry?"))return;const r=await aiPost("api/ai/rollback",{expiry:+b.dataset.airollback});alert(r.status==="ok"?"Restored "+r.version:(r.message||"Rollback failed"));aiFetch(true);}};
 $("alpanel").onchange=e=>{const t=e.target;if(t.dataset.alpair){ALS.pair=t.value;alDrawChart();return;}
   if(t.dataset.altf){const v=+t.value;if((v===30||v===60)&&v!==S.ag.tfSec){S.ag.tfSec=v;ALS.bt=null;applyMarket();S.exp=MKTS.ag.defExp;save();resetAll();drawSeg();alog("Orchestrator",`Alligator + RSI 50: ${v}-second candles, expiry ${expLbl(S.exp)}${v===60?" (adapted version)":""}`);render();refreshNow();}t.blur();renderAL();return;}
+  if(t.dataset.alafter){S.ag.after=t.value==="2"?2:0;ALS.bt=null;save();resetAll();alog("Orchestrator",`Alligator + RSI 50: RSI AFTER signals ${S.ag.after?"ON (RSI may cross 50 up to 2 candles after the lines)":"OFF"}`);t.blur();renderAL();render();refreshNow();return;}
   if(t.dataset.alearly){S.ag.early=t.value==="1"?1:0;save();alScheduleEarly();t.blur();renderAL();render();}};
 $("alpanel").onclick=e=>{if(e.target.closest("[data-albt]"))alRunBacktest();
   const c=e.target.closest("[data-alcsv]");if(c){if(c.dataset.alcsv==="bt"&&ALS.bt)alCsv(ALS.bt.B.trades.map(x=>Object.assign({mode:"BACKTEST",sec:ALS.bt.tfSec,exp:2*ALS.bt.tfSec/60},x)),"alligator_rsi_backtest.csv");else alCsv(alLiveRows(),"alligator_rsi_live.csv");}

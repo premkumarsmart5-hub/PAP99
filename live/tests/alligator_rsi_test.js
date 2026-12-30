@@ -18,7 +18,7 @@ import json,sys
 sys.path.insert(0,${JSON.stringify(path.join(__dirname,"..","tools"))})
 import alligator_backtest as T
 c=json.load(open(${JSON.stringify(path.join(tmp,"c.json"))}))
-out={"plain":T.alligator_rsi(c)}
+out={"plain":T.alligator_rsi(c),"after":T.alligator_rsi(c,after=2)[0]}
 try:
     import numpy as np
     def smma(x, n):
@@ -95,5 +95,18 @@ if(R){const f=path.join(tmp,"c.csv");fs.writeFileSync(f,"time,open,high,low,clos
   const B=alBacktest({P:cs},{payout:0.85,hold:2,tf:TF}),m=out.match(/All\s*: (\d+) signals · (\d+) wins · (\d+) losses · (\d+) ties/);
   ok("CSV backtest tool = app backtest",m&&+m[1]===B.all.trades&&+m[2]===B.all.wins&&+m[3]===B.all.losses&&+m[4]===B.all.draws,out.split("\n")[1]);
   ok("CSV backtest tool prints both halves, break-even and the under-300 warning",/First half/.test(out)&&/Second half/.test(out)&&/break-even 54\.1%/.test(out)&&(B.all.trades>=300||/WARNING/.test(out)));}
+// 8) optional RSI AFTER (after = 2): only adds signals, rules checked independently, one per cross, no look-ahead
+{const J=cs.map((_,i)=>alEval(I,i,2)),s2=J.map(e=>e.side==="CALL"?1:e.side==="PUT"?-1:0),add=J.filter(e=>e.after);
+ ok("RSI AFTER off by default: no after signals",cs.every((_,i)=>alEval(I,i).after===0));
+ ok("RSI AFTER only adds: every original signal is unchanged",sig.every((v,i)=>!v||(s2[i]===v&&J[i].after===0))&&s2.every((v,i)=>v===sig[i]||J[i].after>0),`${add.length} extra signals`);
+ let bad=0;for(const e of add){const i=e.i,k=e.after,d=e.side==="CALL"?1:-1;let good=(k===1||k===2)&&d*I.gap[i-k-1]<=0&&d*(I.rsi[i]-50)>0;
+   for(let j=i-k;j<=i;j++)good=good&&d*I.gap[j]>0;for(let j=i-k;j<i;j++)good=good&&d*(I.rsi[j]-50)<=0;if(!good)bad++;}
+ ok("RSI AFTER: lines crossed 1-2 candles earlier and stayed, RSI crosses 50 now",bad===0&&add.some(e=>e.after===1)&&add.some(e=>e.after===2));
+ let rep=0,last=0;for(let i=1;i<cs.length;i++){if((I.gap[i-1]>0)!==(I.gap[i]>0))last=0;if(s2[i]){if(last)rep++;last=1;}}ok("RSI AFTER: at most one signal per cross",rep===0);
+ if(R)ok("RSI AFTER = plain Python tool",R.after.every((v,i)=>v===s2[i]));
+ let la=0;for(let i=20;i<cs.length;i+=7){const X=alInd(cs.slice(0,i+1)),e=alEval(X,i,2);if(e.side!==J[i].side||e.after!==J[i].after)la++;}ok("RSI AFTER: no look-ahead",la===0);
+ const big=walk(200000,1.1,0.0004),A=alBacktest({R:big},{payout:0.85,hold:2,tf:TF}),B=alBacktest({R:big},{payout:0.85,hold:2,tf:TF,after:2}),x=B.sum(B.trades.filter(t=>t.after)),n=x.wins+x.losses,se=Math.sqrt(0.25/n);
+ ok("RSI AFTER: random prices give about 50%",Math.abs(x.winPct-0.5)<4*se+0.005,`${(x.winPct*100).toFixed(2)}% of ${n}`);
+ ok("Backtest comparison: the original rows equal the original backtest",JSON.stringify(B.sum(B.trades.filter(t=>!t.after)))===JSON.stringify(A.all));}
 fs.rmSync(tmp,{recursive:true,force:true});
 console.log(`\n${pass} passed, ${fail} failed`);process.exit(fail?1:0);

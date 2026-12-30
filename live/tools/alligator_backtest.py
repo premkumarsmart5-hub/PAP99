@@ -8,6 +8,7 @@ Rules (same as the app's "Alligator + RSI 50" mode, mode "ag"):
   lips = SMMA 3 of close, shift 1 · jaws = SMMA 10 of close, shift 5 · RSI 10 (Wilder), only the 50 level.
   CALL at the close of candle i: lips cross above jaws on this candle (lips[i] vs jaws[i-4]), RSI above 50,
   RSI crossed 50 within the last 5 candles. PUT: the mirror.
+  --after 2 adds the optional RSI AFTER signals: RSI crosses 50 one or two candles after the lines.
 Entry = open of the candle after the signal; settled at the close `hold` candles later; equal price = tie.
 Signals only: this never places a trade.
 """
@@ -40,8 +41,9 @@ def rsi_wilder(c, n=10):
     return [NAN] + r
 
 
-def alligator_rsi(close, lips_n=3, jaws_n=10, lips_shift=1, jaws_shift=5, rsi_n=10, rsi_window=5):
-    """Returns (sig, gap, rsi). sig[i] = +1 CALL, -1 PUT, 0 none, decided at the CLOSE of candle i."""
+def alligator_rsi(close, lips_n=3, jaws_n=10, lips_shift=1, jaws_shift=5, rsi_n=10, rsi_window=5, after=0):
+    """Returns (sig, gap, rsi). sig[i] = +1 CALL, -1 PUT, 0 none, decided at the CLOSE of candle i.
+    after = 2 also signals when RSI crosses 50 up to 2 candles after the lines crossed (RSI AFTER)."""
     c = [float(v) for v in close]
     n = len(c)
     lips, jaws, rsi = smma(c, lips_n), smma(c, jaws_n), rsi_wilder(c, rsi_n)
@@ -58,6 +60,14 @@ def alligator_rsi(close, lips_n=3, jaws_n=10, lips_shift=1, jaws_shift=5, rsi_n=
             sig[i] = 1
         if gap[i - 1] >= 0 > gap[i] and rsi[i] < 50 and max(w) >= 50:
             sig[i] = -1
+        for d in (1, -1):   # RSI AFTER: lines crossed at i-k and stayed, RSI on the wrong side from the cross until candle i-1
+            for k in range(1, after + 1):
+                if sig[i] or i - k < 1 or isnan(gap[i - k - 1]):
+                    break
+                held = all(d * gap[j] > 0 for j in range(i - k, i + 1))
+                if (held and d * gap[i - k - 1] <= 0 and d * (rsi[i] - 50) > 0
+                        and all(d * (rsi[j] - 50) <= 0 for j in range(i - k, i))):
+                    sig[i] = d
     return sig, gap, rsi
 
 
@@ -84,7 +94,7 @@ def load_csv(path):
     return rows
 
 
-def backtest(rows, hold=2, payout=0.85, candle=None):
+def backtest(rows, hold=2, payout=0.85, candle=None, after=0):
     t = [r[0] for r in rows]
     o = [r[1] for r in rows]
     c = [r[4] for r in rows]
@@ -94,7 +104,7 @@ def backtest(rows, hold=2, payout=0.85, candle=None):
             d = round(t[i] - t[i - 1], 3)
             steps[d] = steps.get(d, 0) + 1
         candle = max(steps, key=steps.get) if steps else 60
-    sig, _, _ = alligator_rsi(c)
+    sig, _, _ = alligator_rsi(c, after=after)
     trades, gaps = [], 0
     for i in range(1, len(c) - hold):
         if not sig[i]:
@@ -123,11 +133,12 @@ def main(argv=None):
     ap.add_argument("--hold", type=int, default=2, help="candles from entry to expiry (default 2)")
     ap.add_argument("--payout", type=float, default=0.85, help="payout as a fraction, e.g. 0.85")
     ap.add_argument("--candle", type=float, default=None, help="candle size in seconds (default: detected)")
+    ap.add_argument("--after", type=int, default=0, choices=[0, 1, 2], help="also signal when RSI crosses 50 up to N candles after the lines (default 0)")
     a = ap.parse_args(argv)
     rows = load_csv(a.csv)
     if len(rows) < 30:
         sys.exit("not enough candles in the CSV")
-    trades, gaps, candle = backtest(rows, a.hold, a.payout, a.candle)
+    trades, gaps, candle = backtest(rows, a.hold, a.payout, a.candle, a.after)
     be = 1 / (1 + a.payout)
     mid = (rows[0][0] + rows[-1][0]) / 2
 

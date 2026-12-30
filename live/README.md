@@ -168,6 +168,7 @@ At 85% payout a strategy needs **more than 54.1% wins** to break even. These are
 * **RSI + BB snap-back:** too new to have live results yet. Check its live record and backtest after about 30 trades.
 * **🎯 End Game (AI RSI Reversal):** new, no live results yet. Backtest it on your pairs before trading it.
 * **🐊 Alligator + RSI 50:** new, 30-second candles with a 1-minute expiry. No live results yet. Run its backtest first.
+* **📈 Trend Pullback:** **DEMO ONLY, below break-even** (51.6% on 12 months of real EUR/USD). See its section below.
 * **Forex & commodities, OTC:** the general analysis modes, unchanged.
 
 If ZigZag or All 3 was selected on the phone, the app switches to Bollinger + EMA 200 and says so in the log.
@@ -221,6 +222,21 @@ from its own mode.
 - **Notifications**: the background watcher follows this mode too and names the strategy and expiry in every alert.
 - Not scanned: Trendline + Fib (5-second candles) and the AI Forex / OTC modes. A backtest is history, not a promise.
   Signals only. Test: `node live/tests/all_strategies_test.js`.
+
+## 📈 Trend Pullback mode (DEMO ONLY)
+
+Real EUR/USD only, 5-minute candles, 15-minute expiry. Signals only, flat stake, no martingale.
+
+- **CALL:** EMA 50 above EMA 200, the candle closes above EMA 200, and Stochastic %K (14, 3) comes back above 20.
+- **PUT:** EMA 50 below EMA 200, the candle closes below EMA 200, and %K comes back below 80.
+- Closed candles only. Enter at the start of the next candle. More than 20 seconds late = LATE - SKIP.
+- No signals on Saturday or Sunday (UTC), or right after a missing candle.
+
+**It did not pass.** On 12 months of Twelve Data EUR/USD prices (24 Dec 2025 to 30 Dec 2026) it won 1,082 and lost 1,013, with 34 ties: **51.6%** (95% interval 49.5% to 53.8%). At 85% payout it needs 54.1%, so it lost 93.3 units at 1 unit per trade. IQ Option prices can differ a little. Use it for practice only.
+
+The panel has a chart, a backtest on IQ Option candles, its own live record and CSV downloads. A live win rate is shown after 100 results. Phone notifications say DEMO ONLY.
+
+Test: `node live/tests/trend_pullback_test.js`
 
 ## 🤖 OTC AI signals mode (1-minute OTC candles, 2 / 3 / 5 / 10-minute expiries)
 

@@ -51,7 +51,7 @@ class DB:
             self.con.executescript(SCHEMA)
 
     def _migrate(self):
-        """Databases made before the strategy modes have no 'mode' column: rebuild trading_signals with it (old rows = 'ai')."""
+        """Signals carry a mode: 'ai', or 'oa' / 'ob' / 'oc' in rows kept from the removed OTC A / B / C modes. Older databases have no 'mode' column: rebuild trading_signals with it (old rows = 'ai')."""
         cols = [r[1] for r in self.con.execute("PRAGMA table_info(trading_signals)")]
         if not cols or "mode" in cols:
             return

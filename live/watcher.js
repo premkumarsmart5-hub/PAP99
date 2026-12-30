@@ -100,6 +100,13 @@ vm.runInThisContext(`
     AnalystAgent.open=function(pair,side,closeT,entry,stats,mode){
       const had=this.paper.length;open0(pair,side,closeT,entry,stats,mode);if(this.paper.length===had)return;
       const rec=this.paper[this.paper.length-1];
+      if(rec.mode==="tp"){const z=rec.tp||{},exp=closeT+S.exp*60000,until=closeT+WIN[S.exp]*1000,call=side==="CALL",kt=Number.isFinite(z.k)?z.k0.toFixed(1)+" → "+z.k.toFixed(1):"-";__hour.signals++;
+        __notify("DEMO ONLY · "+(call?"🟢 CALL ▲ ":"🔴 PUT ▼ ")+pair+" · 15 min · Trend Pullback",
+          "Practice signal: this strategy is below break-even (51.6% on 12 months, 54.1% needed at 85%).\\n"+
+          "Entry at the START of this 5-minute candle ("+uS(closeT)+" UAE), expiry 15 min → "+uM(exp)+" UAE (skip after "+uS(until)+")\\n"+
+          "EMA 50 "+(call?"above":"below")+" EMA 200 · Stochastic "+kt,
+          {alert:true,color:call?"00ff00":"ff0000",id:7000+(closeT/60000)%1000});
+        __post({id:pair+"|"+closeT+"|"+S.exp,pair,side,label:side,mode:"tp",exp:S.exp,closeT,expiryAt:exp,until,entry,conf:null,info:"DEMO ONLY · Stochastic "+kt});return;}
       if(rec.mode==="ag"||rec.mode==="age"){const z=rec.ag||{},early=rec.mode==="age",exp=closeT+S.exp*60000,until=closeT+WIN[S.exp]*1000,call=side==="CALL";
         if(z.paused){__log("Alligator + RSI 50 "+(early?"EARLY ":"")+pair+" "+side+" recorded without an alert: PAUSED - below break-even");return;}
         __hour.signals++;
@@ -139,7 +146,7 @@ vm.runInThisContext(`
       for(const x of open){if(!x.res||x.res==="X")continue;if(x.res==="W")__hour.wins++;else if(x.res==="L")__hour.losses++;
         const r=this.record(x.exp),win=x.res==="W";
         const sideTxt=x.mode==="tf"||x.mode==="eg"||x.mode==="cs"||x.mode==="sp"||x.mode==="sx"?(x.side==="CALL"?"HIGHER":"LOWER"):x.side;
-        __notify((win?"✅ WIN ":x.res==="L"?"❌ LOSS ":"➖ DRAW ")+x.pair+" "+sideTxt+" · "+expLbl(x.exp)+(x.mode==="tf"?" · Trendline + Fib":x.mode==="eg"?" · End Game":x.mode==="cs"?" · Currency Strength":x.mode==="sp"?" · Strength Pullback":x.mode==="sx"?" · Exhaustion Reversal":x.mode==="mt"?" · MTF Trend-Pullback":x.mode==="as"?" · "+(x.as&&x.as.name||"All strategies"):x.mode==="ag"?" · Alligator + RSI 50":x.mode==="age"?" · Alligator + RSI 50 EARLY":x.mode==="bb"?" · Bollinger + EMA 200":x.mode==="rs"?" · RSI + BB snap-back":""),
+        __notify((win?"✅ WIN ":x.res==="L"?"❌ LOSS ":"➖ DRAW ")+x.pair+" "+sideTxt+" · "+expLbl(x.exp)+(x.mode==="tf"?" · Trendline + Fib":x.mode==="eg"?" · End Game":x.mode==="cs"?" · Currency Strength":x.mode==="sp"?" · Strength Pullback":x.mode==="sx"?" · Exhaustion Reversal":x.mode==="mt"?" · MTF Trend-Pullback":x.mode==="as"?" · "+(x.as&&x.as.name||"All strategies"):x.mode==="tp"?" · Trend Pullback (DEMO)":x.mode==="ag"?" · Alligator + RSI 50":x.mode==="age"?" · Alligator + RSI 50 EARLY":x.mode==="bb"?" · Bollinger + EMA 200":x.mode==="rs"?" · RSI + BB snap-back":""),
           "Entry "+fmtP(x.pair,x.entry)+" at "+(x.exp<1||x.mode==="ag"||x.mode==="age"?uS:uM)(x.closeT)+" → expiry "+fmtP(x.pair,x.exit)+" at "+(x.exp<1||x.mode==="ag"||x.mode==="age"?uS:uM)(x.expiryAt)+" UAE\\n"+
           "Live record "+expLbl(x.exp)+": "+(r.n?r.w+"/"+r.n+" wins ("+Math.round(100*r.w/r.n)+"%)":"-"),
           {alert:false,id:8000+(x.mode==="ag"||x.mode==="age"?Math.floor(x.closeT/30000):x.closeT/60000)%1000});
@@ -156,7 +163,7 @@ vm.runInThisContext(`
         const sp=(v.rules||[]).filter(r=>r.pass&&!AnalystAgent.suspended(p,S.exp,r.name,r.wr)).length,pp=(v.pats||[]).filter(q=>q.pass&&!AnalystAgent.suspended(p,S.exp,q.name,q.wr)).length;
         strat+=sp;pats+=pp;if(v.edge)ai++;if(sp||pp||v.edge)tops.push(p+": "+(sp+pp+(v.edge?1:0)));}
       const fp=PatternAgent.res&&PatternAgent.res.k===KC[S.exp]?PatternAgent.res.rules.length:null,r=AnalystAgent.record(S.exp);
-      return {mkt:MKTS[S.mkt].name,zz:S.mkt==="tf"||S.mkt==="bb"||S.mkt==="rs"||S.mkt==="eg"||S.mkt==="ag"||S.mkt==="as",exp:S.exp,pairs:S.pairs.length,strat,pats,ai,fp,tops,rec:r,closed:marketClosed()};
+      return {mkt:MKTS[S.mkt].name,zz:S.mkt==="tf"||S.mkt==="bb"||S.mkt==="rs"||S.mkt==="eg"||S.mkt==="ag"||S.mkt==="tp"||S.mkt==="as",exp:S.exp,pairs:S.pairs.length,strat,pats,ai,fp,tops,rec:r,closed:marketClosed()};
     };
     // graded signals -> server (kept across restarts for the live results analysis)
     globalThis.__rec=x=>({id:x.pair+"|"+x.closeT+"|"+x.exp+(x.mode==="age"?"|e":""),mode:x.mode||"fx",pair:x.pair,side:x.side,exp:x.exp,closeT:x.closeT,res:x.res,dev:x.cfg?x.cfg.dev:null,cool:x.cfg?x.cfg.cool:null,frozen:x.cfg?!!x.cfg.frozen:false});
@@ -165,7 +172,7 @@ vm.runInThisContext(`
     // 4) follow the app's settings (market, pairs, expiry, payout, filters)
     globalThis.__applySettings=function(v){
       if(!v||typeof v!=="object")return false;let ch=false;
-      if((v.mkt==="fx"||v.mkt==="otc"||v.mkt==="tf"||v.mkt==="bb"||v.mkt==="rs"||v.mkt==="eg"||v.mkt==="ag"||v.mkt==="as")&&v.mkt!==S.mkt){S.mkt=v.mkt;S.pairs=[];ch=true;}
+      if((v.mkt==="fx"||v.mkt==="otc"||v.mkt==="tf"||v.mkt==="bb"||v.mkt==="rs"||v.mkt==="eg"||v.mkt==="ag"||v.mkt==="tp"||v.mkt==="as")&&v.mkt!==S.mkt){S.mkt=v.mkt;S.pairs=[];ch=true;}
       if(v.tf&&typeof v.tf==="object"){for(const k in v.tf)if(k in S.tf&&JSON.stringify(v.tf[k])!==JSON.stringify(S.tf[k])){S.tf[k]=v.tf[k];if(k!=="show"&&k!=="stop"&&k!=="resumeAt"&&k!=="stake"&&k!=="maxStake"&&k!=="maxDayLoss"&&k!=="maxConsec"&&k!=="maxDay")ch=true;}}
       if(v.bb&&typeof v.bb==="object"&&typeof v.bb.cool==="number"&&v.bb.cool!==S.bb.cool){S.bb.cool=v.bb.cool;__log("Bollinger + EMA 200 cooldown: "+v.bb.cool+" candle(s)");}
       if(v.eg&&typeof v.eg==="object"){for(const k of ["rsi","os","ob","minConf"])if(typeof v.eg[k]==="number"&&v.eg[k]!==S.eg[k]){S.eg[k]=v.eg[k];ch=true;__log("End Game setting: "+k+" = "+v.eg[k]);}}

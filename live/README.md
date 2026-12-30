@@ -393,6 +393,12 @@ A separate mode: tap **🐊 Alligator + RSI 50**. Other strategies are not chang
 * **One signal per cross.** Enter at the **start of the next candle**.
 * The card shows **LATE - SKIP** once the signal is older than 10 seconds (20 seconds with 1-minute candles).
 
+**RSI AFTER** (panel setting "RSI cross", **off by default**):
+* If RSI is still on the wrong side of 50 when the lines cross, a signal also comes when RSI crosses 50 **one or two candles later**. The lines must not have crossed back.
+* Still at most one signal per cross. The original signals do not change.
+* These signals are marked **RSI AFTER** and have their own live record and their own PAUSED check.
+* The backtest always compares the original rule, only RSI AFTER, and both together, for each half of the data. Turn it on only if the RSI AFTER row is above break-even in **both** halves.
+
 **Card:**
 * CALL / PUT / WAIT, with a countdown.
 * Three ticks: lines crossed, RSI side, RSI crossed recently.
@@ -425,6 +431,8 @@ A separate mode: tap **🐊 Alligator + RSI 50**. Other strategies are not chang
 ```
 python3 ~/PAP99/live/tools/alligator_backtest.py yourfile.csv --strategy alligator --hold 2 --payout 0.85
 ```
+
+Add `--after 2` to include the RSI AFTER signals.
 
 Test: `node live/tests/alligator_rsi_test.js`. It checks the app against the reference Python code, no look-ahead, one signal per cross, about 50% on random prices, and the backtest grading.
 

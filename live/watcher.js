@@ -103,13 +103,13 @@ vm.runInThisContext(`
       if(rec.mode==="ag"||rec.mode==="age"){const z=rec.ag||{},early=rec.mode==="age",exp=closeT+S.exp*60000,until=closeT+WIN[S.exp]*1000,call=side==="CALL";
         if(z.paused){__log("Alligator + RSI 50 "+(early?"EARLY ":"")+pair+" "+side+" recorded without an alert: PAUSED - below break-even");return;}
         __hour.signals++;
-        __notify((early?"⚠ EARLY ":"")+(call?"🟢 CALL ▲ ":"🔴 PUT ▼ ")+pair+" · "+expLbl(S.exp)+" · Alligator + RSI 50"+(early?" · may disappear":""),
+        __notify((early?"⚠ EARLY ":"")+(call?"🟢 CALL ▲ ":"🔴 PUT ▼ ")+pair+" · "+expLbl(S.exp)+" · Alligator + RSI 50"+(z.after?" (RSI AFTER)":"")+(early?" · may disappear":""),
           "Enter at the START of the next "+S.ag.tfSec+"-second candle ("+uS(closeT)+" UAE): tap "+(call?"HIGHER (CALL)":"LOWER (PUT)")+", expiry "+expLbl(S.exp)+" → "+uS(exp)+" UAE (enter before "+uS(until)+")\\n"+
-          "Lips "+fmtP(pair,z.lips)+(call?" crossed above":" crossed below")+" jaws "+fmtP(pair,z.jaws)+" · RSI "+(Number.isFinite(z.rsi)?z.rsi.toFixed(1):"-")+(call?" above":" below")+" 50, crossed 50 within the last 5 candles"+
+          "Lips "+fmtP(pair,z.lips)+(call?" crossed above":" crossed below")+" jaws "+fmtP(pair,z.jaws)+" · RSI "+(Number.isFinite(z.rsi)?z.rsi.toFixed(1):"-")+(call?" above":" below")+" 50, "+(z.after?"crossed 50 "+z.after+" candle(s) after the lines (RSI AFTER)":"crossed 50 within the last 5 candles")+
           (early?"\\nEARLY: checked on the candle still forming. It may disappear when the candle closes.":""),
           {alert:true,color:early?"ffa500":call?"00ff00":"ff0000",id:7000+Math.floor(closeT/30000)%1000});
         __post({id:pair+"|"+closeT+"|"+S.exp+(early?"|e":""),pair,side,label:side,mode:rec.mode,exp:S.exp,closeT,expiryAt:exp,until,entry,conf:null,
-          info:(early?"EARLY · ":"")+"lips "+fmtP(pair,z.lips)+" · jaws "+fmtP(pair,z.jaws)+" · RSI "+(Number.isFinite(z.rsi)?z.rsi.toFixed(1):"-")});return;}
+          info:(early?"EARLY · ":"")+(z.after?"RSI AFTER · ":"")+"lips "+fmtP(pair,z.lips)+" · jaws "+fmtP(pair,z.jaws)+" · RSI "+(Number.isFinite(z.rsi)?z.rsi.toFixed(1):"-")});return;}
       __hour.signals++;
       const v=verdict(pair),exp=closeT+S.exp*60000,until=closeT+WIN[S.exp]*1000,call=side==="CALL";
       const tfm_=S.mkt==="tf",tv=tfm_&&state[pair]&&state[pair].tfv,egm=S.mkt==="eg",ev=S.mkt==="eg"&&state[pair]&&state[pair].eg,av=S.mkt==="as"&&state[pair]&&state[pair].as&&state[pair].as.snap,zzm=tfm_||egm,rsm=S.mkt==="rs",rv=rsm&&state[pair]&&state[pair].rs,bbm=S.mkt==="bb"||rsm,bv=S.mkt==="bb"&&state[pair]&&state[pair].bb;
@@ -171,7 +171,8 @@ vm.runInThisContext(`
       if(v.eg&&typeof v.eg==="object"){for(const k of ["rsi","os","ob","minConf"])if(typeof v.eg[k]==="number"&&v.eg[k]!==S.eg[k]){S.eg[k]=v.eg[k];ch=true;__log("End Game setting: "+k+" = "+v.eg[k]);}}
       if(v.as&&typeof v.as==="object"){for(const k of AS_LIM.map(x=>x[0]).concat(["bb","rs","eg"].map(s=>"on_"+s)))if(typeof v.as[k]==="number"&&v.as[k]!==S.as[k]){S.as[k]=v.as[k];ch=true;__log("All strategies setting: "+k+" = "+v.as[k]);}}
       if(v.ag&&typeof v.ag==="object"){if((v.ag.tfSec===30||v.ag.tfSec===60)&&v.ag.tfSec!==S.ag.tfSec){S.ag.tfSec=v.ag.tfSec;ch=true;__log("Alligator + RSI 50: "+v.ag.tfSec+"-second candles");}
-        if((v.ag.early===0||v.ag.early===1)&&v.ag.early!==S.ag.early){S.ag.early=v.ag.early;ch=true;__log("Alligator + RSI 50 EARLY signals "+(v.ag.early?"ON":"OFF"));}}
+        if((v.ag.early===0||v.ag.early===1)&&v.ag.early!==S.ag.early){S.ag.early=v.ag.early;ch=true;__log("Alligator + RSI 50 EARLY signals "+(v.ag.early?"ON":"OFF"));}
+        if((v.ag.after===0||v.ag.after===2)&&v.ag.after!==S.ag.after){S.ag.after=v.ag.after;ch=true;__log("Alligator + RSI 50 RSI AFTER signals "+(v.ag.after?"ON":"OFF"));}}
       if(v.rs&&typeof v.rs==="object"&&typeof v.rs.cool==="number"&&v.rs.cool!==S.rs.cool){S.rs.cool=v.rs.cool;__log("RSI + BB snap-back cooldown: "+v.rs.cool+" candle(s)");}
       applyMarket();
       if(Array.isArray(v.pairs)){const p=v.pairs.filter(x=>ALL.includes(x));if(p.length&&p.join()!==S.pairs.join()){S.pairs=p;ch=true;}}

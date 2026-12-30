@@ -490,8 +490,8 @@ def clean_settings(v):
         if d:
             out["as"] = d
     a = v.get("ag")
-    if isinstance(a, dict):  # Alligator + RSI 50: candle size (30 or 60 seconds), EARLY signals on (1) / off (0)
-        d = {k: a[k] for k, ok in (("tfSec", (30, 60)), ("early", (0, 1))) if isinstance(a.get(k), int) and not isinstance(a.get(k), bool) and a[k] in ok}
+    if isinstance(a, dict):  # Alligator + RSI 50: candle size (30 or 60 seconds), EARLY signals on (1) / off (0), RSI AFTER (2 candles) or off (0)
+        d = {k: a[k] for k, ok in (("tfSec", (30, 60)), ("early", (0, 1)), ("after", (0, 2))) if isinstance(a.get(k), int) and not isinstance(a.get(k), bool) and a[k] in ok}
         if d:
             out["ag"] = d
     return out
